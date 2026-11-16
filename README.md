@@ -411,6 +411,36 @@ The box keeps a history, for internal findings (issue found, issue fixed, what t
 Notes are saved per segment (`promptNotes`: segment id → current note; `promptNoteHistory`: segment id → past notes), so
 they stay through new prompt sets and updates. A copy of the story made without its prompts starts with no notes.
 
+### Export and import prompts (edit outside the app)
+
+The two icons after **Update with comment** on the Prompts step take the prompts out of the app and bring them back, for
+example to rework them in bulk in an AI chat.
+
+**Export prompts** (download icon) saves the current prompt set as one JSON file, `<code>-<title>-prompts.json`. The file has:
+- `instructions`: short rules for the AI tool. Change only `prompt` and `duration`; keep the ids, order and prompt structure.
+- `segments`: one entry per segment, with `id`, `number`, `title`, `duration`, `image` and `prompt`.
+- `images`: every picture used, once each, with the segments that use it.
+
+Each segment's `image` is the picture its video starts from:
+- `file`: the file name;
+- `kind`: own picture, storyboard panel N, or reference image;
+- `path`: where the file is on this PC.
+
+After exporting, a note under the toolbar lists the pictures to send along with the file and the folder they are in. They
+are usually in `ComfyUI\output\h3-story\<story id>\`. Uploaded pictures live in ComfyUI's `input` folder, found next to
+`COMFYUI_OUTPUT_DIR`.
+
+**Import prompts** (the upside-down icon) reads a file of the same shape:
+- **Matching:** segments are matched by `id`. Only `prompt` and `duration` are read; everything else in the file is ignored.
+- **AI wrapping:** a ```` ```json ```` fence or a sentence before the JSON, as AI chats often add, is fine.
+- **Lengths:** rounded to whole seconds and kept within 4 to 15 s, with a warning.
+- **Skipped entries:** a segment that isn't in the current prompt set is skipped. A segment missing from the file stays as it is.
+- **Wrong story:** a file from another story asks first.
+
+The changes become ordinary unsaved edits and **Review & save** opens on them, with *Re-run video* unticked. Nothing is
+saved until you confirm there, and confirming makes a new prompt set as usual. A note says how many segments changed,
+what was skipped and any warnings.
+
 ### Prompt sets
 
 Every write, update or saved edit makes a new prompt set; the earlier ones stay. Next to the Prompts model, **‹ ›** step

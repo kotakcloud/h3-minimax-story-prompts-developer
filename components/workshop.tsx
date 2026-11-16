@@ -36,6 +36,7 @@ import { ErrorText } from "@/components/error-text";
 import { SectionRail } from "@/components/section-rail";
 import { TabStatus } from "@/lib/tab-status";
 import { buildExportPayload, buildMarkdownExport, downloadJson, downloadMarkdown } from "@/lib/export";
+import { parsePromptsFile, type PromptsFile } from "@/lib/prompt-exchange";
 import type {
   JoinedVideo,
   Comparison,
@@ -488,6 +489,8 @@ export function Workshop({
   }, []);
   // In Review & save: after saving, render the changed segments (from the one before) as a Veda Turbo DEV Ultra fast video.
   const [rerunAfterSave, setRerunAfterSave] = useState(true);
+  // What the last Import prompts did (shown under the Prompts toolbar until closed).
+  const [importNote, setImportNote] = useState<{ text: string; warn: boolean } | null>(null);
   // The segments to re-run as typed in the Review & save dialog (null: the ones worked out from the edits).
   const [rerunOverride, setRerunOverride] = useState<{ from: number; to: number } | null>(null);
   // A video that just finished with an auto-play tick: its player starts it (in picture in picture for "pip").
@@ -2868,6 +2871,72 @@ The file stays in ComfyUI output: ${run.video.subfolder}\${run.video.filename}` 
     }
   }
 
+  // Export prompts: the saved current prompt set as one JSON file, to edit outside the app and bring back with Import.
+  // Built by the server, which knows where each segment's picture is on this PC; the note then says what to send along.
+  async function exportPromptsFile() {
+    const current = storyRef.current;
+    if (!current || current.segments.length === 0) return;
+    if (hasPromptDrafts && !window.confirm("You have unsaved prompt edits. The file gets the saved prompts only. Export anyway?")) return;
+    setError("");
+    setImportNote(null);
+    try {
+      await persist(current);
+      const response = await request(`/api/stories/${current.id}/prompts-file`);
+      const data = await response.json();
+      if (!response.ok) throw new Error(data.error || "Could not export the prompts.");
+      const file = data as PromptsFile;
+      const name = `${current.code}-${exportSlug().replace(/^-+|-+$/g, "")}-prompts.json`;
+      downloadJson(name, file);
+      const found = file.images.filter((image) => image.path);
+      const folders = [...new Set(found.map((image) => image.path!.replace(/[\\/][^\\/]+$/, "")))];
+      const missing = file.images.filter((image) => !image.path).map((image) => image.file);
+      const text = [
+        `Exported ${name} (${file.segments.length} segments).`,
+        file.images.length
+          ? `Send these ${file.images.length} ${file.images.length === 1 ? "picture" : "pictures"} along with it (each segment's "image" names its file): ${file.images.map((image) => image.file).join(", ")}.`
+          : "No pictures: no reference image is selected.",
+        folders.length ? `They are in ${folders.join(" and ")}.` : "",
+        missing.length ? `Not found on this PC (set COMFYUI_OUTPUT_DIR, or save them from the Image step): ${missing.join(", ")}.` : "",
+      ].filter(Boolean);
+      setImportNote({ text: text.join(" "), warn: missing.length > 0 });
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Could not export the prompts.");
+    }
+  }
+
+  // Import prompts: a file of the same shape. Changed prompts and lengths become unsaved edits (matched by segment id),
+  // and Review & save opens on them, so nothing is saved before you have seen the changes.
+  async function importPromptsFile(file: File) {
+    const current = storyRef.current || story;
+    if (!current) return;
+    setError("");
+    setImportNote(null);
+    try {
+      const result = parsePromptsFile(await file.text(), current);
+      if (result.otherStory && !window.confirm(`This file was exported from ${result.otherStory}, not this story. Import it anyway (matched by segment id)?`)) return;
+      if (result.changed === 0) {
+        const unknown = result.unknownIds.length ? ` ${result.unknownIds.length} segment(s) in the file are not in this prompt set.` : "";
+        setImportNote({ text: `Nothing to import: the file's prompts are the same as the saved ones.${unknown}`, warn: result.unknownIds.length > 0 });
+        return;
+      }
+      if (hasPromptDrafts && !window.confirm("Importing replaces your unsaved edits on the segments the file changes. Go on?")) return;
+      setPromptDrafts((drafts) => ({ ...drafts, ...result.prompts }));
+      setDurationDrafts((drafts) => ({ ...drafts, ...result.durations }));
+      const notes = [
+        `Imported ${file.name}: ${result.changed} ${result.changed === 1 ? "segment" : "segments"} changed, ${result.unchanged} the same. Not saved yet: check them in Review & save.`,
+        result.unknownIds.length ? `${result.unknownIds.length} segment(s) in the file are not in this prompt set and were skipped (${result.unknownIds.join(", ")}).` : "",
+        result.missingIds.length ? `${result.missingIds.length} segment(s) of this prompt set are not in the file and stay as they are.` : "",
+        ...result.warnings,
+      ].filter(Boolean);
+      setImportNote({ text: notes.join(" "), warn: notes.length > 1 });
+      setRerunAfterSave(false);
+      setRerunOverride(null);
+      setPromptReviewOpen(true);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Could not read the prompts file.");
+    }
+  }
+
   function exportSlug() {
     return (story?.title || "story-prompts").toLowerCase().replace(/[^a-z0-9]+/g, "-") || "story-prompts";
   }
@@ -4201,6 +4270,35 @@ The file stays in ComfyUI output: ${run.video.subfolder}\${run.video.filename}` 
                 >
                   Update with comment
                 </button>
+                <IconButton
+                  label="Export prompts: the current prompt set as one JSON file, to edit in another tool (e.g. an AI chat) and bring back with Import prompts"
+                  onClick={() => void exportPromptsFile()}
+                  disabled={story.segments.length === 0}
+                >
+                  {Icons.download}
+                </IconButton>
+                <label
+                  title="Import prompts: a JSON file made with Export prompts (edited elsewhere). Changed prompts and lengths open in Review & save; nothing is saved before that."
+                  aria-label="Import prompts"
+                  className={`inline-flex h-9 w-9 items-center justify-center rounded-full border border-line text-muted transition-colors ${
+                    busy !== null || story.segments.length === 0
+                      ? "cursor-not-allowed opacity-50"
+                      : "cursor-pointer hover:border-accent hover:text-foreground"
+                  }`}
+                >
+                  <span className="rotate-180">{Icons.download}</span>
+                  <input
+                    type="file"
+                    accept=".json,application/json,text/plain"
+                    className="hidden"
+                    disabled={busy !== null || story.segments.length === 0}
+                    onChange={(event) => {
+                      const file = event.target.files?.[0];
+                      event.target.value = "";
+                      if (file) void importPromptsFile(file);
+                    }}
+                  />
+                </label>
                 {story.segments.length === 0 ? (
                   <button
                     type="button"
@@ -4238,6 +4336,18 @@ The file stays in ComfyUI output: ${run.video.subfolder}\${run.video.filename}` 
                 </button>
               </div>
             </div>
+            {importNote && (
+              <div
+                className={`mb-4 flex items-start justify-between gap-3 rounded-xl border px-4 py-2 text-xs ${
+                  importNote.warn ? "border-amber-400/40 bg-amber-400/10 text-amber-200" : "border-emerald-500/40 bg-emerald-500/10 text-emerald-200"
+                }`}
+              >
+                <p>{importNote.text}</p>
+                <button type="button" onClick={() => setImportNote(null)} className="shrink-0 text-muted underline underline-offset-2 hover:text-foreground">
+                  Close
+                </button>
+              </div>
+            )}
             {!story.selectedImageId ? (
               <p className="mb-4 rounded-xl border border-amber-400/40 bg-amber-400/10 px-4 py-2 text-xs text-amber-300">
                 No reference image is selected, so prompts are written as text-only T2VA, which the video workflows cannot
