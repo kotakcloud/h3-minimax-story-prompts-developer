@@ -437,9 +437,14 @@ are usually in `ComfyUI\output\h3-story\<story id>\`. Uploaded pictures live in 
 - **Skipped entries:** a segment that isn't in the current prompt set is skipped. A segment missing from the file stays as it is.
 - **Wrong story:** a file from another story asks first.
 
-The changes become ordinary unsaved edits and **Review & save** opens on them, with *Re-run video* unticked. Nothing is
-saved until you confirm there, and confirming makes a new prompt set as usual. A note says how many segments changed,
-what was skipped and any warnings.
+When the file changes anything, a panel asks where the changes go:
+- **Update this story:** they become ordinary unsaved edits here.
+- **Import into a copy:** the story is copied up to its prompts (saved prompts, pictures and notes included, titled
+  "… · imported") and the copy opens on its Prompts step with the changes as unsaved edits there. The story you were
+  in stays as it is, unsaved edits included.
+
+Either way **Review & save** opens on them, with *Re-run video* unticked. Nothing is saved until you confirm there, and
+confirming makes a new prompt set as usual. A note says how many segments changed, what was skipped and any warnings.
 
 ### Prompt sets
 

@@ -37,7 +37,7 @@ import { SectionRail } from "@/components/section-rail";
 import { TabStatus } from "@/lib/tab-status";
 import { buildExportPayload, buildMarkdownExport, downloadJson, downloadMarkdown } from "@/lib/export";
 import { movedIds } from "@/lib/prompt-diff";
-import { parsePromptsFile, type PromptsFile } from "@/lib/prompt-exchange";
+import { parsePromptsFile, type PromptsFile, type PromptsImport } from "@/lib/prompt-exchange";
 import type {
   JoinedVideo,
   Comparison,
@@ -500,6 +500,8 @@ export function Workshop({
   }, [segmentsDraft]);
   // What the last Import prompts did (shown under the Prompts toolbar until closed).
   const [importNote, setImportNote] = useState<{ text: string; warn: boolean } | null>(null);
+  // A read prompts file waiting for "Update this story" or "Import into a copy".
+  const [importChoice, setImportChoice] = useState<{ name: string; result: PromptsImport } | null>(null);
   // The segments to re-run as typed in the Review & save dialog (null: the ones worked out from the edits).
   const [rerunOverride, setRerunOverride] = useState<{ from: number; to: number } | null>(null);
   // A video that just finished with an auto-play tick: its player starts it (in picture in picture for "pip").
@@ -695,6 +697,26 @@ export function Workshop({
       setDurationDrafts({});
       setSegmentsDraft(null);
       setDeletedDrafts([]);
+      setImportChoice(null);
+      // "Import into a copy": the copy opens with the file's changes as unsaved edits, in Review & save.
+      const pendingKey = `h3-pending-import:${loaded.id}`;
+      let pending: { prompts: Record<string, string>; durations: Record<string, number>; note: string } | null = null;
+      try {
+        pending = JSON.parse(window.sessionStorage.getItem(pendingKey) || "null");
+        window.sessionStorage.removeItem(pendingKey);
+      } catch {
+        pending = null;
+      }
+      if (pending && step === "prompts") {
+        const known = new Set(loaded.segments.map((segment) => segment.id));
+        const only = <T,>(values: Record<string, T>) => Object.fromEntries(Object.entries(values).filter(([id]) => known.has(id)));
+        setPromptDrafts(only(pending.prompts));
+        setDurationDrafts(only(pending.durations));
+        setImportNote({ text: pending.note, warn: false });
+        setRerunAfterSave(false);
+        setRerunOverride(null);
+        setPromptReviewOpen(true);
+      }
       // New prompts still waiting for their review open in Dialogue view.
       if (!loaded.promptsReviewed && loaded.segments.length > 0) setDialogueView(true);
       setStories(listData.stories || []);
@@ -2982,21 +3004,65 @@ The file stays in ComfyUI output: ${run.video.subfolder}\${run.video.filename}` 
         setImportNote({ text: `Nothing to import: the file's prompts are the same as the saved ones.${unknown}`, warn: result.unknownIds.length > 0 });
         return;
       }
-      if (hasPromptDrafts && !window.confirm("Importing replaces your unsaved edits on the segments the file changes. Go on?")) return;
-      setPromptDrafts((drafts) => ({ ...drafts, ...result.prompts }));
-      setDurationDrafts((drafts) => ({ ...drafts, ...result.durations }));
-      const notes = [
-        `Imported ${file.name}: ${result.changed} ${result.changed === 1 ? "segment" : "segments"} changed, ${result.unchanged} the same. Not saved yet: check them in Review & save.`,
-        result.unknownIds.length ? `${result.unknownIds.length} segment(s) in the file are not in this prompt set and were skipped (${result.unknownIds.join(", ")}).` : "",
-        result.missingIds.length ? `${result.missingIds.length} segment(s) of this prompt set are not in the file and stay as they are.` : "",
-        ...result.warnings,
-      ].filter(Boolean);
-      setImportNote({ text: notes.join(" "), warn: notes.length > 1 });
-      setRerunAfterSave(false);
-      setRerunOverride(null);
-      setPromptReviewOpen(true);
+      setImportChoice({ name: file.name, result });
     } catch (err) {
       setError(err instanceof Error ? err.message : "Could not read the prompts file.");
+    }
+  }
+
+  function importNotes(name: string, result: PromptsImport, where: string): { text: string; warn: boolean } {
+    const notes = [
+      `Imported ${name}${where}: ${result.changed} ${result.changed === 1 ? "segment" : "segments"} changed, ${result.unchanged} the same. Not saved yet: check them in Review & save.`,
+      result.unknownIds.length ? `${result.unknownIds.length} segment(s) in the file are not in this prompt set and were skipped (${result.unknownIds.join(", ")}).` : "",
+      result.missingIds.length ? `${result.missingIds.length} segment(s) of this prompt set are not in the file and stay as they are.` : "",
+      ...result.warnings,
+    ].filter(Boolean);
+    return { text: notes.join(" "), warn: notes.length > 1 };
+  }
+
+  // Update this story: the file's changes become unsaved edits here, and Review & save opens.
+  function importIntoThisStory() {
+    if (!importChoice) return;
+    const { name, result } = importChoice;
+    if (hasPromptDrafts && !window.confirm("Importing replaces your unsaved edits on the segments the file changes. Go on?")) return;
+    setImportChoice(null);
+    setPromptDrafts((drafts) => ({ ...drafts, ...result.prompts }));
+    setDurationDrafts((drafts) => ({ ...drafts, ...result.durations }));
+    setImportNote(importNotes(name, result, ""));
+    setRerunAfterSave(false);
+    setRerunOverride(null);
+    setPromptReviewOpen(true);
+  }
+
+  // Import into a copy: copies the story up to its prompts (the saved ones, pictures too) and opens the copy's Prompts step
+  // with the file's changes as unsaved edits in Review & save. This story stays as it is, unsaved edits included.
+  async function importIntoCopy() {
+    const current = storyRef.current;
+    if (!importChoice || !current) return;
+    const { name, result } = importChoice;
+    setImportChoice(null);
+    setError("");
+    try {
+      await persist(current).catch(() => undefined);
+      const response = await request(`/api/stories/${current.id}/duplicate`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ upTo: "prompts", title: `${current.title} · imported` }),
+      });
+      const data = await response.json();
+      if (!response.ok) throw new Error(data.error || "Could not create the copy.");
+      const note = importNotes(name, result, ` into this copy of #${current.code}`).text;
+      try {
+        window.sessionStorage.setItem(
+          `h3-pending-import:${data.story.id}`,
+          JSON.stringify({ prompts: result.prompts, durations: result.durations, note }),
+        );
+      } catch {
+        throw new Error(`The copy was made (#${data.story.code}), but the browser blocked handing the prompts to it. Import the file there.`);
+      }
+      router.push(storyPath(data.story.id, "prompts"));
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Could not create the copy.");
     }
   }
 
@@ -4399,6 +4465,35 @@ The file stays in ComfyUI output: ${run.video.subfolder}\${run.video.filename}` 
                 </button>
               </div>
             </div>
+            {importChoice && (
+              <div className="mb-4 rounded-xl border border-sky-400/40 bg-sky-400/10 px-4 py-3 text-xs text-sky-100">
+                <p>
+                  {importChoice.name}: {importChoice.result.changed} {importChoice.result.changed === 1 ? "segment" : "segments"} changed. Where
+                  should the changes go? Either way they open in Review & save first.
+                </p>
+                <div className="mt-2 flex flex-wrap gap-2">
+                  <button
+                    type="button"
+                    onClick={importIntoThisStory}
+                    className="rounded-full border border-accent bg-accent/20 px-3 py-1 text-foreground hover:bg-accent/30"
+                  >
+                    Update this story
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => void importIntoCopy()}
+                    disabled={busy !== null}
+                    title="Makes a copy of this story up to its prompts (pictures included) and opens the changes there. This story stays as it is."
+                    className="rounded-full border border-line px-3 py-1 text-foreground hover:border-accent disabled:opacity-50"
+                  >
+                    Import into a copy
+                  </button>
+                  <button type="button" onClick={() => setImportChoice(null)} className="px-2 text-muted underline underline-offset-2 hover:text-foreground">
+                    Cancel
+                  </button>
+                </div>
+              </div>
+            )}
             {importNote && (
               <div
                 className={`mb-4 flex items-start justify-between gap-3 rounded-xl border px-4 py-2 text-xs ${
