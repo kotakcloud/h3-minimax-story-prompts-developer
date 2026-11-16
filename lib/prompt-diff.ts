@@ -4,12 +4,39 @@ import type { PromptSegment } from "./types";
 
 export type DiffRow = { kind: "same" | "added" | "removed" | "updated"; left?: string; right?: string };
 export type DiffCounts = { added: number; removed: number; updated: number };
-export type SegmentDiff = DiffCounts & { id: string; leftDuration?: number; rightDuration?: number; rows: DiffRow[] };
+// movedFrom: set when the segment changed place, its 1-based position in the older set.
+export type SegmentDiff = DiffCounts & { id: string; leftDuration?: number; rightDuration?: number; movedFrom?: number; rows: DiffRow[] };
 export type SetDiff = DiffCounts & { segments: SegmentDiff[] };
 export type WordPart = { text: string; changed: boolean };
 
 // Keeps the table small enough for the browser; longer lines are simply marked as changed whole.
 const MAX_WORD_CELLS = 4_000_000;
+
+// Segments that changed place between two sets: the fewest that, taken out, leave the rest in the same order (so moving
+// one segment far up marks only that one). Added and removed segments do not count.
+export function movedIds(older: { id: string }[], newer: { id: string }[]): Set<string> {
+  const kept = new Set(newer.map((segment) => segment.id));
+  const before = older.map((segment) => segment.id).filter((id) => kept.has(id));
+  const position = new Map(before.map((id, index) => [id, index]));
+  const after = newer.map((segment) => segment.id).filter((id) => position.has(id));
+  // Longest increasing run of old positions in the new order (n is small: a story has tens of segments).
+  const order = after.map((id) => position.get(id)!);
+  const length = order.map(() => 1);
+  const previous = order.map(() => -1);
+  let best = -1;
+  for (let i = 0; i < order.length; i++) {
+    for (let j = 0; j < i; j++) {
+      if (order[j] < order[i] && length[j] + 1 > length[i]) {
+        length[i] = length[j] + 1;
+        previous[i] = j;
+      }
+    }
+    if (best < 0 || length[i] > length[best]) best = i;
+  }
+  const stay = new Set<string>();
+  for (let i = best; i >= 0; i = previous[i]) stay.add(after[i]);
+  return new Set(after.filter((id) => !stay.has(id)));
+}
 
 // Longest common subsequence, as index pairs in order.
 function matches<T>(a: T[], b: T[]): [number, number][] {
@@ -61,6 +88,7 @@ export function diffPromptSets(older: PromptSegment[], newer: PromptSegment[]): 
     const before = index > 0 ? ids.indexOf(older[index - 1].id) : -1;
     ids.splice(before + 1, 0, segment.id);
   });
+  const moved = movedIds(older, newer);
   const segments = ids.map((id) => {
     const left = older.find((segment) => segment.id === id);
     const right = newer.find((segment) => segment.id === id);
@@ -70,6 +98,7 @@ export function diffPromptSets(older: PromptSegment[], newer: PromptSegment[]): 
       id,
       leftDuration: left?.duration,
       rightDuration: right?.duration,
+      ...(moved.has(id) ? { movedFrom: older.findIndex((segment) => segment.id === id) + 1 } : {}),
       rows,
       added: count("added"),
       removed: count("removed"),

@@ -169,6 +169,9 @@ function PromptDiffDialog({
                 <section key={segment.id}>
                   <p className="mb-1 text-sm font-medium">
                     {index + 1}. {title} <span className="text-xs font-normal text-muted">· {seconds}</span>
+                    {segment.movedFrom !== undefined && (
+                      <span className="ml-2 text-xs font-normal text-sky-300">moved, was {segment.movedFrom}</span>
+                    )}
                     <span className="ml-2 text-xs font-normal text-muted">
                       {segment.leftDuration === undefined
                         ? "new segment"

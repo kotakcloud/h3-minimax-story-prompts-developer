@@ -36,6 +36,7 @@ import { ErrorText } from "@/components/error-text";
 import { SectionRail } from "@/components/section-rail";
 import { TabStatus } from "@/lib/tab-status";
 import { buildExportPayload, buildMarkdownExport, downloadJson, downloadMarkdown } from "@/lib/export";
+import { movedIds } from "@/lib/prompt-diff";
 import { parsePromptsFile, type PromptsFile } from "@/lib/prompt-exchange";
 import type {
   JoinedVideo,
@@ -489,6 +490,14 @@ export function Workshop({
   }, []);
   // In Review & save: after saving, render the changed segments (from the one before) as a Veda Turbo DEV Ultra fast video.
   const [rerunAfterSave, setRerunAfterSave] = useState(true);
+  // Move up / down: the moved block, and where it was on screen, to put it back there once the new order is drawn.
+  const moveAnchor = useRef<{ id: string; top: number } | null>(null);
+  useLayoutEffect(() => {
+    const anchor = moveAnchor.current;
+    moveAnchor.current = null;
+    const card = anchor && document.getElementById(`prompt-${anchor.id}`);
+    if (anchor && card) window.scrollBy(0, card.getBoundingClientRect().top - anchor.top);
+  }, [segmentsDraft]);
   // What the last Import prompts did (shown under the Prompts toolbar until closed).
   const [importNote, setImportNote] = useState<{ text: string; warn: boolean } | null>(null);
   // The segments to re-run as typed in the Review & save dialog (null: the ones worked out from the edits).
@@ -1949,14 +1958,20 @@ The file stays in ComfyUI output: ${run.video.subfolder}\${run.video.filename}` 
     const changed: number[] = [];
     let number = 0;
     let afterDeleted = false;
+    const moved = movedSegments();
+    // A segment that now follows a different one (blocks moved around it) changes where its take starts from.
+    const savedBefore = new Map(current.segments.map((segment, index) => [segment.id, current.segments[index - 1]?.id ?? ""]));
+    let previous = "";
     for (const segment of segmentsDraft ?? current.segments) {
       if (deletedDrafts.includes(segment.id)) {
         afterDeleted = true;
         continue;
       }
       number += 1;
-      if (afterDeleted || isNewSegment(segment) || segmentEdited(segment)) changed.push(number);
+      const newNeighbour = segmentsDraft !== null && savedBefore.has(segment.id) && savedBefore.get(segment.id) !== previous;
+      if (afterDeleted || isNewSegment(segment) || segmentEdited(segment) || moved.has(segment.id) || newNeighbour) changed.push(number);
       afterDeleted = false;
+      previous = segment.id;
     }
     if (afterDeleted && number > 0) changed.push(number);
     if (changed.length === 0) return null;
@@ -2255,6 +2270,32 @@ The file stays in ComfyUI output: ${run.video.subfolder}\${run.video.filename}` 
       () => document.getElementById(`prompt-${copy.id}`)?.scrollIntoView({ block: "center", behavior: "smooth" }),
       50,
     );
+  }
+
+  // Saved segments whose place the unsaved order changed (move up / down).
+  function movedSegments(): Set<string> {
+    const current = storyRef.current || story;
+    if (!current || !segmentsDraft) return new Set();
+    const keep = (segment: PromptSegment) => !deletedDrafts.includes(segment.id);
+    return movedIds(current.segments.filter(keep), segmentsDraft.filter(keep));
+  }
+
+  // Move up / down: swaps the block with its neighbour (skipping blocks marked deleted), unsaved until Review & save.
+  // Back in the saved order with nothing else changed, the order draft goes away. The block stays where it was on screen.
+  function moveSegment(segment: PromptSegment, step: -1 | 1) {
+    const current = storyRef.current;
+    if (!current) return;
+    const list = segmentsDraft ?? current.segments;
+    const at = list.findIndex((item) => item.id === segment.id);
+    let to = at + step;
+    while (to >= 0 && to < list.length && deletedDrafts.includes(list[to].id)) to += step;
+    if (at < 0 || to < 0 || to >= list.length) return;
+    const next = [...list];
+    [next[at], next[to]] = [next[to], next[at]];
+    const saved = next.length === current.segments.length && next.every((item, index) => item.id === current.segments[index].id);
+    const top = document.getElementById(`prompt-${segment.id}`)?.getBoundingClientRect().top;
+    moveAnchor.current = top === undefined ? null : { id: segment.id, top };
+    setSegmentsDraft(saved ? null : next);
   }
 
   // Delete: a duplicate not saved yet just goes; a saved block is marked deleted until Review & save (Undo restores it).
@@ -2685,6 +2726,28 @@ The file stays in ComfyUI output: ${run.video.subfolder}\${run.video.filename}` 
                               >
                                 {copiedId === `${segment.id}:dialogue` ? Icons.check : Icons.speech}
                               </IconButton>
+                            );
+                          })()}
+                          {(() => {
+                            const list = (segmentsDraft ?? story.segments).filter((item) => !deletedDrafts.includes(item.id));
+                            const place = list.findIndex((item) => item.id === segment.id);
+                            return (
+                              <>
+                                <IconButton
+                                  label="Move up: swap with the segment above (saved with Review & save)"
+                                  disabled={place <= 0}
+                                  onClick={() => moveSegment(segment, -1)}
+                                >
+                                  {Icons.up}
+                                </IconButton>
+                                <IconButton
+                                  label="Move down: swap with the segment below (saved with Review & save)"
+                                  disabled={place < 0 || place >= list.length - 1}
+                                  onClick={() => moveSegment(segment, 1)}
+                                >
+                                  {Icons.down}
+                                </IconButton>
+                              </>
                             );
                           })()}
                           <IconButton label="Duplicate: a copy right below, to change (saved with Review & save)" onClick={() => duplicateSegment(segment)}>
@@ -4418,9 +4481,11 @@ The file stays in ComfyUI output: ${run.video.subfolder}\${run.video.filename}` 
                 const count = list.filter((segment) => segmentEdited(segment) && !deletedDrafts.includes(segment.id) && !isNewSegment(segment)).length;
                 const added = list.filter((segment) => isNewSegment(segment)).length;
                 const deleted = deletedDrafts.length;
+                const moved = movedSegments().size;
                 const parts = [
                   count ? `${count} ${count === 1 ? "prompt" : "prompts"} edited` : "",
                   added ? `${added} duplicated` : "",
+                  moved ? `${moved} moved` : "",
                   deleted ? `${deleted} deleted` : "",
                 ].filter(Boolean);
                 return parts.length > 0 ? (

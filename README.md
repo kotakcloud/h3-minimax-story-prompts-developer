@@ -463,6 +463,17 @@ segment* and the removed one as *deleted*. A copy keeps the title, panel and joi
 "(copy)"); no frame is added or removed. The re-run range counts a copy as changed, and a deleted block as a change to
 the segment that now follows it.
 
+**Move up** and **Move down** (the arrows before Duplicate) swap a block with its neighbour. Blocks marked deleted are
+skipped, and the arrows are greyed out at the top and bottom.
+
+- **Saving:** a move is an unsaved edit like the others. The bar counts it (*1 moved*), and moving it back to where it
+  was clears it.
+- **On screen:** the block stays where it is, and the list moves around it.
+- **Review & save:** marks it *moved, was N*. Only the segments that really changed place are marked, so moving segment
+  10 up to 3 marks that one, not everything in between.
+- **Re-run range:** covers the moved segment and every segment that now follows a different one than before, since each
+  one's take starts from what comes before it. The title, panel and picture stay with the segment.
+
 When a reference image is selected, Review & save also offers **Re-run video for segments 4-5 after saving** (ticked by
 default): it covers the segment before the first changed one up to the last changed one (segment 5 of 10 changed →
 4-5). The segment numbers are an editable box: type another range to override (e.g. `3-6`, `4`, or `5-` for 5 to the
