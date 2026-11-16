@@ -178,17 +178,26 @@ export async function listH3Loras(): Promise<string[]> {
     .sort((a, b) => a.localeCompare(b));
 }
 
-// The samplers ComfyUI offers (KSamplerSelect's list), fresh on every call.
-export async function listSamplers(): Promise<string[]> {
-  const info = (await comfyJson(`${COMFYUI_URL}/object_info/KSamplerSelect`)) as Record<
+// The choices of a node's list input, as ComfyUI offers them, fresh on every call.
+async function comboOptions(nodeType: string, input: string): Promise<string[]> {
+  const info = (await comfyJson(`${COMFYUI_URL}/object_info/${nodeType}`)) as Record<
     string,
-    { input?: { required?: { sampler_name?: unknown[] } } }
+    { input?: { required?: Record<string, unknown[] | undefined> } }
   >;
-  const spec = info.KSamplerSelect?.input?.required?.sampler_name || [];
+  const spec = info[nodeType]?.input?.required?.[input] || [];
   const options = Array.isArray(spec[0])
     ? (spec[0] as unknown[])
     : ((spec[1] as { options?: unknown[] } | undefined)?.options ?? []);
   return options.map(String);
+}
+
+// The samplers (KSamplerSelect) and schedulers (BasicScheduler) ComfyUI offers.
+export function listSamplers(): Promise<string[]> {
+  return comboOptions("KSamplerSelect", "sampler_name");
+}
+
+export function listSchedulers(): Promise<string[]> {
+  return comboOptions("BasicScheduler", "scheduler");
 }
 
 // The first-pass sampler of an H3 workflow: the KSamplerSelect feeding Easy-Media's multitrackProject `sampler` input.
@@ -201,6 +210,17 @@ export function applySampler(workflow: Record<string, ApiNode>, sampler: string 
     .filter((id) => workflow[id]?.class_type === "KSamplerSelect");
   if (ids.length === 0) throw new Error("This workflow has no first-pass sampler to change.");
   for (const id of ids) workflow[id].inputs.sampler_name = sampler;
+}
+
+// The first-pass scheduler: the BasicScheduler feeding multitrackProject's `sigmas` input (pass 2 keeps its own sigmas).
+export function applyScheduler(workflow: Record<string, ApiNode>, scheduler: string | undefined): void {
+  if (!scheduler) return;
+  const ids = Object.values(workflow)
+    .filter((node) => node.class_type === "easy multitrackProject" && Array.isArray(node.inputs.sigmas))
+    .map((node) => String((node.inputs.sigmas as unknown[])[0]))
+    .filter((id) => workflow[id]?.class_type === "BasicScheduler");
+  if (ids.length === 0) throw new Error("This workflow has no first-pass scheduler to change.");
+  for (const id of ids) workflow[id].inputs.scheduler = scheduler;
 }
 
 // Inserts LoraLoaderModelOnly nodes between each UNET loader and whatever used it, in order.
@@ -260,6 +280,7 @@ async function referenceImageSize(image: ComfyImage): Promise<{ width: number; h
 export async function queueLongTake(options: {
   loras?: LoraChoice[];
   sampler?: string;
+  scheduler?: string;
   segments: { duration: number; prompt: string }[];
   image: ComfyImage;
   devMode: boolean;
@@ -335,6 +356,7 @@ export async function queueLongTake(options: {
 
   applyLoras(workflow, options.loras);
   applySampler(workflow, options.sampler);
+  applyScheduler(workflow, options.scheduler);
   const promptId = await queueWorkflow(workflow);
   return { promptId, project };
 }
@@ -380,6 +402,7 @@ export type StoryV2Options = {
   refImageSize?: "match" | "max";
   loras?: LoraChoice[];
   sampler?: string;
+  scheduler?: string;
 };
 
 type TrackData = { tracks: { type: string; segments: unknown[] }[]; total_length: number; frame_rate: number };
@@ -480,6 +503,7 @@ export async function queueStoryV2(options: StoryV2Options): Promise<{ promptId:
   const { workflow, project } = await buildStoryV2(options);
   applyLoras(workflow, options.loras);
   applySampler(workflow, options.sampler);
+  applyScheduler(workflow, options.scheduler);
   const promptId = await queueWorkflow(workflow);
   return { promptId, project };
 }
@@ -523,6 +547,7 @@ export type FastStoryOptions = {
   refImageSize?: "match" | "max";
   loras?: LoraChoice[];
   sampler?: string;
+  scheduler?: string;
 };
 
 export async function buildFastStory(
@@ -590,6 +615,7 @@ export async function queueFastStory(
   const { workflow, project, steps, size } = await buildFastStory(options);
   applyLoras(workflow, options.loras);
   applySampler(workflow, options.sampler);
+  applyScheduler(workflow, options.scheduler);
   const promptId = await queueWorkflow(workflow);
   return { promptId, project, steps, size };
 }

@@ -126,6 +126,8 @@ export type VideoSettings = {
   loras: { name: string; strength: number; enabled: boolean }[];
   // First-pass sampler (KSamplerSelect sampler_name) to try instead of the workflow's own; unset = the workflow's.
   sampler?: string;
+  // First-pass scheduler (BasicScheduler) to try instead of the workflow's own; unset = the workflow's.
+  scheduler?: string;
   // Test mode: render only segments onlyFrom..onlyFirst (1-based; onlyFirst 0 = all, onlyFrom 0 = from the first).
   onlyFirst: number;
   onlyFrom: number;
@@ -175,6 +177,8 @@ export type VideoRun = {
   loras?: { name: string; strength: number }[];
   // Set when the run used another first-pass sampler than the workflow's own.
   sampler?: string;
+  // Set when the run used another first-pass scheduler than the workflow's own.
+  scheduler?: string;
   totalSegments?: number;
   // 1-based number of the first segment rendered, when the test range did not start at 1.
   firstSegment?: number;

@@ -265,6 +265,7 @@ function runLabelLines(run: VideoRun, story: Story, letter: string): string[] {
       rangeLabel(run),
       `seed ${run.seed}`,
       run.sampler ? `sampler ${run.sampler}` : "",
+      run.scheduler ? `scheduler ${run.scheduler}` : "",
     ]
       .filter(Boolean)
       .join(" · "),
@@ -502,7 +503,7 @@ export function Workshop({
   // What the last Import prompts did (shown under the Prompts toolbar until closed).
   const [importNote, setImportNote] = useState<{ text: string; warn: boolean } | null>(null);
   // KSamplerSelect's choices from ComfyUI, loaded when the Video step opens (null until then or when ComfyUI is off).
-  const [samplerOptions, setSamplerOptions] = useState<string[] | null>(null);
+  const [samplerOptions, setSamplerOptions] = useState<{ samplers: string[]; schedulers: string[] } | null>(null);
   // A read prompts file waiting for "Update this story" or "Import into a copy".
   const [importChoice, setImportChoice] = useState<{ name: string; result: PromptsImport } | null>(null);
   // The segments to re-run as typed in the Review & save dialog (null: the ones worked out from the edits).
@@ -739,8 +740,10 @@ export function Workshop({
     let cancelled = false;
     fetch("/api/samplers")
       .then((response) => response.json())
-      .then((data: { samplers?: unknown }) => {
-        if (!cancelled && Array.isArray(data.samplers)) setSamplerOptions(data.samplers.map(String));
+      .then((data: { samplers?: unknown; schedulers?: unknown }) => {
+        if (cancelled || !Array.isArray(data.samplers)) return;
+        const schedulers = Array.isArray(data.schedulers) ? data.schedulers.map(String) : [];
+        setSamplerOptions({ samplers: data.samplers.map(String), schedulers });
       })
       .catch(() => {});
     return () => {
@@ -1302,6 +1305,7 @@ The file stays in ComfyUI output: ${run.video.subfolder}\${run.video.filename}` 
           grid: image.grid ? { feed: current.gridFeed, panels: image.grid.panels } : undefined,
           loras,
           sampler: settings.sampler || undefined,
+          scheduler: settings.scheduler || undefined,
           devMode: settings.devMode,
           ultra: ultra,
           seed: settings.seed,
@@ -1340,6 +1344,7 @@ The file stays in ComfyUI output: ${run.video.subfolder}\${run.video.filename}` 
         seed: settings.seed,
         engine: settings.engine,
         ...(settings.sampler ? { sampler: settings.sampler } : {}),
+        ...(settings.scheduler ? { scheduler: settings.scheduler } : {}),
         ...(v2
           ? {
               megapixels: settings.devMode ? settings.v2DevMegapixels : settings.v2Megapixels,
@@ -5073,10 +5078,33 @@ The file stays in ComfyUI output: ${run.video.subfolder}\${run.video.filename}` 
                             }`}
                           >
                             <option value="">Workflow&apos;s own (euler)</option>
-                            {settings.sampler && !(samplerOptions || []).includes(settings.sampler) && (
+                            {settings.sampler && !(samplerOptions?.samplers || []).includes(settings.sampler) && (
                               <option value={settings.sampler}>{settings.sampler}</option>
                             )}
-                            {(samplerOptions || []).map((name) => (
+                            {(samplerOptions?.samplers || []).map((name) => (
+                              <option key={name} value={name}>
+                                {name}
+                              </option>
+                            ))}
+                          </select>
+                        </label>
+                        <label
+                          className="flex flex-col gap-1"
+                          title="First-pass scheduler (BasicScheduler: how the noise levels are spaced over the steps) for new videos, to experiment with. The workflows use beta; the list is what ComfyUI offers. Each video records the scheduler it used."
+                        >
+                          Scheduler
+                          <select
+                            value={settings.scheduler || ""}
+                            onChange={(event) => updateVideoSettings({ scheduler: event.target.value || undefined })}
+                            className={`max-w-48 rounded-md border bg-background px-2 py-1 text-foreground ${
+                              settings.scheduler ? "border-sky-400/60" : "border-line"
+                            }`}
+                          >
+                            <option value="">Workflow&apos;s own (beta)</option>
+                            {settings.scheduler && !(samplerOptions?.schedulers || []).includes(settings.scheduler) && (
+                              <option value={settings.scheduler}>{settings.scheduler}</option>
+                            )}
+                            {(samplerOptions?.schedulers || []).map((name) => (
                               <option key={name} value={name}>
                                 {name}
                               </option>
@@ -5455,6 +5483,7 @@ The file stays in ComfyUI output: ${run.video.subfolder}\${run.video.filename}` 
                               ],
                               ["Seed", String(run.seed)],
                               ["Sampler", run.sampler ? `${run.sampler} (first pass)` : "the workflow's own (euler)"],
+                              ["Scheduler", run.scheduler ? `${run.scheduler} (first pass)` : "the workflow's own (beta)"],
                               [
                                 "ComfyUI",
                                 <span key="comfy" className="break-all font-mono">
@@ -5619,6 +5648,7 @@ The file stays in ComfyUI output: ${run.video.subfolder}\${run.video.filename}` 
                                       run.loras?.length ? `${run.loras.length} LoRA${run.loras.length > 1 ? "s" : ""}` : "",
                                       `seed ${run.seed}`,
                                       run.sampler ? `sampler ${run.sampler}` : "",
+                                      run.scheduler ? `scheduler ${run.scheduler}` : "",
                                       new Date(run.createdAt).toLocaleString(),
                                     ]
                                       .filter(Boolean)

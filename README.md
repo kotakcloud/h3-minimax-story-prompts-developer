@@ -139,6 +139,10 @@ now, because a run takes a single reference image.
   and *Workflow's own (euler)* goes back to the template. Only the first pass changes: the fast workflows are single
   pass, and Story V2's second pass takes its sampler from the `light` preset. Each run's details, its header line in
   comparisons and its collapsed summary show the sampler when it was not the workflow's own.
+- **Scheduler** (next to Sampler) works the same way for the first-pass `BasicScheduler` (the one feeding Easy-Media's
+  `sigmas` input), which every video workflow ships with set to `beta`. The list is ComfyUI's
+  (`/object_info/BasicScheduler`: simple, karras, exponential, …); *Workflow's own (beta)* goes back to the template.
+  Steps stay as they are. The second pass's fixed `ManualSigmas` are not touched.
 - **Rating**: give each finished video 1-5 stars (click the same star again to clear) and a short note; **Best rated**
   sorts the list by stars. Rated videos collapse to a one-line summary (stars and note stay visible); the ▸ / ▾
   title button expands or collapses any card, and that choice is kept.
