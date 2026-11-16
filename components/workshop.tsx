@@ -264,6 +264,7 @@ function runLabelLines(run: VideoRun, story: Story, letter: string): string[] {
       durations.length ? `${durations.reduce((sum, value) => sum + value, 0)} s` : "",
       rangeLabel(run),
       `seed ${run.seed}`,
+      run.sampler ? `sampler ${run.sampler}` : "",
     ]
       .filter(Boolean)
       .join(" · "),
@@ -500,6 +501,8 @@ export function Workshop({
   }, [segmentsDraft]);
   // What the last Import prompts did (shown under the Prompts toolbar until closed).
   const [importNote, setImportNote] = useState<{ text: string; warn: boolean } | null>(null);
+  // KSamplerSelect's choices from ComfyUI, loaded when the Video step opens (null until then or when ComfyUI is off).
+  const [samplerOptions, setSamplerOptions] = useState<string[] | null>(null);
   // A read prompts file waiting for "Update this story" or "Import into a copy".
   const [importChoice, setImportChoice] = useState<{ name: string; result: PromptsImport } | null>(null);
   // The segments to re-run as typed in the Review & save dialog (null: the ones worked out from the edits).
@@ -729,6 +732,21 @@ export function Workshop({
       cancelled = true;
     };
   }, [storyId, step, request]);
+
+  // The Sampler list on the Video step: ComfyUI's KSamplerSelect choices, loaded once (left empty when ComfyUI is off).
+  useEffect(() => {
+    if (step !== "video" || samplerOptions) return;
+    let cancelled = false;
+    fetch("/api/samplers")
+      .then((response) => response.json())
+      .then((data: { samplers?: unknown }) => {
+        if (!cancelled && Array.isArray(data.samplers)) setSamplerOptions(data.samplers.map(String));
+      })
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+    };
+  }, [step, samplerOptions]);
 
   useEffect(() => {
     if (!story) return;
@@ -1283,6 +1301,7 @@ The file stays in ComfyUI output: ${run.video.subfolder}\${run.video.filename}` 
           // Storyboard grid: the video takes the panel's aspect ratio, not the grid's.
           grid: image.grid ? { feed: current.gridFeed, panels: image.grid.panels } : undefined,
           loras,
+          sampler: settings.sampler || undefined,
           devMode: settings.devMode,
           ultra: ultra,
           seed: settings.seed,
@@ -1320,6 +1339,7 @@ The file stays in ComfyUI output: ${run.video.subfolder}\${run.video.filename}` 
         ...(settings.autoPlayPip ? { autoPlayPip: true } : {}),
         seed: settings.seed,
         engine: settings.engine,
+        ...(settings.sampler ? { sampler: settings.sampler } : {}),
         ...(v2
           ? {
               megapixels: settings.devMode ? settings.v2DevMegapixels : settings.v2Megapixels,
@@ -5040,6 +5060,29 @@ The file stays in ComfyUI output: ${run.video.subfolder}\${run.video.filename}` 
                             className="w-44 rounded-md border border-line bg-background px-2 py-1 text-foreground"
                           />
                         </label>
+                        <label
+                          className="flex flex-col gap-1"
+                          title="First-pass sampler (KSamplerSelect) for new videos, to experiment with. The workflows use euler; the list is what ComfyUI offers. Each video records the sampler it used."
+                        >
+                          Sampler
+                          <select
+                            value={settings.sampler || ""}
+                            onChange={(event) => updateVideoSettings({ sampler: event.target.value || undefined })}
+                            className={`max-w-48 rounded-md border bg-background px-2 py-1 text-foreground ${
+                              settings.sampler ? "border-sky-400/60" : "border-line"
+                            }`}
+                          >
+                            <option value="">Workflow&apos;s own (euler)</option>
+                            {settings.sampler && !(samplerOptions || []).includes(settings.sampler) && (
+                              <option value={settings.sampler}>{settings.sampler}</option>
+                            )}
+                            {(samplerOptions || []).map((name) => (
+                              <option key={name} value={name}>
+                                {name}
+                              </option>
+                            ))}
+                          </select>
+                        </label>
                         {isFastOrV2(settings.engine) && (
                           <label
                             className="flex flex-col gap-1"
@@ -5411,6 +5454,7 @@ The file stays in ComfyUI output: ${run.video.subfolder}\${run.video.filename}` 
                                 ),
                               ],
                               ["Seed", String(run.seed)],
+                              ["Sampler", run.sampler ? `${run.sampler} (first pass)` : "the workflow's own (euler)"],
                               [
                                 "ComfyUI",
                                 <span key="comfy" className="break-all font-mono">
@@ -5574,6 +5618,7 @@ The file stays in ComfyUI output: ${run.video.subfolder}\${run.video.filename}` 
                                       durations.length ? `${durations.length} seg · ${durations.reduce((a, b) => a + b, 0)} s` : "",
                                       run.loras?.length ? `${run.loras.length} LoRA${run.loras.length > 1 ? "s" : ""}` : "",
                                       `seed ${run.seed}`,
+                                      run.sampler ? `sampler ${run.sampler}` : "",
                                       new Date(run.createdAt).toLocaleString(),
                                     ]
                                       .filter(Boolean)

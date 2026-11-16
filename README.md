@@ -133,6 +133,12 @@ now, because a run takes a single reference image.
   workflows already carry their own. Enabled LoRAs are chained right after the
   workflow's model loader (`LoraLoaderModelOnly`), in list order, for every workflow; the server rejects names ComfyUI
   does not know. Each run's details list the LoRAs and strengths it used.
+- **Sampler** (next to Seed) is for experimenting with the first-pass sampler. Every video workflow ships with `euler`
+  in the `KSamplerSelect` node feeding Easy-Media's `sampler` input; pick another and new videos use it instead. The
+  list is ComfyUI's own (`/object_info/KSamplerSelect`, loaded when the Video step opens), the choice is kept per story,
+  and *Workflow's own (euler)* goes back to the template. Only the first pass changes: the fast workflows are single
+  pass, and Story V2's second pass takes its sampler from the `light` preset. Each run's details, its header line in
+  comparisons and its collapsed summary show the sampler when it was not the workflow's own.
 - **Rating**: give each finished video 1-5 stars (click the same star again to clear) and a short note; **Best rated**
   sorts the list by stars. Rated videos collapse to a one-line summary (stars and note stay visible); the ▸ / ▾
   title button expands or collapses any card, and that choice is kept.

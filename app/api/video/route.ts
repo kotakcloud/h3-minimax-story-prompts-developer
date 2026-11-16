@@ -1,5 +1,5 @@
 import { NextResponse } from "next/server";
-import { listH3Loras, queueFastStory, queueLongTake, queueStoryV2, type LoraChoice, type StorySegment } from "@/lib/comfyui";
+import { listH3Loras, listSamplers, queueFastStory, queueLongTake, queueStoryV2, type LoraChoice, type StorySegment } from "@/lib/comfyui";
 import { FAST_ENGINE_TAG, isFastEngine } from "@/lib/engines";
 import { IMAGE_ASPECT_RATIOS } from "@/lib/types";
 
@@ -26,6 +26,8 @@ export async function POST(request: Request) {
       // Storyboard grid: "whole" = the grid on every segment, "panels" = each segment's own panel.
       grid?: { feed?: string; panels?: { filename?: string; subfolder?: string; type?: string }[] };
       loras?: { name?: string; strength?: number }[];
+      // First-pass sampler instead of the workflow's own (a name ComfyUI lists).
+      sampler?: string;
     };
 
     const storyId = /^[a-zA-Z0-9_-]+$/.test(body.storyId || "") ? String(body.storyId) : "";
@@ -77,6 +79,10 @@ export async function POST(request: Request) {
         strength: Math.round(clampNumber(lora.strength, -2, 2, 1) * 100) / 100,
       }));
     }
+    const sampler = typeof body.sampler === "string" ? body.sampler.trim() : "";
+    if (sampler && !(await listSamplers()).includes(sampler)) {
+      return NextResponse.json({ error: `ComfyUI has no sampler named ${sampler.slice(0, 80)}.` }, { status: 400 });
+    }
     // Storyboard grids need "max" so each panel keeps its detail (render test, docs/RESEARCH_grid_reference_image.md).
     const refImageSize = grid ? ("max" as const) : undefined;
     if (!grid && body.engine !== "story-v2" && !isFastEngine(body.engine) && segments.some((segment) => segment.image)) {
@@ -105,6 +111,7 @@ export async function POST(request: Request) {
         projectBase: `h3s_${storyId.slice(0, 8)}_${FAST_ENGINE_TAG[body.engine]}`,
         refImageSize,
         loras,
+        sampler: sampler || undefined,
       });
       return NextResponse.json(queued);
     }
@@ -126,6 +133,7 @@ export async function POST(request: Request) {
         projectBase: `h3s_${storyId.slice(0, 8)}_v2`,
         refImageSize,
         loras,
+        sampler: sampler || undefined,
       });
       return NextResponse.json(queued);
     }
@@ -137,6 +145,7 @@ export async function POST(request: Request) {
       seed: Math.max(0, Math.floor(Number(body.seed) || 0)),
       projectBase: `h3s_${storyId.slice(0, 8)}`,
       loras,
+      sampler: sampler || undefined,
     });
 
     return NextResponse.json({ promptId, project });
