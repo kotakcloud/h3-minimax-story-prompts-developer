@@ -695,10 +695,19 @@ claude mcp add --transport http -s user h3-workshop http://localhost:38217/api/m
   step does; `wait` (up to 1800 s) keeps checking until they finish. A finished take gives its file's URL and its path
   on disk (with `COMFYUI_OUTPUT_DIR`). Without it or an open page, a take stays *queued* on the story.
 - `h3_cancel_video`, `h3_rate_video`: stop a take; stars and note.
+- `h3_set_storyboard`: makes a storyboard grid the reference from local PNGs (the grid picture plus one panel per
+  scene, up to 4x4), stored and selected exactly like *Upload image* with *Storyboard grid of scenes*; feed `panels`
+  (default, each segment gets its own panel) or `whole`. Switches a long-take story to Veda Turbo.
+- `h3_run_step frames_from_grid`: *Frames from grid* (one frame per panel, all cuts, looks read from the panels). It
+  needs a model that sees images: the story's Frames model, else `google/gemini-3.7-flash` when the story uses the
+  .env default.
 - `h3_api_catalog`, `h3_api`: every other endpoint (comparisons, joins, bridges, video files…).
 
 So a whole story goes through in one request: gist -> analyze -> cast -> image prompt -> image -> frames -> prompts ->
-video -> status with wait. The request and the take record come from `lib/video-run.ts`, the same code the Video step's
+video -> status with wait. With one picture per scene instead of one reference image, it goes through Story Scene Prompter
+first: its MCP tools write the scenes (4, 6, 8, 9, 12 or 16 of them), render them and hand over the files
+(`ssp_storyboard`); then `h3_set_storyboard` -> `frames_from_grid` -> prompts -> video. Tested 17 Nov 2026 with the 12
+Klein 9B scenes of "The Last Coin" (4x3): frames matched the panels, prompts carried the per-panel storyboard lines. The request and the take record come from `lib/video-run.ts`, the same code the Video step's
 button and its status poll use.
 
 Code: `app/api/mcp/route.ts`, `lib/mcp.ts` (the protocol, shared with Story Scene Prompter), `lib/mcp-tools.ts` (the

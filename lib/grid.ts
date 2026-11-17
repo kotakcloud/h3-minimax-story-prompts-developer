@@ -1,4 +1,4 @@
-import type { Frame, ReferenceImage, Story } from "./types";
+import { IMAGE_ASPECT_RATIOS, type Frame, type ReferenceImage, type Story } from "./types";
 
 // A reference image can be a storyboard grid: rows x columns of scene panels read left to right,
 // top to bottom. Tested on Veda Turbo (docs/RESEARCH_grid_reference_image.md, section 6): naming a
@@ -88,4 +88,20 @@ export function storyboardLines(
     retention: `<Picture 1> (storyboard reference): partially_preserved - only the ${position}'s composition, framing, light and setting are followed; the video is one full-frame shot.`,
     source: "the panels of <Picture 1>",
   };
+}
+
+// The supported aspect ratio closest to width x height.
+export function nearestAspectRatio(width: number, height: number): string {
+  const target = Math.log(width / height);
+  let best: string = IMAGE_ASPECT_RATIOS[0];
+  let bestDistance = Infinity;
+  for (const ratio of IMAGE_ASPECT_RATIOS) {
+    const [w, h] = ratio.split(" ")[0].split(":").map(Number);
+    const distance = Math.abs(Math.log(w / h) - target);
+    if (distance < bestDistance) {
+      best = ratio;
+      bestDistance = distance;
+    }
+  }
+  return best;
 }

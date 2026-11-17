@@ -29,7 +29,7 @@ import { renumberCharacters } from "@/lib/character-ids";
 import { Money } from "@/components/money";
 import { formatInr } from "@/lib/money";
 import type { StoryCost } from "@/lib/story-cost";
-import { panelPosition, selectedGrid } from "@/lib/grid";
+import { nearestAspectRatio, panelPosition, selectedGrid } from "@/lib/grid";
 import { FAST_ENGINE_STEPS, ULTRA_STEPS, VIDEO_ENGINES, engineInfo, fastStorySize, isFastEngine } from "@/lib/engines";
 import { UpdateCommentDialog } from "@/components/update-comment-dialog";
 import { isFastOrV2, planVideo, renderRange, videoRunChanges, videoRunRecord, videoStatusQuery } from "@/lib/video-run";
@@ -83,22 +83,6 @@ function gridForPrompts(story: Story) {
 // Uploaded pictures are stored as PNG (the long take reads the size from the PNG header),
 // scaled down to at most this many pixels.
 const UPLOAD_MAX_PIXELS = 4_000_000;
-
-// The supported aspect ratio closest to width x height.
-function nearestAspectRatio(width: number, height: number): string {
-  const target = Math.log(width / height);
-  let best: string = IMAGE_ASPECT_RATIOS[0];
-  let bestDistance = Infinity;
-  for (const ratio of IMAGE_ASPECT_RATIOS) {
-    const [w, h] = ratio.split(" ")[0].split(":").map(Number);
-    const distance = Math.abs(Math.log(w / h) - target);
-    if (distance < bestDistance) {
-      best = ratio;
-      bestDistance = distance;
-    }
-  }
-  return best;
-}
 
 async function toPng(file: File): Promise<{ blob: Blob; width: number; height: number; canvas: HTMLCanvasElement }> {
   const bitmap = await createImageBitmap(file, { imageOrientation: "from-image" });

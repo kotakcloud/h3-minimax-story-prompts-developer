@@ -24,21 +24,36 @@ import {
   type VideoRun,
 } from "@/lib/types";
 import { planVideo, videoRunChanges, videoRunRecord, videoStatusQuery, type VideoStatus } from "@/lib/video-run";
+import { nearestAspectRatio } from "@/lib/grid";
+import fs from "node:fs";
 import path from "node:path";
 
-type Api = (path: string, init?: { method?: string; body?: unknown; storyId?: string; step?: StoryStep }) => Promise<unknown>;
+// Frames from grid needs a model that sees images; this one read the grid in the research test (README, Storyboard grids).
+const GRID_VISION_MODEL = "google/gemini-3.7-flash";
+
+// Width and height from a PNG's header, or null when the bytes are not a PNG.
+function pngSize(bytes: Buffer): { width: number; height: number } | null {
+  const signature = [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a];
+  if (bytes.length < 24 || !signature.every((b, i) => bytes[i] === b)) return null;
+  return { width: bytes.readUInt32BE(16), height: bytes.readUInt32BE(20) };
+}
+
+type Api = (
+  path: string,
+  init?: { method?: string; body?: unknown; form?: FormData; storyId?: string; step?: StoryStep },
+) => Promise<unknown>;
 
 export function apiCaller(origin: string): Api {
   return async (path, init = {}) => {
     const headers: Record<string, string> = {};
-    if (init.body !== undefined) headers["Content-Type"] = "application/json";
+    if (init.body !== undefined && !init.form) headers["Content-Type"] = "application/json";
     // The same headers the story page sends, so AI costs are counted on the story and its step.
     if (init.storyId) headers["X-Story-Id"] = init.storyId;
     if (init.step) headers["X-Story-Step"] = init.step;
     const res = await fetch(`${origin}${path.startsWith("/") ? path : `/${path}`}`, {
-      method: init.method || (init.body !== undefined ? "POST" : "GET"),
+      method: init.method || (init.body !== undefined || init.form ? "POST" : "GET"),
       headers,
-      body: init.body !== undefined ? JSON.stringify(init.body) : undefined,
+      body: init.form ?? (init.body !== undefined ? JSON.stringify(init.body) : undefined),
       cache: "no-store",
     });
     const type = res.headers.get("content-type") || "";
@@ -203,6 +218,40 @@ export function h3Tools(api: Api): McpTool[] {
       );
       return { ...stepSummary(saved), framesApproved: false, frames: saved.frames };
     }
+    if (step === "frames_from_grid") {
+      // The page's runGridFrames: one frame per panel (all cuts), and the character looks read from the panels.
+      const grid = selectedGrid(story);
+      if (!grid?.grid) throw new Error("The selected reference image is not a storyboard grid: run h3_set_storyboard first.");
+      const data = (await call(
+        "/api/grid/frames",
+        {
+          // It must see images: the .env default (blank model) may not, so blank means the tested vision model.
+          model: str(args, "model") || stepModel(story, "frames") || GRID_VISION_MODEL,
+          gist: effectiveGist(story),
+          title: story.title,
+          characters: story.characters,
+          location: story.location,
+          analysis: story.analysis,
+          image: { filename: grid.filename, subfolder: grid.subfolder, type: grid.type },
+          rows: grid.grid.rows,
+          cols: grid.grid.cols,
+        },
+        "frames",
+      )) as { frames?: Story["frames"]; looks?: { id: string; look: string }[] };
+      const looks = new Map((data.looks || []).map((item) => [item.id, item.look]));
+      const saved = await save(
+        story,
+        {
+          characters: story.characters.map((character) => (looks.has(character.id) ? { ...character, look: looks.get(character.id) as string } : character)),
+          frames: data.frames || [],
+          framesApproved: false,
+          segments: [],
+          step: "frames",
+        },
+        "frames",
+      );
+      return { ...stepSummary(saved), framesApproved: false, frames: saved.frames };
+    }
     if (step === "prompts") {
       if (!story.selectedImageId && args.allowTextOnly !== true) {
         throw new Error(
@@ -292,6 +341,77 @@ export function h3Tools(api: Api): McpTool[] {
     ...(run.error ? { error: run.error } : {}),
     ...(run.video ? { video: videoFile(run.video) } : {}),
   });
+
+  // A storyboard grid from local PNG files, stored and selected the way the Image tab's grid upload does it.
+  async function setStoryboard(args: Record<string, unknown>) {
+    const story = await getStory(str(args, "id", true));
+    const rows = Math.round(Number(args.rows));
+    const cols = Math.round(Number(args.cols));
+    const panels = Array.isArray(args.panels) ? (args.panels as unknown[]).map(String) : [];
+    if (!(rows >= 1 && cols >= 1 && rows <= 4 && cols <= 4 && rows * cols >= 2)) throw new Error("rows and cols must be 1-4 each, with at least 2 panels.");
+    if (panels.length !== rows * cols) throw new Error(`A ${rows}x${cols} grid needs ${rows * cols} panels; got ${panels.length}.`);
+    const feed = str(args, "feed") || "panels";
+    if (feed !== "panels" && feed !== "whole") throw new Error("feed is panels or whole.");
+    const read = (file: string) => {
+      const bytes = fs.readFileSync(file);
+      const size = pngSize(bytes);
+      if (!size) throw new Error(`${file} is not a PNG.`);
+      return { bytes, ...size };
+    };
+    const gridFile = read(str(args, "grid", true));
+    const panelFiles = panels.map(read);
+    const first = panelFiles[0];
+    if (panelFiles.some((p) => p.width !== first.width || p.height !== first.height)) throw new Error("The panels are not all the same size.");
+    const stamp = new Date().toISOString().replace(/[-:.TZ]/g, "").slice(0, 14);
+    const upload = async (bytes: Buffer, suffix: string) => {
+      const form = new FormData();
+      form.append("storyId", story.id);
+      form.append("image", new Blob([new Uint8Array(bytes)], { type: "image/png" }), "upload.png");
+      form.append("stamp", stamp);
+      if (suffix) form.append("suffix", suffix);
+      return ((await api("/api/image/upload", { form, storyId: story.id, step: "image" })) as { image: { filename: string; subfolder: string; type: string } }).image;
+    };
+    const stored = await upload(gridFile.bytes, "");
+    const storedPanels = [];
+    for (const [index, panel] of panelFiles.entries()) storedPanels.push(await upload(panel.bytes, `_p${index + 1}`));
+    const image: ReferenceImage = {
+      id: newId(),
+      filename: stored.filename,
+      subfolder: stored.subfolder,
+      type: stored.type,
+      prompt: "",
+      seed: 0,
+      aspectRatio: nearestAspectRatio(gridFile.width, gridFile.height),
+      megapixels: Math.round((gridFile.width * gridFile.height) / 10_000) / 100,
+      createdAt: new Date().toISOString(),
+      source: "upload",
+      originalName: path.basename(str(args, "grid")),
+      grid: { rows, cols, panelAspectRatio: nearestAspectRatio(first.width, first.height), panels: storedPanels },
+    };
+    const current = await getStory(story.id);
+    const longTake = current.videoSettings.engine === "long-take";
+    const saved = await save(
+      current,
+      {
+        referenceImages: [image, ...current.referenceImages],
+        selectedImageId: image.id,
+        gridFeed: feed,
+        ...(longTake ? { videoSettings: { ...current.videoSettings, engine: "veda-turbo" as const } } : {}),
+        step: "image",
+      },
+      "image",
+    );
+    return {
+      ...stepSummary(saved),
+      imageId: image.id,
+      rows,
+      cols,
+      panelAspectRatio: image.grid!.panelAspectRatio,
+      feed,
+      ...(longTake ? { note: "Video engine switched from long-take to veda-turbo (grids need a ref2va workflow)." } : {}),
+      next: "h3_run_step frames_from_grid, then prompts, then h3_start_video.",
+    };
+  }
 
   async function startVideo(args: Record<string, unknown>) {
     let story = await getStory(str(args, "id", true));
@@ -514,6 +634,7 @@ export function h3Tools(api: Api): McpTool[] {
         "- cast: characters + location (comment = what to change) — Cast step; regular stories.",
         "- image_prompt: Z-Image Turbo prompt, negative, layout, aspect ratio — Image step.",
         "- frames: break into frames (comment = extra instructions; else the story's frameInstructions).",
+        "- frames_from_grid: Frames from grid — a vision model reads the selected storyboard grid (h3_set_storyboard) and writes one frame per panel, each a cut, and the character looks from the panels. Needs a model that sees images: `model`, else the story's Frames model, else google/gemini-3.7-flash when the story uses the .env default.",
         "- prompts: one H3 prompt per frame as a new active prompt set (needs a selected reference image unless allowTextOnly). Marks the frames approved.",
         "- translate: copy of the active prompt set with only spoken lines in `language`.",
         "AI calls cost money (OpenRouter) and take 20 s to a few minutes.",
@@ -522,10 +643,11 @@ export function h3Tools(api: Api): McpTool[] {
         type: "object",
         properties: {
           id: { type: "string" },
-          step: { type: "string", enum: ["analyze", "cast", "image_prompt", "frames", "prompts", "translate"] },
+          step: { type: "string", enum: ["analyze", "cast", "image_prompt", "frames", "frames_from_grid", "prompts", "translate"] },
           comment: { type: "string" },
           language: { type: "string", description: "translate only, e.g. Gujarati." },
           allowTextOnly: { type: "boolean", description: "prompts only." },
+          model: { type: "string", description: "frames_from_grid only: the vision model for this call." },
         },
         required: ["id", "step"],
       },
@@ -572,6 +694,28 @@ export function h3Tools(api: Api): McpTool[] {
         const view = new URLSearchParams({ filename: image.filename, subfolder: image.subfolder, type: image.type });
         return { image, viewUrl: `http://localhost:38217/api/image/view?${view}` };
       },
+    },
+    {
+      name: "h3_set_storyboard",
+      description: [
+        "Makes a storyboard grid the story's reference image, like Upload image with 'Storyboard grid of scenes' ticked: the grid picture plus its panels (one image per scene, reading order), stored in ComfyUI's output folder and selected. The video then opens each segment on its panel.",
+        "Typical source: the scene images of a Story Scene Prompter render (ssp_storyboard returns grid, panels, rows and cols). Any local PNGs work: panels must be rows x cols images (2-16), all the same shape.",
+        "feed: 'panels' (default; each segment gets only its own panel, faster) or 'whole' (the grid on every segment). The video engine is switched from long-take to veda-turbo, since grids need a ref2va workflow.",
+        "Next: h3_run_step frames_from_grid, then prompts, then h3_start_video.",
+      ].join("\n"),
+      inputSchema: {
+        type: "object",
+        properties: {
+          id: { type: "string" },
+          grid: { type: "string", description: "Local path of the grid picture (PNG)." },
+          panels: { type: "array", items: { type: "string" }, description: "Local paths of the panel PNGs, in reading order." },
+          rows: { type: "number" },
+          cols: { type: "number" },
+          feed: { type: "string", enum: ["panels", "whole"] },
+        },
+        required: ["id", "grid", "panels", "rows", "cols"],
+      },
+      run: setStoryboard,
     },
     {
       name: "h3_start_video",
