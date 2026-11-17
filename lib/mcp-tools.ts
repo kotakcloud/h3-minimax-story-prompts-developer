@@ -1,0 +1,503 @@
+// The tools app/api/mcp/route.ts gives Claude Code (see lib/mcp.ts). They call the app's own API routes, and the
+// step tools then save the result into the story the same way components/workshop.tsx does (runAnalyze, runCast,
+// runImagePrompt, runImage, runBreakdown, runPrompts, runTranslate, saveRevision). When one of those changes in the
+// page, change it here too. Video renders are not here yet: use h3_api with the endpoints in h3_api_catalog.
+
+import { framesFromAnalysis } from "@/lib/beats";
+import { newId } from "@/lib/browser-safe";
+import { selectedGrid } from "@/lib/grid";
+import type { McpTool } from "@/lib/mcp";
+import { str } from "@/lib/mcp";
+import { stepModel } from "@/lib/models";
+import {
+  activePromptStyle,
+  aiTitle,
+  effectiveGist,
+  type PromptRevision,
+  type PromptSegment,
+  type PromptStyle,
+  type ReferenceImage,
+  type Story,
+  type StorySummary,
+  type StoryStep,
+} from "@/lib/types";
+
+type Api = (path: string, init?: { method?: string; body?: unknown; storyId?: string; step?: StoryStep }) => Promise<unknown>;
+
+export function apiCaller(origin: string): Api {
+  return async (path, init = {}) => {
+    const headers: Record<string, string> = {};
+    if (init.body !== undefined) headers["Content-Type"] = "application/json";
+    // The same headers the story page sends, so AI costs are counted on the story and its step.
+    if (init.storyId) headers["X-Story-Id"] = init.storyId;
+    if (init.step) headers["X-Story-Step"] = init.step;
+    const res = await fetch(`${origin}${path.startsWith("/") ? path : `/${path}`}`, {
+      method: init.method || (init.body !== undefined ? "POST" : "GET"),
+      headers,
+      body: init.body !== undefined ? JSON.stringify(init.body) : undefined,
+      cache: "no-store",
+    });
+    const type = res.headers.get("content-type") || "";
+    const data = type.includes("json") ? await res.json() : { contentType: type, bytes: (await res.arrayBuffer()).byteLength };
+    if (!res.ok) {
+      const message = (data as { error?: string })?.error || `HTTP ${res.status}`;
+      throw new Error(`${init.method || "GET"} ${path} failed: ${message}`);
+    }
+    return data;
+  };
+}
+
+const HEAVY = ["promptRevisions", "videos", "comparisons", "joins", "promptNoteHistory"] as const;
+
+// A story without its long lists (they can be asked for with `fields`).
+function compactStory(story: Story) {
+  const out: Record<string, unknown> = { ...story };
+  for (const key of HEAVY) {
+    const value = story[key];
+    if (Array.isArray(value)) out[key] = `[${value.length} items: ask with fields]`;
+    else if (value && typeof value === "object") out[key] = `[${Object.keys(value).length} entries: ask with fields]`;
+  }
+  return out;
+}
+
+export function h3Tools(api: Api): McpTool[] {
+  const getStory = async (id: string) => ((await api(`/api/stories/${encodeURIComponent(id)}`)) as { story: Story }).story;
+
+  // Saves only the changed fields, with the copy's updatedAt, like the page's persist().
+  const save = async (before: Story, after: Partial<Story>, step?: StoryStep) => {
+    const changes: Record<string, unknown> = {};
+    for (const [key, value] of Object.entries(after)) {
+      if (JSON.stringify(value) !== JSON.stringify(before[key as keyof Story])) changes[key] = value ?? null;
+    }
+    changes.baseUpdatedAt = before.updatedAt;
+    const data = (await api(`/api/stories/${before.id}`, { method: "PATCH", body: changes, storyId: before.id, step })) as { story: Story };
+    return data.story;
+  };
+
+  // A new prompt set, made active (the page's saveRevision).
+  const saveRevision = async (current: Story, segments: PromptSegment[], promptStyle?: PromptStyle, language?: string) => {
+    const prior: PromptRevision[] = current.promptRevisions.length
+      ? current.promptRevisions
+      : current.segments.length
+        ? [{ id: current.activeRevisionId || "1", createdAt: current.updatedAt, segments: current.segments }]
+        : [];
+    const revision: PromptRevision = {
+      id: newId(),
+      createdAt: new Date().toISOString(),
+      segments,
+      ...(promptStyle ? { promptStyle } : {}),
+      ...(language ? { language } : {}),
+    };
+    return save(
+      current,
+      {
+        segments,
+        frames: current.frames.map((frame) => ({
+          ...frame,
+          duration: segments.find((segment) => segment.id === frame.id)?.duration ?? frame.duration,
+        })),
+        promptRevisions: [...prior, revision],
+        activeRevisionId: revision.id,
+        promptsReviewed: false,
+        step: "prompts",
+      },
+      "prompts",
+    );
+  };
+
+  const stepSummary = (story: Story) => ({
+    id: story.id,
+    code: story.code,
+    title: story.title,
+    step: story.step,
+    url: `/stories/${story.id}/${story.step}`,
+  });
+
+  async function runStep(args: Record<string, unknown>) {
+    const id = str(args, "id", true);
+    const step = str(args, "step", true);
+    const comment = str(args, "comment");
+    const story = await getStory(id);
+    const call = (path: string, body: unknown, costStep: StoryStep) => api(path, { body, storyId: id, step: costStep });
+
+    if (step === "analyze") {
+      const data = (await call("/api/analyze", { gist: story.gist, model: story.aiModel }, "gist")) as { analysis: Story["analysis"] };
+      const saved = await save(story, { analysis: data.analysis, useOriginalGist: false }, "gist");
+      return { ...stepSummary(saved), analysis: saved.analysis };
+    }
+    if (step === "cast") {
+      const data = (await call(
+        "/api/cast",
+        {
+          model: story.aiModel,
+          gist: effectiveGist(story),
+          comment,
+          previous: { characters: story.characters, location: story.location },
+          analysis: story.analysis,
+        },
+        "cast",
+      )) as { title?: string; characters?: Story["characters"]; location?: Story["location"] };
+      const saved = await save(
+        story,
+        { title: aiTitle(story, data.title), characters: data.characters || [], location: data.location || story.location, step: "cast" },
+        "cast",
+      );
+      return { ...stepSummary(saved), characters: saved.characters, location: saved.location };
+    }
+    if (step === "image_prompt") {
+      const data = (await call(
+        "/api/image-prompt",
+        {
+          model: story.aiModel,
+          gist: effectiveGist(story),
+          title: story.title,
+          characters: story.characters,
+          location: story.location,
+          analysis: story.analysis,
+          noCast: story.storyType === "type-1",
+        },
+        "image",
+      )) as { prompt?: string; negative?: string; layout?: string; aspectRatio?: string };
+      const saved = await save(
+        story,
+        {
+          imagePrompt: data.prompt || "",
+          imageNegative: data.negative || "",
+          imageLayout: data.layout || "",
+          imageSettings: { ...story.imageSettings, aspectRatio: data.aspectRatio || story.imageSettings.aspectRatio },
+          step: "image",
+        },
+        "image",
+      );
+      return { ...stepSummary(saved), imagePrompt: saved.imagePrompt, imageNegative: saved.imageNegative, imageLayout: saved.imageLayout, imageSettings: saved.imageSettings };
+    }
+    if (step === "frames") {
+      const data = (await call(
+        "/api/breakdown",
+        {
+          model: stepModel(story, "frames"),
+          gist: effectiveGist(story),
+          characters: story.characters,
+          location: story.location,
+          layout: story.imageLayout,
+          analysis: story.analysis,
+          instructions: comment || story.frameInstructions,
+        },
+        "frames",
+      )) as { title?: string; characters?: Story["characters"]; frames?: Story["frames"] };
+      const saved = await save(
+        story,
+        {
+          title: aiTitle(story, data.title),
+          characters: data.characters || [],
+          frames: data.frames || [],
+          framesApproved: false,
+          segments: [],
+          step: "frames",
+        },
+        "frames",
+      );
+      return { ...stepSummary(saved), framesApproved: false, frames: saved.frames };
+    }
+    if (step === "prompts") {
+      if (!story.selectedImageId && args.allowTextOnly !== true) {
+        throw new Error(
+          "No reference image is selected, so the prompts would be text-only (T2VA) and the video workflows need a reference image. Generate and select an image first (h3_generate_image), or pass allowTextOnly: true.",
+        );
+      }
+      let current = story;
+      // Writing prompts means the frames were accepted (the page asks to confirm this).
+      if (!current.framesApproved && current.frames.length > 0) current = await save(current, { framesApproved: true }, "frames");
+      let frames = current.frames;
+      if (frames.length === 0) {
+        frames = framesFromAnalysis(current.analysis);
+        if (frames.length === 0) throw new Error("No frames and no analysis beats. Run analyze or frames first.");
+        current = await save(current, { frames }, "frames");
+      }
+      const grid = selectedGrid(current)?.grid;
+      const data = (await call(
+        "/api/prompts",
+        {
+          model: stepModel(current, "prompts"),
+          gist: effectiveGist(current),
+          title: current.title,
+          characters: current.characters,
+          frames,
+          reference: Boolean(current.selectedImageId),
+          location: current.location,
+          layout: current.imageLayout,
+          analysis: current.analysis,
+          promptStyle: current.promptStyle,
+          tips: current.h3Tips,
+          grid: grid ? { rows: grid.rows, cols: grid.cols, feed: current.gridFeed } : null,
+        },
+        "prompts",
+      )) as { segments?: PromptSegment[] };
+      const saved = await saveRevision(current, data.segments || [], current.selectedImageId ? current.promptStyle : undefined);
+      return { ...stepSummary(saved), activeRevisionId: saved.activeRevisionId, segments: saved.segments };
+    }
+    if (step === "translate") {
+      const language = str(args, "language", true);
+      if (story.segments.length === 0) throw new Error("This story has no prompts to translate.");
+      const data = (await call(
+        "/api/prompts/translate",
+        { model: stepModel(story, "prompts"), language, segments: story.segments, context: effectiveGist(story) },
+        "prompts",
+      )) as { segments?: PromptSegment[]; lines?: number };
+      if (!data.lines) throw new Error("These prompts have no spoken lines to translate.");
+      const saved = await saveRevision(story, data.segments || [], activePromptStyle(story), language);
+      return { ...stepSummary(saved), language, activeRevisionId: saved.activeRevisionId, segments: saved.segments };
+    }
+    throw new Error(`Unknown step: ${step}`);
+  }
+
+  return [
+    {
+      name: "h3_api_catalog",
+      description:
+        "Lists every HTTP endpoint of the H3 Story Prompt Workshop with what it takes, for use with h3_api (video renders, comparisons, joins, bridges, video files, projects…). Read this before calling h3_api.",
+      inputSchema: { type: "object", properties: {} },
+      run: async () => CATALOG,
+    },
+    {
+      name: "h3_api",
+      description:
+        "Calls any H3 Workshop endpoint (see h3_api_catalog) and returns its JSON. Pass storyId (and step) for AI calls so their cost is counted on the story. Prefer the dedicated tools for the story steps: they also save the result into the story.",
+      inputSchema: {
+        type: "object",
+        properties: {
+          method: { type: "string", enum: ["GET", "POST", "PATCH", "PUT", "DELETE"], description: "Default GET, or POST when a body is given." },
+          path: { type: "string", description: "e.g. /api/stories/<id>/cost or /api/video/status?promptId=…" },
+          body: { type: "object", description: "JSON body." },
+          storyId: { type: "string", description: "Sent as X-Story-Id (AI cost tracking)." },
+          step: { type: "string", enum: ["gist", "cast", "image", "frames", "prompts", "export", "video"], description: "Sent as X-Story-Step." },
+        },
+        required: ["path"],
+      },
+      run: async (args) =>
+        api(str(args, "path", true), {
+          method: str(args, "method") || undefined,
+          body: args.body,
+          storyId: str(args, "storyId") || undefined,
+          step: (str(args, "step") || undefined) as StoryStep | undefined,
+        }),
+    },
+    {
+      name: "h3_list_projects",
+      description: "Lists the projects (groups of stories) with their ids.",
+      inputSchema: { type: "object", properties: {} },
+      run: async () => api("/api/projects"),
+    },
+    {
+      name: "h3_list_stories",
+      description: "Lists stories (newest first) with id, code, title, step, counts, model, note and AI cost. Archived stories are left out unless asked.",
+      inputSchema: {
+        type: "object",
+        properties: {
+          projectId: { type: "string", description: "Only this project's stories." },
+          includeArchived: { type: "boolean" },
+          limit: { type: "number", description: "Default 50." },
+        },
+      },
+      run: async (args) => {
+        const { stories } = (await api("/api/stories")) as { stories: StorySummary[] };
+        const projectId = str(args, "projectId");
+        return stories
+          .filter((s) => (args.includeArchived ? true : !s.archived) && (!projectId || s.projectId === projectId))
+          .slice(0, Number(args.limit) || 50)
+          .map(({ latestVideo, ...rest }) => ({ ...rest, hasVideo: Boolean(latestVideo), rating: latestVideo?.rating || 0 }));
+      },
+    },
+    {
+      name: "h3_get_story",
+      description:
+        "Reads one story. Without `fields`, long lists (promptRevisions, videos, comparisons, joins, promptNoteHistory) are replaced by their counts; name them in `fields` to get them, e.g. [\"videos\"] or [\"segments\",\"frames\"].",
+      inputSchema: {
+        type: "object",
+        properties: {
+          id: { type: "string" },
+          fields: { type: "array", items: { type: "string" }, description: "Only these Story fields (plus id, code, title)." },
+        },
+        required: ["id"],
+      },
+      run: async (args) => {
+        const story = await getStory(str(args, "id", true));
+        const fields = Array.isArray(args.fields) ? (args.fields as string[]) : [];
+        if (!fields.length) return compactStory(story);
+        const out: Record<string, unknown> = { id: story.id, code: story.code, title: story.title };
+        for (const f of fields) out[f] = story[f as keyof Story];
+        return out;
+      },
+    },
+    {
+      name: "h3_create_story",
+      description:
+        "Creates a story with a gist and returns it. Then run h3_run_step: analyze, cast (regular stories only), image_prompt, then h3_generate_image, frames, prompts. type-1 (the UI's default) has no Cast step.",
+      inputSchema: {
+        type: "object",
+        properties: {
+          gist: { type: "string" },
+          projectId: { type: "string", description: "Default: unknown project." },
+          storyType: { type: "string", enum: ["type-1", "regular"], description: "Default type-1." },
+          title: { type: "string", description: "Typed title (kept; AI steps will not replace it)." },
+          aiModel: { type: "string", description: "OpenRouter model or comma-separated chain; blank = .env default." },
+        },
+        required: ["gist"],
+      },
+      run: async (args) => {
+        const created = (await api("/api/stories", {
+          body: { storyType: str(args, "storyType") || "type-1", ...(str(args, "projectId") ? { projectId: str(args, "projectId") } : {}) },
+        })) as { story: Story };
+        const title = str(args, "title");
+        const saved = await save(created.story, {
+          gist: str(args, "gist", true),
+          ...(title ? { title, titleEdited: true } : {}),
+          ...(str(args, "aiModel") ? { aiModel: str(args, "aiModel") } : {}),
+        });
+        return compactStory(saved);
+      },
+    },
+    {
+      name: "h3_update_story",
+      description:
+        "Changes story fields (any Story field: gist, title, characters, location, imagePrompt, imageSettings, selectedImageId, frames, framesApproved, segments, videoSettings, aiModel, stepModels, frameInstructions, promptStyle, h3Tips…). `note`, `archived` and `projectId` are not changed here: use h3_api POST /api/stories/<id>/note, /archive or /project. Editing `segments` by hand edits the active prompt set in place.",
+      inputSchema: {
+        type: "object",
+        properties: { id: { type: "string" }, patch: { type: "object" } },
+        required: ["id", "patch"],
+      },
+      run: async (args) => {
+        const story = await getStory(str(args, "id", true));
+        const patch = (args.patch as Partial<Story>) || {};
+        if (typeof patch.title === "string" && !("titleEdited" in patch)) patch.titleEdited = true;
+        return compactStory(await save(story, patch));
+      },
+    },
+    {
+      name: "h3_run_step",
+      description: [
+        "Runs one AI step on a story and saves the result into it, like the buttons on the story page:",
+        "- analyze: story analysis (beats, corrected gist) — Gist step.",
+        "- cast: characters + location (comment = what to change) — Cast step; regular stories.",
+        "- image_prompt: Z-Image Turbo prompt, negative, layout, aspect ratio — Image step.",
+        "- frames: break into frames (comment = extra instructions; else the story's frameInstructions).",
+        "- prompts: one H3 prompt per frame as a new active prompt set (needs a selected reference image unless allowTextOnly). Marks the frames approved.",
+        "- translate: copy of the active prompt set with only spoken lines in `language`.",
+        "AI calls cost money (OpenRouter) and take 20 s to a few minutes.",
+      ].join("\n"),
+      inputSchema: {
+        type: "object",
+        properties: {
+          id: { type: "string" },
+          step: { type: "string", enum: ["analyze", "cast", "image_prompt", "frames", "prompts", "translate"] },
+          comment: { type: "string" },
+          language: { type: "string", description: "translate only, e.g. Gujarati." },
+          allowTextOnly: { type: "boolean", description: "prompts only." },
+        },
+        required: ["id", "step"],
+      },
+      run: runStep,
+    },
+    {
+      name: "h3_generate_image",
+      description:
+        "Generates a reference image in ComfyUI (Z-Image Turbo) from the story's image prompt and settings, adds it to the story and selects it. Needs ComfyUI running. Pass seed for a new variation (it is saved in imageSettings).",
+      inputSchema: {
+        type: "object",
+        properties: { id: { type: "string" }, seed: { type: "number" } },
+        required: ["id"],
+      },
+      run: async (args) => {
+        let story = await getStory(str(args, "id", true));
+        if (typeof args.seed === "number") story = await save(story, { imageSettings: { ...story.imageSettings, seed: args.seed } }, "image");
+        const settings = story.imageSettings;
+        const data = (await api("/api/image", {
+          body: {
+            storyId: story.id,
+            prompt: story.imagePrompt,
+            negative: story.imageNegative,
+            aspectRatio: settings.aspectRatio,
+            megapixels: settings.megapixels,
+            seed: settings.seed,
+          },
+          storyId: story.id,
+          step: "image",
+        })) as { image: { filename: string; subfolder: string; type: string } };
+        const current = await getStory(story.id);
+        const image: ReferenceImage = {
+          id: newId(),
+          filename: data.image.filename,
+          subfolder: data.image.subfolder,
+          type: data.image.type,
+          prompt: current.imagePrompt,
+          seed: settings.seed,
+          aspectRatio: settings.aspectRatio,
+          megapixels: settings.megapixels,
+          createdAt: new Date().toISOString(),
+        };
+        await save(current, { referenceImages: [image, ...current.referenceImages], selectedImageId: image.id }, "image");
+        const view = new URLSearchParams({ filename: image.filename, subfolder: image.subfolder, type: image.type });
+        return { image, viewUrl: `/api/image/view?${view}` };
+      },
+    },
+  ];
+}
+
+const CATALOG = `H3 Story Prompt Workshop API (call with h3_api; ids are story ids unless said otherwise)
+
+Stories & projects
+  GET    /api/stories                          all stories (summaries + aiCostUsd)
+  POST   /api/stories                          {storyType?, projectId?, stepModels?} -> new empty story
+  GET    /api/stories/<id>                     {story}
+  PATCH  /api/stories/<id>                     partial Story (+ baseUpdatedAt) -> {story}
+  DELETE /api/stories/<id>
+  POST   /api/stories/<id>/archive             {archived: boolean}
+  POST   /api/stories/<id>/note                {note}
+  POST   /api/stories/<id>/project             {projectId}  (move)
+  POST   /api/stories/<id>/duplicate           {title?, upTo?, fromFrames?, stepModels?}
+  GET    /api/stories/<id>/cost                AI cost so far
+  GET    /api/stories/<id>/prompts-file        {duration, prompt}[] export
+  GET    /api/stories/<id>/video-package       video file (large JSON, embedded PNG)
+  GET    /api/projects                         {projects}
+  POST   /api/projects                         {name}
+  PATCH  /api/projects/<id>                    {name?, archived?, characterText?, videoSeed?}
+  POST   /api/projects/<id>/apply-seed         copy the project video seed to its stories
+
+AI text steps (stateless: they return results, the caller saves them; h3_run_step does both)
+  POST /api/analyze            {gist, model}
+  POST /api/cast               {gist, model, comment, previous:{characters,location}, analysis}
+  POST /api/image-prompt       {gist, title, characters, location, analysis, model, noCast}
+  POST /api/breakdown          {gist, characters, location, layout, analysis, instructions, model}
+  POST /api/grid/frames        {image, rows, cols, gist, characters, location, analysis, title, model}  frames from a storyboard grid
+  POST /api/frames/split       {frame, frames, parts, splitDialogue, gist, characters, analysis, model}
+  POST /api/prompts            {gist, title, characters, frames, reference, location, layout, analysis, promptStyle, tips, grid, model}
+  POST /api/prompts/update     {comment, targets, frames, ... same context} -> changed prompts (preview, not saved)
+  POST /api/prompts/translate  {segments, language, context, model}
+  GET  /api/openrouter-models  ·  GET/POST /api/openrouter-usage
+
+Images (ComfyUI)
+  POST /api/image              {storyId, prompt, negative, aspectRatio, megapixels, seed} -> {image:{filename,subfolder,type}}
+  POST /api/image/upload       multipart (storyId, image, stamp, suffix?)
+  GET  /api/image/view?filename=&subfolder=&type=
+
+Video (ComfyUI). The page builds the request from the story and adds a VideoRun to story.videos; to do this by hand:
+  POST /api/video              {storyId, segments:[{duration,prompt,join?,panel?,image?}], image:{filename,subfolder,type},
+                                grid?, loras:[{name,strength}], sampler?, scheduler?, devMode, ultra, seed, engine,
+                                aspectRatio, megapixels, steps, devMegapixels, devSteps}
+                                -> {promptId, project, size?, steps?}
+                                engine: veda-turbo | singularity-veda | sage-sla | story-v2 | long-take
+  GET  /api/video/status?promptId=…&…   progress / result of a render
+  GET  /api/video/active                renders queued or running
+  POST /api/video/cancel       {promptId}
+  POST /api/video/last-frame   {storyId, video}
+  GET  /api/loras · GET /api/samplers
+
+Comparisons, joins, bridges
+  POST/DELETE /api/compare     {storyId, tiles, audioFrom} / {storyId, id}   ·  GET /api/compare/file
+  POST/DELETE /api/joins       {storyId, videos} / {storyId, id}             ·  GET /api/joins/file
+  POST /api/bridges            {from, to, seconds, prompt?, seed?, steps?, quality?, endPin?, id}
+  GET  /api/bridges/status?promptId=…  ·  POST /api/bridges/assemble {storyId, id, from, to, bridge, pinnedHead, pinnedTail}
+
+Other
+  POST /api/video-package      import a video file  ·  GET /api/comfy-logs  ·  POST /api/system/hibernate (hibernates the PC!)
+`;

@@ -668,6 +668,35 @@ Default model: `deepseek/deepseek-v4-flash-0731` (`OPENROUTER_MODEL` in `.env.lo
 
 Each story has an **AI model (OpenRouter)** field at the top of the left sidebar, used by every AI step of that story (analysis, cast, image prompt, frames, H3 prompts and updates). It is free text with a suggestion list (`lib/models.ts`): pick one, type any OpenRouter id, or comma-separate up to three ids as a fallback chain (more are cut to three). New stories start with `google/gemini-3.7-flash`, the recommended choice (fast, about a cent per call; the Use recommended link fills it back in). Blank means the `.env` default (older stories without the field also use it). The note under the field shows the model that will be used and turns amber for free/basic models. The server validates the ids (`provider/model`) and answers 400 for anything else; the dev-server log shows which model actually answered when it was a fallback. Prices in the list are approximate.
 
+## Use it from Claude Code (MCP)
+
+The app is also an MCP server, so Claude Code can run the workshop for you ("make a story from this gist and write its
+H3 prompts"). The endpoint is `http://localhost:38217/api/mcp` and works whenever the app runs (after `-Prod`, rebuild
+once so the route exists). Register it once (all projects):
+
+```bash
+claude mcp add --transport http -s user h3-workshop http://localhost:38217/api/mcp
+```
+
+`claude mcp get h3-workshop` shows whether it connects. Tools:
+
+- `h3_list_projects`, `h3_list_stories`, `h3_get_story` (long lists such as videos and prompt sets only when asked for
+  with `fields`).
+- `h3_create_story`, `h3_update_story` (any story field; note, archive and move go through `h3_api`).
+- `h3_run_step`: `analyze`, `cast`, `image_prompt`, `frames`, `prompts`, `translate`. Each calls the same route as the
+  button and saves the result the way the page does (a new active prompt set for prompts / translate), with the AI
+  cost counted on the story and step. `prompts` marks the frames approved and needs a selected reference image unless
+  `allowTextOnly`.
+- `h3_generate_image`: Z-Image Turbo reference image, added and selected.
+- `h3_api_catalog`, `h3_api`: every other endpoint. Video renders, comparisons, joins and bridges are not dedicated
+  tools yet (the page builds and finishes those runs itself), so use these for them with care.
+
+Code: `app/api/mcp/route.ts`, `lib/mcp.ts` (the protocol, shared with Story Scene Prompter), `lib/mcp-tools.ts` (the
+tools; they repeat `runAnalyze`, `runCast`, `runImagePrompt`, `runImage`, `runBreakdown`, `runPrompts`, `runTranslate`
+and `saveRevision` from `components/workshop.tsx`, so change them together). A story page left open saves only the
+fields it changed, so it does not undo what a tool wrote; reload it to see the result. Calls from a browser on another
+site are refused; the Cloudflare tunnel exposes this endpoint like the rest of the API.
+
 ## Skills in this repo
 
 - `skills/minimax-h3-prompt-agentskill/` — copy of [benjiyaya/Minimax-H3-Prompt-AgentSkill](https://github.com/benjiyaya/Minimax-H3-Prompt-AgentSkill)
