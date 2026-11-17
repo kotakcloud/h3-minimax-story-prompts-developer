@@ -10,7 +10,7 @@ const INFO = {
   name: "h3-workshop",
   version: "1.0.0",
   instructions:
-    "H3 Story Prompt Workshop: turns a story gist into MiniMax H3 video prompts and renders them in ComfyUI. Typical flow: h3_create_story -> h3_run_step analyze -> cast (regular stories) -> image_prompt -> h3_generate_image -> frames -> prompts. Stories open in the browser at http://localhost:38217/stories/<id>/<step>. For anything else (videos, comparisons, joins) read h3_api_catalog and use h3_api.",
+    "H3 Story Prompt Workshop: turns a story into MiniMax H3 video prompts and renders them in ComfyUI. Story to finished video: h3_create_story (the story text as gist) -> h3_run_step analyze -> cast (regular stories only) -> image_prompt -> h3_generate_image -> frames -> prompts -> h3_start_video -> h3_video_status with wait until done (it returns the video file). Each AI step costs a little OpenRouter credit; image and video need ComfyUI running. Unless the user asked to go straight through, show the frames and the reference image before writing prompts and rendering. Stories open in the browser at http://localhost:38217/stories/<id>/<step>. For anything else (comparisons, joins, bridges) read h3_api_catalog and use h3_api.",
 };
 
 export async function POST(req: Request) {

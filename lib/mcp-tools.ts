@@ -1,7 +1,8 @@
 // The tools app/api/mcp/route.ts gives Claude Code (see lib/mcp.ts). They call the app's own API routes, and the
 // step tools then save the result into the story the same way components/workshop.tsx does (runAnalyze, runCast,
 // runImagePrompt, runImage, runBreakdown, runPrompts, runTranslate, saveRevision). When one of those changes in the
-// page, change it here too. Video renders are not here yet: use h3_api with the endpoints in h3_api_catalog.
+// page, change it here too. Video renders use lib/video-run.ts, the same code as the page's Generate video button
+// and status poll.
 
 import { framesFromAnalysis } from "@/lib/beats";
 import { newId } from "@/lib/browser-safe";
@@ -20,7 +21,10 @@ import {
   type Story,
   type StorySummary,
   type StoryStep,
+  type VideoRun,
 } from "@/lib/types";
+import { planVideo, videoRunChanges, videoRunRecord, videoStatusQuery, type VideoStatus } from "@/lib/video-run";
+import path from "node:path";
 
 type Api = (path: string, init?: { method?: string; body?: unknown; storyId?: string; step?: StoryStep }) => Promise<unknown>;
 
@@ -251,6 +255,135 @@ export function h3Tools(api: Api): McpTool[] {
     throw new Error(`Unknown step: ${step}`);
   }
 
+  // "3-6", "4", "3-", "-4" or "all" -> the Only segments range (onlyFrom, onlyFirst; 0 = open end).
+  function parseRange(text: string): { onlyFrom: number; onlyFirst: number } {
+    const t = text.trim().toLowerCase();
+    if (!t || t === "all") return { onlyFrom: 0, onlyFirst: 0 };
+    const m = t.match(/^(\d*)\s*(-?)\s*(\d*)$/);
+    if (!m || (!m[1] && !m[3])) throw new Error(`Bad segment range "${text}": use 3-6, 4, 3- or -4.`);
+    const from = Number(m[1]) || 0;
+    const to = m[2] ? Number(m[3]) || 0 : from;
+    return { onlyFrom: from, onlyFirst: to };
+  }
+
+  // A finished video's file: the app URL, and the path on disk when COMFYUI_OUTPUT_DIR is set.
+  function videoFile(video: VideoRun["video"]) {
+    if (!video) return null;
+    const query = new URLSearchParams({ filename: video.filename, subfolder: video.subfolder, type: video.type });
+    const root = process.env.COMFYUI_OUTPUT_DIR;
+    return {
+      ...video,
+      url: `http://localhost:38217/api/image/view?${query}`,
+      ...(root && video.type === "output" ? { path: path.join(root, video.subfolder, video.filename) } : {}),
+    };
+  }
+
+  const runSummary = (run: VideoRun) => ({
+    runId: run.id,
+    status: run.status,
+    segmentsDone: run.segmentsDone,
+    segmentCount: run.segmentCount,
+    engine: run.engine,
+    quality: run.ultraFast ? "ultra fast" : run.devMode ? "DEV" : "FULL",
+    seed: run.seed,
+    createdAt: run.createdAt,
+    ...(run.runningSince ? { runningSince: run.runningSince } : {}),
+    ...(run.finishedAt ? { finishedAt: run.finishedAt } : {}),
+    ...(run.error ? { error: run.error } : {}),
+    ...(run.video ? { video: videoFile(run.video) } : {}),
+  });
+
+  async function startVideo(args: Record<string, unknown>) {
+    let story = await getStory(str(args, "id", true));
+    if (story.segments.length === 0) throw new Error("This story has no prompts yet: run h3_run_step prompts first.");
+    const settings: Partial<Story["videoSettings"]> = { ...((args.settings as Partial<Story["videoSettings"]>) || {}) };
+    for (const key of ["engine", "devMode", "ultraFast", "seed", "sampler", "scheduler"] as const) {
+      if (args[key] !== undefined) (settings as Record<string, unknown>)[key] = args[key];
+    }
+    if (typeof args.segments === "string") Object.assign(settings, parseRange(args.segments));
+    // Saved on the story like the Generate video box (the page keeps its settings), unless only for this run.
+    if (args.onlyThisRun !== true && Object.keys(settings).length) {
+      story = await save(story, { videoSettings: { ...story.videoSettings, ...settings } }, "video");
+    }
+    const plan = await planVideo(story, args.onlyThisRun === true ? settings : {}, async (ref) => {
+      try {
+        return await getStory(ref.storyId);
+      } catch {
+        throw new Error(`Could not load #${ref.code}.`);
+      }
+    });
+    const data = (await api("/api/video", { body: plan.body, storyId: story.id, step: "video" })) as Parameters<typeof videoRunRecord>[2];
+    const run = videoRunRecord(plan, story, data);
+    const latest = await getStory(story.id);
+    await save(latest, { videos: [run, ...latest.videos], step: "video" }, "video");
+    return {
+      ...runSummary(run),
+      story: { id: story.id, code: story.code, title: story.title, url: `http://localhost:38217/stories/${story.id}/video` },
+      next: "Follow it with h3_video_status (wait: up to 600 s per call) until status is done.",
+    };
+  }
+
+  // Reads ComfyUI's state for the story's queued / running takes (or one take) and saves it, like the open page's poll.
+  async function refreshRuns(id: string, runId: string) {
+    let story = await getStory(id);
+    const targets = story.videos.filter((run) => (runId ? run.id === runId : run.status === "queued" || run.status === "running"));
+    if (runId && targets.length === 0) throw new Error(`No take ${runId} on this story.`);
+    const changes = new Map<string, Partial<VideoRun>>();
+    const queue = new Map<string, number>();
+    for (const run of targets) {
+      if (run.status !== "queued" && run.status !== "running") continue;
+      try {
+        const data = (await api(`/api/video/status?${videoStatusQuery(run)}`)) as VideoStatus;
+        if (data.queuePosition) queue.set(run.id, data.queuePosition);
+        const change = videoRunChanges(run, data);
+        if (change) changes.set(run.id, change);
+      } catch {
+        // ComfyUI briefly unreachable: keep what is saved.
+      }
+    }
+    if (changes.size) {
+      story = await getStory(id);
+      story = await save(story, { videos: story.videos.map((run) => (changes.has(run.id) ? { ...run, ...changes.get(run.id) } : run)) }, "video");
+    }
+    const ids = new Set(targets.map((run) => run.id));
+    return story.videos
+      .filter((run) => ids.has(run.id))
+      .map((run) => ({ ...runSummary(run), ...(queue.get(run.id) ? { queuePosition: queue.get(run.id) } : {}) }));
+  }
+
+  async function videoStatus(args: Record<string, unknown>) {
+    const id = str(args, "id", true);
+    const runId = str(args, "runId");
+    const waitMs = Math.min(Math.max(0, Number(args.wait) || 0), 1800) * 1000;
+    const until = Date.now() + waitMs;
+    for (;;) {
+      const runs = await refreshRuns(id, runId);
+      const active = runs.some((run) => run.status === "queued" || run.status === "running");
+      if (!active || Date.now() >= until) {
+        if (runs.length === 0) return { runs, note: "No take is queued or running on this story; pass runId to read a finished one, or h3_get_story with fields [\"videos\"]." };
+        return { runs, ...(active ? { note: "Still rendering: call again (wait) to keep following it." } : {}) };
+      }
+      await new Promise((resolve) => setTimeout(resolve, Math.min(10_000, Math.max(1000, until - Date.now()))));
+    }
+  }
+
+  async function cancelVideo(args: Record<string, unknown>) {
+    const id = str(args, "id", true);
+    const runId = str(args, "runId", true);
+    const story = await getStory(id);
+    const run = story.videos.find((item) => item.id === runId);
+    if (!run) throw new Error(`No take ${runId} on this story.`);
+    const data = (await api("/api/video/cancel", { body: { promptId: run.promptId } })) as { result?: string };
+    if (data.result === "not-found") return { note: "ComfyUI no longer has this job (it may have just finished); check h3_video_status." };
+    const latest = await getStory(id);
+    await save(latest, {
+      videos: latest.videos.map((item) =>
+        item.id === runId ? { ...item, status: "cancelled", error: "", finishedAt: new Date().toISOString() } : item,
+      ),
+    }, "video");
+    return { runId, status: "cancelled" };
+  }
+
   return [
     {
       name: "h3_api_catalog",
@@ -437,7 +570,73 @@ export function h3Tools(api: Api): McpTool[] {
         };
         await save(current, { referenceImages: [image, ...current.referenceImages], selectedImageId: image.id }, "image");
         const view = new URLSearchParams({ filename: image.filename, subfolder: image.subfolder, type: image.type });
-        return { image, viewUrl: `/api/image/view?${view}` };
+        return { image, viewUrl: `http://localhost:38217/api/image/view?${view}` };
+      },
+    },
+    {
+      name: "h3_start_video",
+      description: [
+        "Renders the story's active prompt set as a video in ComfyUI with the selected reference image, exactly like Generate video on the Video step, and records the take on the story (it shows on the Video step). Needs ComfyUI running. Returns at once with runId; follow it with h3_video_status.",
+        "Settings not given keep the story's Video settings (default for new stories: veda-turbo, DEV). The ones given are saved on the story, unless onlyThisRun.",
+        "engine: veda-turbo (fastest) | singularity-veda | sage-sla | story-v2 | long-take. devMode true = DEV size, false = FULL. ultraFast (fast engines with DEV): a rough quick check.",
+        "segments: render only some, e.g. \"3-6\", \"4\", \"3-\", \"-4\"; \"all\" clears it. Other VideoSettings (loras, continueInto, startFrom, v2Megapixels, notifySound…) go in settings.",
+      ].join("\n"),
+      inputSchema: {
+        type: "object",
+        properties: {
+          id: { type: "string" },
+          engine: { type: "string", enum: ["veda-turbo", "singularity-veda", "sage-sla", "story-v2", "long-take"] },
+          devMode: { type: "boolean" },
+          ultraFast: { type: "boolean" },
+          seed: { type: "number" },
+          sampler: { type: "string" },
+          scheduler: { type: "string" },
+          segments: { type: "string" },
+          settings: { type: "object", description: "Any other VideoSettings fields." },
+          onlyThisRun: { type: "boolean", description: "Do not save these settings on the story." },
+        },
+        required: ["id"],
+      },
+      run: startVideo,
+    },
+    {
+      name: "h3_video_status",
+      description:
+        "Checks the story's queued / running takes in ComfyUI (or one take with runId) and saves their progress on the story, like the open Video step does. wait: keep checking every 10 s for up to this many seconds (max 1800) until they finish. A finished take gives its video file: url (open in a browser) and path on disk.",
+      inputSchema: {
+        type: "object",
+        properties: { id: { type: "string" }, runId: { type: "string" }, wait: { type: "number", description: "Seconds, default 0." } },
+        required: ["id"],
+      },
+      run: videoStatus,
+    },
+    {
+      name: "h3_cancel_video",
+      description: "Stops a queued or running take in ComfyUI and marks it cancelled on the story.",
+      inputSchema: { type: "object", properties: { id: { type: "string" }, runId: { type: "string" } }, required: ["id", "runId"] },
+      run: cancelVideo,
+    },
+    {
+      name: "h3_rate_video",
+      description: "Gives a finished take 1-5 stars (0 clears) and/or a note, as on the Video step.",
+      inputSchema: {
+        type: "object",
+        properties: { id: { type: "string" }, runId: { type: "string" }, rating: { type: "number" }, note: { type: "string" } },
+        required: ["id", "runId"],
+      },
+      run: async (args) => {
+        const story = await getStory(str(args, "id", true));
+        const runId = str(args, "runId", true);
+        if (!story.videos.some((run) => run.id === runId)) throw new Error(`No take ${runId} on this story.`);
+        const rating = typeof args.rating === "number" ? Math.max(0, Math.min(5, Math.round(args.rating))) : undefined;
+        await save(story, {
+          videos: story.videos.map((run) =>
+            run.id === runId
+              ? { ...run, ...(rating !== undefined ? { rating } : {}), ...(typeof args.note === "string" ? { note: args.note } : {}) }
+              : run,
+          ),
+        }, "video");
+        return { runId, rating, note: args.note };
       },
     },
   ];
@@ -480,7 +679,8 @@ Images (ComfyUI)
   POST /api/image/upload       multipart (storyId, image, stamp, suffix?)
   GET  /api/image/view?filename=&subfolder=&type=
 
-Video (ComfyUI). The page builds the request from the story and adds a VideoRun to story.videos; to do this by hand:
+Video (ComfyUI). Use h3_start_video / h3_video_status / h3_cancel_video instead: they build the request and keep the
+VideoRun on story.videos like the page (lib/video-run.ts). The raw endpoints:
   POST /api/video              {storyId, segments:[{duration,prompt,join?,panel?,image?}], image:{filename,subfolder,type},
                                 grid?, loras:[{name,strength}], sampler?, scheduler?, devMode, ultra, seed, engine,
                                 aspectRatio, megapixels, steps, devMegapixels, devSteps}

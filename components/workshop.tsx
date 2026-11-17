@@ -32,6 +32,7 @@ import type { StoryCost } from "@/lib/story-cost";
 import { panelPosition, selectedGrid } from "@/lib/grid";
 import { FAST_ENGINE_STEPS, ULTRA_STEPS, VIDEO_ENGINES, engineInfo, fastStorySize, isFastEngine } from "@/lib/engines";
 import { UpdateCommentDialog } from "@/components/update-comment-dialog";
+import { isFastOrV2, planVideo, renderRange, videoRunChanges, videoRunRecord, videoStatusQuery } from "@/lib/video-run";
 import { ErrorText } from "@/components/error-text";
 import { SectionRail } from "@/components/section-rail";
 import { TabStatus } from "@/lib/tab-status";
@@ -53,7 +54,6 @@ import type {
   StoryAnalysis,
   StorySummary,
   Project,
-  VideoEngine,
   VideoRun,
 } from "@/lib/types";
 import {
@@ -355,18 +355,7 @@ function readSidebarChoice(): { wide?: boolean; narrow?: boolean } {
   }
 }
 
-function renderRange(settings: Story["videoSettings"], count: number) {
-  const to = settings.onlyFirst > 0 ? Math.min(settings.onlyFirst, count) : count;
-  const from = Math.min(Math.max(1, settings.onlyFrom || 1), Math.max(1, to));
-  return { from, to };
-}
-
 // "first 3 of 10" or "segments 3–6 of 10" for a test render; "" when it rendered everything.
-// Workflows that take a picture per segment (and so can continue into another story's segments).
-function isFastOrV2(engine: VideoEngine | undefined) {
-  return isFastEngine(engine) || engine === "story-v2";
-}
-
 function rangeLabel(run: VideoRun) {
   const extra = run.continuedInto;
   const before = run.startedFrom;
@@ -1212,181 +1201,31 @@ The file stays in ComfyUI output: ${run.video.subfolder}\${run.video.filename}` 
   }
 
   // overrides: settings for this one run only (not saved on the story). True when the video was queued.
+  // The request and the run record are built in lib/video-run.ts (shared with the MCP tools).
   async function runVideo(overrides: Partial<Story["videoSettings"]> = {}): Promise<boolean> {
     const current = storyRef.current || story;
     if (!current) return false;
-    const image = current.referenceImages.find((item) => item.id === current.selectedImageId);
-    if (!image) {
+    if (!current.referenceImages.some((item) => item.id === current.selectedImageId)) {
       setError("Select a reference image on the Image step first.");
       return false;
     }
     setBusy("video");
     setError("");
     try {
-      const settings = { ...current.videoSettings, ...overrides };
-      const ultra = settings.ultraFast && settings.devMode && isFastEngine(settings.engine);
-      // Test mode: only a range of segments; enhancement LoRAs from the LoRA popup.
-      const range = renderRange(settings, current.segments.length);
-      const renderSegments = current.segments.slice(range.from - 1, range.to);
-      // Continue into another story: its first segments follow in the same take, each with the picture that story
-      // gives it (its own picture, else its storyboard panel, else its reference image). The first one continues
-      // the previous segment, so the workflow joins the two stories like any two segments.
-      // Another story's segments in the same take: its first ones after this story's (Continue into) or its last
-      // ones before them (Start from). Each gets the picture its own story gives it (its own picture, else its
-      // storyboard panel, else that story's reference image), and the segment after the seam continues the one
-      // before it, so the workflow joins the two stories like any two segments.
-      type OtherSegment = {
-        duration: number;
-        prompt: string;
-        join?: "cut" | "continuous";
-        image: { filename: string; subfolder: string; type: string };
-      };
-      async function otherSegments(
-        ref: { storyId: string; code: string },
-        pick: (segments: PromptSegment[]) => PromptSegment[],
-        firstJoin: "continuous" | "own",
-      ): Promise<{ story: Story; entries: OtherSegment[]; firstIndex: number }> {
+      const plan = await planVideo(current, overrides, async (ref) => {
         const otherResponse = await request(`/api/stories/${ref.storyId}`);
         const otherData = await otherResponse.json();
         if (!otherResponse.ok || !otherData.story) throw new Error(`Could not load #${ref.code}.`);
-        const other = otherData.story as Story;
-        const otherImage = other.referenceImages.find((item) => item.id === other.selectedImageId);
-        if (!otherImage) throw new Error(`#${other.code} has no reference image selected, so its segments have no picture.`);
-        const picked = pick(other.segments);
-        const entries = picked.map((segment, index) => {
-          const frame = frameFor(other.frames, segment.id);
-          const panel = segment.panel ?? frame?.panel ?? 0;
-          const own = other.segmentImages?.[segment.id];
-          const panelImage = otherImage.grid && other.gridFeed === "panels" && panel >= 1 ? otherImage.grid.panels[panel - 1] : undefined;
-          const picture = own || panelImage || otherImage;
-          const join = index === 0 && firstJoin === "continuous" ? "continuous" : (segment.join ?? frame?.join);
-          return {
-            duration: segment.duration,
-            prompt: segment.prompt,
-            ...(join ? { join } : {}),
-            image: { filename: picture.filename, subfolder: picture.subfolder, type: picture.type },
-          };
-        });
-        const firstIndex = picked.length ? other.segments.indexOf(picked[0]) + 1 : 1;
-        return { story: other, entries, firstIndex };
-      }
-      const into = settings.continueInto && isFastOrV2(settings.engine) ? settings.continueInto : null;
-      const before = settings.startFrom && isFastOrV2(settings.engine) ? settings.startFrom : null;
-      const intoPart = into ? await otherSegments(into, (list) => list.slice(0, Math.max(1, into.segments)), "continuous") : null;
-      const beforePart = before ? await otherSegments(before, (list) => list.slice(-Math.max(1, before.segments)), "own") : null;
-      const intoSegments = intoPart?.entries || [];
-      const beforeSegments = beforePart?.entries || [];
-      const intoStory = intoPart?.story || null;
-      const loras = (settings.loras || [])
-        .filter((lora) => lora.enabled)
-        .map((lora) => ({ name: lora.name, strength: lora.strength }));
+        return otherData.story as Story;
+      });
       const response = await request("/api/video", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          storyId: current.id,
-          segments: [
-            ...beforeSegments,
-            ...renderSegments.map((segment, index) => {
-              const frame = frameFor(current.frames, segment.id);
-              return {
-                duration: segment.duration,
-                prompt: segment.prompt,
-                // After another story's last segments, this story's first one continues the take.
-                join: index === 0 && beforeSegments.length ? "continuous" : (segment.join ?? frame?.join),
-                panel: segment.panel ?? frame?.panel,
-                ...(current.segmentImages?.[segment.id] ? { image: current.segmentImages[segment.id] } : {}),
-              };
-            }),
-            ...intoSegments,
-          ],
-          image: { filename: image.filename, subfolder: image.subfolder, type: image.type },
-          // Storyboard grid: the video takes the panel's aspect ratio, not the grid's.
-          grid: image.grid ? { feed: current.gridFeed, panels: image.grid.panels } : undefined,
-          loras,
-          sampler: settings.sampler || undefined,
-          scheduler: settings.scheduler || undefined,
-          devMode: settings.devMode,
-          ultra: ultra,
-          seed: settings.seed,
-          engine: settings.engine,
-          aspectRatio: image.grid?.panelAspectRatio ?? image.aspectRatio,
-          megapixels: settings.v2Megapixels,
-          steps: settings.v2Steps,
-          devMegapixels: settings.v2DevMegapixels,
-          devSteps: settings.v2DevSteps,
-        }),
+        body: JSON.stringify(plan.body),
       });
       const data = await response.json();
       if (!response.ok) throw new Error(data.error || "Could not start the video.");
-      const v2 = settings.engine === "story-v2";
-      // Long take: the workflow's fixed DEV / FINAL resolution and steps.
-      const longTake = settings.devMode ? { megapixels: 0.47, steps: 10 } : { megapixels: 0.8, steps: 16 };
-      // Veda Turbo / Sage SLA: the canvas the server picked and the workflow's steps.
-      const fast =
-        data.size && typeof data.size.width === "number"
-          ? {
-              megapixels: Math.round((data.size.width * data.size.height) / 10_000) / 100,
-              steps: Number(data.steps) || 0,
-              width: data.size.width as number,
-              height: data.size.height as number,
-            }
-          : null;
-      const run: VideoRun = {
-        id: newId(),
-        promptId: data.promptId,
-        project: data.project,
-        devMode: settings.devMode,
-        ...(ultra ? { ultraFast: true } : {}),
-        ...(settings.notifySound ? { notifySound: true } : {}),
-        ...(settings.autoPlay ? { autoPlay: true } : {}),
-        ...(settings.autoPlayPip ? { autoPlayPip: true } : {}),
-        seed: settings.seed,
-        engine: settings.engine,
-        ...(settings.sampler ? { sampler: settings.sampler } : {}),
-        ...(settings.scheduler ? { scheduler: settings.scheduler } : {}),
-        ...(v2
-          ? {
-              megapixels: settings.devMode ? settings.v2DevMegapixels : settings.v2Megapixels,
-              steps: settings.devMode ? settings.v2DevSteps : settings.v2Steps,
-            }
-          : fast || longTake),
-        segmentCount: beforeSegments.length + renderSegments.length + intoSegments.length,
-        ...(beforePart
-          ? {
-              startedFrom: {
-                storyId: beforePart.story.id,
-                code: beforePart.story.code,
-                title: beforePart.story.title,
-                segments: beforeSegments.length,
-                firstSegment: beforePart.firstIndex,
-              },
-            }
-          : {}),
-        totalSegments: current.segments.length,
-        ...(into && intoStory
-          ? { continuedInto: { storyId: intoStory.id, code: intoStory.code, title: intoStory.title, segments: intoSegments.length } }
-          : {}),
-        ...(range.from > 1 ? { firstSegment: range.from } : {}),
-        ...(loras.length ? { loras } : {}),
-        revisionId: current.activeRevisionId,
-        promptStyle: activePromptStyle(current),
-        durations: [
-          ...beforeSegments.map((segment) => segment.duration),
-          ...renderSegments.map((segment) => segment.duration),
-          ...intoSegments.map((segment) => segment.duration),
-        ],
-        aspectRatio: image.grid?.panelAspectRatio ?? image.aspectRatio,
-        imageId: image.id,
-        ...(image.grid ? { gridFeed: current.gridFeed } : {}),
-        imageFilename: image.filename,
-        status: "queued",
-        segmentsDone: 0,
-        error: "",
-        video: null,
-        createdAt: new Date().toISOString(),
-        finishedAt: "",
-      };
+      const run = videoRunRecord(plan, current, data);
       const latest = storyRef.current || current;
       const next: Story = { ...latest, videos: [run, ...latest.videos], step: "video" };
       skipSave.current = true;
@@ -1494,47 +1333,17 @@ The file stays in ComfyUI output: ${run.video.subfolder}\${run.video.filename}` 
     async function poll(runId: string) {
       const run = storyRef.current?.videos.find((item) => item.id === runId);
       if (!run) return;
-      const query = new URLSearchParams({
-        promptId: run.promptId,
-        project: run.project,
-        segments: String(run.segmentCount),
-        // Segment files count from when this run started running: a run queued behind another in the same
-        // project folder must not count the earlier run's clips as its own.
-        startedAt: run.runningSince || run.createdAt,
-      });
+      const query = videoStatusQuery(run);
       try {
         const response = await fetch(`/api/video/status?${query}`);
         const data = await response.json();
         if (stopped || !response.ok) return;
         setQueuePositions((positions) => ({ ...positions, [run.id]: data.queuePosition || 0 }));
-        if (
-          data.status === run.status &&
-          data.segmentsDone === run.segmentsDone &&
-          (data.error || "") === run.error
-        ) {
-          return;
-        }
-        const finished = data.status === "done" || data.status === "error" || data.status === "cancelled";
-        const startsRunning = data.status === "running" && !run.runningSince;
+        const changes = videoRunChanges(run, data);
+        if (!changes) return;
         setStory((current) =>
           current
-            ? {
-                ...current,
-                videos: current.videos.map((item) =>
-                  item.id === run.id
-                    ? {
-                        ...item,
-                        status: data.status,
-                        // The first poll that sees it running counts nothing yet (its clock starts now).
-                        segmentsDone: startsRunning ? 0 : data.segmentsDone,
-                        video: data.video || null,
-                        error: data.error || "",
-                        finishedAt: finished ? new Date().toISOString() : "",
-                        ...(startsRunning ? { runningSince: new Date().toISOString() } : {}),
-                      }
-                    : item,
-                ),
-              }
+            ? { ...current, videos: current.videos.map((item) => (item.id === run.id ? { ...item, ...changes } : item)) }
             : current,
         );
       } catch {

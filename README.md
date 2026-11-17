@@ -688,12 +688,22 @@ claude mcp add --transport http -s user h3-workshop http://localhost:38217/api/m
   cost counted on the story and step. `prompts` marks the frames approved and needs a selected reference image unless
   `allowTextOnly`.
 - `h3_generate_image`: Z-Image Turbo reference image, added and selected.
-- `h3_api_catalog`, `h3_api`: every other endpoint. Video renders, comparisons, joins and bridges are not dedicated
-  tools yet (the page builds and finishes those runs itself), so use these for them with care.
+- `h3_start_video`: renders the active prompt set with the selected image, exactly like *Generate video* (engine,
+  DEV/FULL, Ultra fast, seed, sampler, scheduler, `segments` like `3-6`, any other Video setting), and records the take
+  on the story. The settings given are saved on the story unless `onlyThisRun`.
+- `h3_video_status`: reads ComfyUI for the story's queued / running takes and saves their progress, as an open Video
+  step does; `wait` (up to 1800 s) keeps checking until they finish. A finished take gives its file's URL and its path
+  on disk (with `COMFYUI_OUTPUT_DIR`). Without it or an open page, a take stays *queued* on the story.
+- `h3_cancel_video`, `h3_rate_video`: stop a take; stars and note.
+- `h3_api_catalog`, `h3_api`: every other endpoint (comparisons, joins, bridges, video files…).
+
+So a whole story goes through in one request: gist -> analyze -> cast -> image prompt -> image -> frames -> prompts ->
+video -> status with wait. The request and the take record come from `lib/video-run.ts`, the same code the Video step's
+button and its status poll use.
 
 Code: `app/api/mcp/route.ts`, `lib/mcp.ts` (the protocol, shared with Story Scene Prompter), `lib/mcp-tools.ts` (the
 tools; they repeat `runAnalyze`, `runCast`, `runImagePrompt`, `runImage`, `runBreakdown`, `runPrompts`, `runTranslate`
-and `saveRevision` from `components/workshop.tsx`, so change them together). A story page left open saves only the
+and `saveRevision` from `components/workshop.tsx`, so change them together; video uses `lib/video-run.ts` directly). A story page left open saves only the
 fields it changed, so it does not undo what a tool wrote; reload it to see the result. Calls from a browser on another
 site are refused; the Cloudflare tunnel exposes this endpoint like the rest of the API.
 
