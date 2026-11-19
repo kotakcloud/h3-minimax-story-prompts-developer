@@ -211,7 +211,9 @@ now, because a run takes a single reference image.
   **Queue another video**, and the re-run from Review & save, close a floating video from before.
 - **Playback speed and player size**: the 1× / 1.5× / 1.75× / 2× buttons under every video set how fast it plays (the
   floating window too), and 100% / 75% / 50% shrink the player. A pick applies to every video on the page and is
-  remembered in this browser; a speed chosen in the video's own menu changes only that video, and lights no button
+  remembered in this browser. The size is kept separately for a single-column player (the Generate video form closed,
+  a narrow window, joined videos and comparisons: 75% unless changed) and one beside the open form on a wide window
+  (100% unless changed). A speed chosen in the video's own menu changes only that video, and lights no button
   unless it is one of these.
 - **Full-screen view**: click a generation's reference thumbnail (or the big image on the Image tab) to open it full
   screen; ← / → step through the story's images and a storyboard grid's panels, Esc or a click outside closes.

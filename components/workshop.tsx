@@ -5591,6 +5591,8 @@ The file stays in ComfyUI output: ${run.video.subfolder}\${run.video.filename}` 
                                   <>
                                     <VideoPlayer
                                       src={imageSrc({ ...run.video, id: run.id } as ReferenceImage)}
+                                      // Beside the open Generate video form on wide windows; else the page's full width.
+                                      layout={videoFormOpen && wideWindow ? "split" : "single"}
                                       className="mt-2 w-full rounded-xl border border-line"
                                       // Watch it floating while reading the prompts (from its first segment, for a test render).
                                       onFloat={() => {
@@ -5679,6 +5681,7 @@ The file stays in ComfyUI output: ${run.video.subfolder}\${run.video.filename}` 
                             {(!joined.bridge || joined.bridge.status === "done") && (
                               <VideoPlayer
                                 src={`/api/joins/file?${new URLSearchParams({ storyId: story.id, id: joined.id })}`}
+                                layout="single"
                                 preload="metadata"
                                 className="w-full rounded-xl border border-line bg-black"
                               />
@@ -5738,6 +5741,7 @@ The file stays in ComfyUI output: ${run.video.subfolder}\${run.video.filename}` 
                             </div>
                             <VideoPlayer
                               src={`/api/compare/file?${new URLSearchParams({ storyId: story.id, id: comparison.id })}`}
+                              layout="single"
                               preload="metadata"
                               onFloat={() => goTo("prompts")}
                               className="w-full rounded-xl border border-line bg-black"

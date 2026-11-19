@@ -22,22 +22,29 @@ const FLOAT_WIDTH = 480;
 const SPEEDS = [1, 1.5, 1.75, 2];
 const SPEED_KEY = "h3-video-speed";
 
-// Player sizes, as a share of the space the page gives the video; remembered the same way.
+// Player sizes, as a share of the space the page gives the video; remembered the same way, separately for a player
+// that has the page's full width ("single": 75% unless changed, so it is not huge) and one beside something else
+// ("split": 100%).
 const SIZES = [100, 75, 50];
-const SIZE_KEY = "h3-video-size";
+type Layout = "single" | "split";
+const SIZE_KEYS: Record<Layout, string> = { single: "h3-video-size-single", split: "h3-video-size" };
+const DEFAULT_SIZES: Record<Layout, number> = { single: 75, split: 100 };
 
-function savedSize(): number {
-  try {
-    const value = Number(localStorage.getItem(SIZE_KEY));
-    return SIZES.includes(value) ? value : 100;
-  } catch {
-    return 100;
-  }
+function savedSizes(): Record<Layout, number> {
+  const read = (layout: Layout) => {
+    try {
+      const value = Number(localStorage.getItem(SIZE_KEYS[layout]));
+      return SIZES.includes(value) ? value : DEFAULT_SIZES[layout];
+    } catch {
+      return DEFAULT_SIZES[layout];
+    }
+  };
+  return { single: read("single"), split: read("split") };
 }
 
 // Tells every player on the page about a new pick, so they all change together.
 const PICK_EVENT = "h3-video-pick";
-type Pick = { speed?: number; size?: number };
+type Pick = { speed?: number; size?: { layout: Layout; value: number } };
 
 function announce(pick: Pick) {
   window.dispatchEvent(new CustomEvent<Pick>(PICK_EVENT, { detail: pick }));
@@ -71,15 +78,18 @@ export function closePictureInPicture() {
 // autoStart: play it now ("play"), or play it in picture in picture ("pip"); onAutoStarted is called once that is done.
 // Browsers only open picture in picture after a click or key press, so when the window is refused the next click or
 // key press anywhere on the page opens it.
+// layout: "single" when the player has the page's full width (its own size setting, 75% by default).
 export function VideoPlayer({
   onFloat,
   autoStart,
   onAutoStarted,
+  layout = "split",
   ...props
 }: VideoHTMLAttributes<HTMLVideoElement> & {
   onFloat?: () => void;
   autoStart?: "play" | "pip";
   onAutoStarted?: () => void;
+  layout?: Layout;
 }) {
   const video = useRef<HTMLVideoElement>(null);
   const [floating, setFloating] = useState(false);
@@ -87,7 +97,8 @@ export function VideoPlayer({
   const [waitingForClick, setWaitingForClick] = useState(false);
   // Players appear only once a story has loaded in the browser, so localStorage is there to read.
   const [speed, setSpeed] = useState(() => (typeof window === "undefined" ? 1 : savedSpeed()));
-  const [size, setSize] = useState(() => (typeof window === "undefined" ? 100 : savedSize()));
+  const [sizes, setSizes] = useState(() => (typeof window === "undefined" ? DEFAULT_SIZES : savedSizes()));
+  const size = sizes[layout];
   // The copy playing in the floating window, so a speed picked meanwhile reaches it too.
   const floatCopy = useRef<HTMLVideoElement | null>(null);
   const supported = typeof document !== "undefined" && (documentPip() !== null || document.pictureInPictureEnabled);
@@ -105,16 +116,16 @@ export function VideoPlayer({
     const onPick = (event: Event) => {
       const { speed, size } = (event as CustomEvent<Pick>).detail;
       if (speed !== undefined) setSpeed(speed);
-      if (size !== undefined) setSize(size);
+      if (size !== undefined) setSizes((current) => ({ ...current, [size.layout]: size.value }));
     };
     window.addEventListener(PICK_EVENT, onPick);
     return () => window.removeEventListener(PICK_EVENT, onPick);
   }, []);
 
   function pickSize(value: number) {
-    announce({ size: value });
+    announce({ size: { layout, value } });
     try {
-      localStorage.setItem(SIZE_KEY, String(value));
+      localStorage.setItem(SIZE_KEYS[layout], String(value));
     } catch {
       // Not remembered; it still applies to this video.
     }
