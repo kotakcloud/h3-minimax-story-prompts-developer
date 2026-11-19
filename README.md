@@ -105,6 +105,8 @@ now, because a run takes a single reference image.
   `h3s_<id>_<tag>_ultra`, and the run is marked ULTRA FAST.
 - **Duplicate** (copy icon in the story list) makes a copy named "… (copy)" with everything except the generated
   videos and comparisons: gist, analysis, cast, reference images, frames, all prompt sets and the video settings.
+- **Tab title**: a story's page is titled *Project name | #code | H3 Story Prompt Workshop*, so several open stories
+  are easy to tell apart; while a video renders the progress goes in front (*⏳ 42% Video · …*).
 - **Queue several videos**: *Generate video* stays available while others render (*Queue another video*); ComfyUI
   runs them one after another and each card shows its own place in the queue and progress. A queued video's timer and
   progress bar stay at zero until its turn comes; the time shown (and the time estimates) count from when it started.

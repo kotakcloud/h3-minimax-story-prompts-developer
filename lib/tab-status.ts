@@ -157,6 +157,12 @@ export const TabStatus = {
       }, 6000);
     }
   },
+  // The page's own title, without the status prefixes (a story page sets "Project | #code | app name").
+  setBase(title: string) {
+    setup();
+    baseTitle = title;
+    apply();
+  },
   idle() {
     if (mode === "attention" || mode === "flash") return; // keep the finished state until it is seen
     if (mode === "idle") return;

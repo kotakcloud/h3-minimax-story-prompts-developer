@@ -1398,6 +1398,16 @@ The file stays in ComfyUI output: ${run.video.subfolder}\${run.video.filename}` 
     hibernatePending.current = false;
   }
 
+  // The tab title: project name | story code | app name (the video progress prefix goes in front of it).
+  const storyCode = story?.code;
+  const projectName = projects.find((project) => project.id === story?.projectId)?.name;
+  useEffect(() => {
+    if (!storyCode) return;
+    TabStatus.setBase([projectName, `#${storyCode}`, "H3 Story Prompt Workshop"].filter(Boolean).join(" | "));
+    // Leaving the story (the other pages share the app's title, so Next.js would not reset it).
+    return () => TabStatus.setBase("H3 Story Prompt Workshop");
+  }, [storyCode, projectName]);
+
   // The story's AI cost, read again whenever an AI step (or anything busy) finishes.
   useEffect(() => {
     if (busy !== null) return;
