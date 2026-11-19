@@ -5293,13 +5293,38 @@ The file stays in ComfyUI output: ${run.video.subfolder}\${run.video.filename}` 
                                       ? `set ${revisionIndex + 1}${run.revisionId === activeRevisionId ? " (current)" : ""}`
                                       : "set no longer exists",
                                     style ? (style === "story-v2" ? "Story V2 style" : "long-take style") : "",
-                                    durations.length
-                                      ? `${durations.length} segments (${durations.join(" + ")} = ${durations.reduce((sum, value) => sum + value, 0)} s)`
-                                      : `${run.segmentCount} segments`,
-                                    rangeLabel(run) ? `test: ${rangeLabel(run)}` : "",
                                   ]
                                     .filter(Boolean)
                                     .join(" · ")}
+                                  {" · "}
+                                  {durations.length ? (
+                                    <>
+                                      {durations.length} segments (
+                                      {durations.map((value, index) => {
+                                        // While a video renders (or after it stopped part way), the lengths of the
+                                        // segments already rendered show in green.
+                                        const rendered =
+                                          Boolean(run.durations) &&
+                                          run.status !== "done" &&
+                                          index < run.segmentsDone;
+                                        return (
+                                          <span key={index}>
+                                            {index > 0 && " + "}
+                                            <span
+                                              className={rendered ? "font-medium text-emerald-400" : undefined}
+                                              title={rendered ? `Segment ${index + 1}: rendered` : undefined}
+                                            >
+                                              {value}
+                                            </span>
+                                          </span>
+                                        );
+                                      })}{" "}
+                                      = {durations.reduce((sum, value) => sum + value, 0)} s)
+                                    </>
+                                  ) : (
+                                    `${run.segmentCount} segments`
+                                  )}
+                                  {rangeLabel(run) ? ` · test: ${rangeLabel(run)}` : ""}
                                   {revisionIndex > 0 && (
                                     <>
                                       {" · "}

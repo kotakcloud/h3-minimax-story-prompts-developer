@@ -108,6 +108,8 @@ now, because a run takes a single reference image.
 - **Queue several videos**: *Generate video* stays available while others render (*Queue another video*); ComfyUI
   runs them one after another and each card shows its own place in the queue and progress. A queued video's timer and
   progress bar stay at zero until its turn comes; the time shown (and the time estimates) count from when it started.
+  In the card's details, the segment lengths of the segments already rendered (*7 + 6 + 6 …*) show in green while it
+  runs, and stay green on a video that was cancelled or failed part way, so you can see where it stopped.
 - **When done**: *Play a sound when done* is a setting saved with the story: every video queued while it is ticked plays
   `public/notify-2.mp3` when it ends, unless you cancelled it. Each video in progress shows both ticks again under its progress bar: change them
   there while it runs, and what happens when it ends uses the ticks as they are then. *Hibernate this machine when
