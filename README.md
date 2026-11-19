@@ -209,6 +209,9 @@ now, because a run takes a single reference image.
   read the prompts while it plays (close the floating window to stop it). Chrome,
   Brave and Edge open it as a window of its own; elsewhere the video's own picture-in-picture is used, and Firefox does not show it. For a test render (only some segments), the Prompts step scrolls to its first segment. **Generate video** /
   **Queue another video**, and the re-run from Review & save, close a floating video from before.
+- **Playback speed**: the 1× / 1.5× / 1.75× / 2× buttons under every video set how fast it plays (the floating window
+  too). The last speed picked is remembered in this browser for every video; a speed chosen in the video's own menu
+  lights no button unless it is one of these.
 - **Full-screen view**: click a generation's reference thumbnail (or the big image on the Image tab) to open it full
   screen; ← / → step through the story's images and a storyboard grid's panels, Esc or a click outside closes.
 - **Delete** (bin icon on a finished, failed or cancelled video) removes it from the story after a confirmation; the

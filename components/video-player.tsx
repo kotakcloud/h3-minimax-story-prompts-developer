@@ -17,6 +17,19 @@ function documentPip(): DocumentPip | null {
 // Width of the floating window; the height follows the video.
 const FLOAT_WIDTH = 480;
 
+// Playback speeds offered under every video. The last one picked is remembered in this browser for all videos.
+const SPEEDS = [1, 1.5, 1.75, 2];
+const SPEED_KEY = "h3-video-speed";
+
+function savedSpeed(): number {
+  try {
+    const value = Number(localStorage.getItem(SPEED_KEY));
+    return SPEEDS.includes(value) ? value : 1;
+  } catch {
+    return 1;
+  }
+}
+
 // Set once this browser refuses the floating window (the Claude app's browser pane does), for every player on the page.
 let windowRefused = false;
 
@@ -50,18 +63,44 @@ export function VideoPlayer({
   const [floating, setFloating] = useState(false);
   const [retry, setRetry] = useState(false);
   const [waitingForClick, setWaitingForClick] = useState(false);
+  // Players appear only once a story has loaded in the browser, so localStorage is there to read.
+  const [speed, setSpeed] = useState(() => (typeof window === "undefined" ? 1 : savedSpeed()));
+  // The copy playing in the floating window, so a speed picked meanwhile reaches it too.
+  const floatCopy = useRef<HTMLVideoElement | null>(null);
   const supported = typeof document !== "undefined" && (documentPip() !== null || document.pictureInPictureEnabled);
+
+  // The default rate too, so it holds when the video loads a new file.
+  useEffect(() => {
+    for (const element of [video.current, floatCopy.current]) {
+      if (!element) continue;
+      element.defaultPlaybackRate = speed;
+      element.playbackRate = speed;
+    }
+  }, [speed]);
+
+  function pickSpeed(value: number) {
+    setSpeed(value);
+    try {
+      localStorage.setItem(SPEED_KEY, String(value));
+    } catch {
+      // Not remembered (private window or blocked storage); it still applies to this video.
+    }
+  }
 
   useEffect(() => {
     const element = video.current;
     if (!element) return;
     const enter = () => setFloating(true);
     const leave = () => setFloating(false);
+    // A speed picked in the video's own menu shows on the buttons too (none lit when it is another speed).
+    const rate = () => setSpeed(element.playbackRate);
     element.addEventListener("enterpictureinpicture", enter);
     element.addEventListener("leavepictureinpicture", leave);
+    element.addEventListener("ratechange", rate);
     return () => {
       element.removeEventListener("enterpictureinpicture", enter);
       element.removeEventListener("leavepictureinpicture", leave);
+      element.removeEventListener("ratechange", rate);
     };
   }, []);
 
@@ -72,6 +111,9 @@ export function VideoPlayer({
     win.document.body.style.cssText = "margin:0;background:#000;display:flex;align-items:center;justify-content:center;height:100vh";
     const copy = win.document.createElement("video");
     copy.controls = true;
+    copy.defaultPlaybackRate = element.playbackRate;
+    copy.playbackRate = element.playbackRate;
+    floatCopy.current = copy;
     copy.style.cssText = "width:100%;height:100%;object-fit:contain";
     const playing = !element.paused;
     const start = element.currentTime;
@@ -81,6 +123,7 @@ export function VideoPlayer({
       "loadedmetadata",
       () => {
         copy.currentTime = start;
+        copy.playbackRate = element.playbackRate;
         if (playing) void copy.play().catch(() => {});
       },
       { once: true },
@@ -91,6 +134,7 @@ export function VideoPlayer({
     // Closed by its own button, by Back to page, or by another video taking the window.
     win.addEventListener("pagehide", () => {
       element.currentTime = copy.currentTime;
+      if (floatCopy.current === copy) floatCopy.current = null;
       setFloating(false);
     });
   }
@@ -197,8 +241,24 @@ export function VideoPlayer({
   return (
     <>
       <video ref={video} controls {...props} />
-      {supported && (
-        <div className="mt-1 flex justify-end">
+      <div className="mt-1 flex flex-wrap items-center justify-between gap-2">
+        <div className="flex items-center gap-1" role="group" aria-label="Playback speed">
+          {SPEEDS.map((value) => (
+            <button
+              key={value}
+              type="button"
+              onClick={() => pickSpeed(value)}
+              aria-pressed={speed === value}
+              title={value === 1 ? "Normal speed" : `Play at ${value}× speed (remembered for every video)`}
+              className={`rounded-full border px-2.5 py-1 text-xs ${
+                speed === value ? "border-accent bg-accent font-semibold text-black" : "border-line text-muted hover:text-foreground"
+              }`}
+            >
+              {value}×
+            </button>
+          ))}
+        </div>
+        {supported && (
           <button
             type="button"
             onClick={() => void toggle()}
@@ -215,8 +275,8 @@ export function VideoPlayer({
                   ? "Click anywhere for picture in picture"
                   : "Picture in picture"}
           </button>
-        </div>
-      )}
+        )}
+      </div>
     </>
   );
 }
