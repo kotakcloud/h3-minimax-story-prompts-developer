@@ -5302,7 +5302,7 @@ The file stays in ComfyUI output: ${run.video.subfolder}\${run.video.filename}` 
                                       {durations.length} segments (
                                       {durations.map((value, index) => {
                                         // While a video renders (or after it stopped part way), the lengths of the
-                                        // segments already rendered show in green.
+                                        // segments already rendered show as green chips.
                                         const rendered =
                                           Boolean(run.durations) &&
                                           run.status !== "done" &&
@@ -5311,7 +5311,7 @@ The file stays in ComfyUI output: ${run.video.subfolder}\${run.video.filename}` 
                                           <span key={index}>
                                             {index > 0 && " + "}
                                             <span
-                                              className={rendered ? "font-medium text-emerald-400" : undefined}
+                                              className={rendered ? "rounded bg-emerald-400 px-1 font-semibold text-black" : undefined}
                                               title={rendered ? `Segment ${index + 1}: rendered` : undefined}
                                             >
                                               {value}
