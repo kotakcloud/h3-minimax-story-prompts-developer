@@ -17,9 +17,31 @@ function documentPip(): DocumentPip | null {
 // Width of the floating window; the height follows the video.
 const FLOAT_WIDTH = 480;
 
-// Playback speeds offered under every video. The last one picked is remembered in this browser for all videos.
+// Playback speeds offered under every video. A pick applies to every video on the page and is remembered in this
+// browser.
 const SPEEDS = [1, 1.5, 1.75, 2];
 const SPEED_KEY = "h3-video-speed";
+
+// Player sizes, as a share of the space the page gives the video; remembered the same way.
+const SIZES = [100, 75, 50];
+const SIZE_KEY = "h3-video-size";
+
+function savedSize(): number {
+  try {
+    const value = Number(localStorage.getItem(SIZE_KEY));
+    return SIZES.includes(value) ? value : 100;
+  } catch {
+    return 100;
+  }
+}
+
+// Tells every player on the page about a new pick, so they all change together.
+const PICK_EVENT = "h3-video-pick";
+type Pick = { speed?: number; size?: number };
+
+function announce(pick: Pick) {
+  window.dispatchEvent(new CustomEvent<Pick>(PICK_EVENT, { detail: pick }));
+}
 
 function savedSpeed(): number {
   try {
@@ -65,6 +87,7 @@ export function VideoPlayer({
   const [waitingForClick, setWaitingForClick] = useState(false);
   // Players appear only once a story has loaded in the browser, so localStorage is there to read.
   const [speed, setSpeed] = useState(() => (typeof window === "undefined" ? 1 : savedSpeed()));
+  const [size, setSize] = useState(() => (typeof window === "undefined" ? 100 : savedSize()));
   // The copy playing in the floating window, so a speed picked meanwhile reaches it too.
   const floatCopy = useRef<HTMLVideoElement | null>(null);
   const supported = typeof document !== "undefined" && (documentPip() !== null || document.pictureInPictureEnabled);
@@ -78,8 +101,27 @@ export function VideoPlayer({
     }
   }, [speed]);
 
+  useEffect(() => {
+    const onPick = (event: Event) => {
+      const { speed, size } = (event as CustomEvent<Pick>).detail;
+      if (speed !== undefined) setSpeed(speed);
+      if (size !== undefined) setSize(size);
+    };
+    window.addEventListener(PICK_EVENT, onPick);
+    return () => window.removeEventListener(PICK_EVENT, onPick);
+  }, []);
+
+  function pickSize(value: number) {
+    announce({ size: value });
+    try {
+      localStorage.setItem(SIZE_KEY, String(value));
+    } catch {
+      // Not remembered; it still applies to this video.
+    }
+  }
+
   function pickSpeed(value: number) {
-    setSpeed(value);
+    announce({ speed: value });
     try {
       localStorage.setItem(SPEED_KEY, String(value));
     } catch {
@@ -240,9 +282,9 @@ export function VideoPlayer({
 
   return (
     <>
-      <video ref={video} controls {...props} />
+      <video ref={video} controls {...props} style={size === 100 ? props.style : { ...props.style, width: `${size}%` }} />
       <div className="mt-1 flex flex-wrap items-center justify-between gap-2">
-        <div className="flex items-center gap-1" role="group" aria-label="Playback speed">
+        <div className="flex flex-wrap items-center gap-1" role="group" aria-label="Playback speed and player size">
           {SPEEDS.map((value) => (
             <button
               key={value}
@@ -255,6 +297,21 @@ export function VideoPlayer({
               }`}
             >
               {value}×
+            </button>
+          ))}
+          <span className="mx-1 h-4 w-px bg-line" aria-hidden />
+          {SIZES.map((value) => (
+            <button
+              key={value}
+              type="button"
+              onClick={() => pickSize(value)}
+              aria-pressed={size === value}
+              title={value === 100 ? "Full-size player" : `Shrink the player to ${value}% (remembered for every video)`}
+              className={`rounded-full border px-2.5 py-1 text-xs ${
+                size === value ? "border-accent bg-accent font-semibold text-black" : "border-line text-muted hover:text-foreground"
+              }`}
+            >
+              {value}%
             </button>
           ))}
         </div>
