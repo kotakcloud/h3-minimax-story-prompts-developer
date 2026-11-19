@@ -162,8 +162,9 @@ const BUSY_LABELS: Record<NonNullable<Busy>, string> = {
   split: "Splitting frame",
 };
 
-// The hibernate tick lives in this browser tab only and never in the story, so a forgotten tick cannot hibernate
-// the machine after a later render.
+// The hibernate ticks live in this browser tab only and never in the story, so a forgotten tick cannot hibernate
+// the machine after a later render. The tick under Generate video is the default for new videos; each video in
+// progress has its own tick (its id in the tab's list), like Auto-play.
 const HIBERNATE_COUNTDOWN_MS = 60_000;
 const HIBERNATE_RETRY_MS = 30_000;
 
@@ -176,6 +177,28 @@ function readHibernateTick(storyId: string) {
     return window.sessionStorage.getItem(hibernateKey(storyId)) === "1";
   } catch {
     return false;
+  }
+}
+
+function hibernateRunsKey(storyId: string) {
+  return `h3-hibernate-runs-${storyId}`;
+}
+
+function readHibernateRuns(storyId: string): string[] {
+  try {
+    const list = JSON.parse(window.sessionStorage.getItem(hibernateRunsKey(storyId)) || "[]");
+    return Array.isArray(list) ? list.map(String) : [];
+  } catch {
+    return [];
+  }
+}
+
+function writeHibernateRuns(storyId: string, ids: string[]) {
+  try {
+    if (ids.length) window.sessionStorage.setItem(hibernateRunsKey(storyId), JSON.stringify(ids));
+    else window.sessionStorage.removeItem(hibernateRunsKey(storyId));
+  } catch {
+    // Storage blocked: the ticks just last until this page changes.
   }
 }
 
@@ -574,6 +597,9 @@ export function Workshop({
   // Split frame: let the AI cut long spoken lines between the new frames too (off each time the chooser opens).
   const [splitDialogue, setSplitDialogue] = useState(false);
   const [hibernateTick, setHibernateTick] = useState(() => typeof window !== "undefined" && readHibernateTick(storyId));
+  const [hibernateRuns, setHibernateRuns] = useState<string[]>(() => (typeof window !== "undefined" ? readHibernateRuns(storyId) : []));
+  // A ticked video ended while others were still in progress: hibernate once none is left.
+  const hibernatePending = useRef(false);
   const [hibernateAt, setHibernateAt] = useState<number | null>(null);
   const [hibernateLeft, setHibernateLeft] = useState(0);
   const lastActiveRuns = useRef("");
@@ -1213,6 +1239,8 @@ The file stays in ComfyUI output: ${run.video.subfolder}\${run.video.filename}` 
       const data = await response.json();
       if (!response.ok) throw new Error(data.error || "Could not start the video.");
       const run = videoRunRecord(plan, current, data);
+      // The tick under Generate video goes to the new video (its own tick on its card from now on).
+      if (readHibernateTick(current.id)) tickRunHibernate(run.id, true);
       const latest = storyRef.current || current;
       const next: Story = { ...latest, videos: [run, ...latest.videos], step: "video" };
       skipSave.current = true;
@@ -1353,6 +1381,22 @@ The file stays in ComfyUI output: ${run.video.subfolder}\${run.video.filename}` 
     writeHibernateTick(storyId, on);
   }
 
+  // One video's own hibernate tick.
+  function tickRunHibernate(runId: string, on: boolean) {
+    const ids = readHibernateRuns(storyId).filter((id) => id !== runId);
+    if (on) ids.push(runId);
+    writeHibernateRuns(storyId, ids);
+    setHibernateRuns(ids);
+  }
+
+  // After hibernating, or when the countdown is cancelled: every tick goes (each is used once).
+  function clearHibernate() {
+    tickHibernate(false);
+    writeHibernateRuns(storyId, []);
+    setHibernateRuns([]);
+    hibernatePending.current = false;
+  }
+
   // The story's AI cost, read again whenever an AI step (or anything busy) finishes.
   useEffect(() => {
     if (busy !== null) return;
@@ -1387,7 +1431,17 @@ The file stays in ComfyUI output: ${run.video.subfolder}\${run.video.filename}` 
       setAutoStartRun({ id: autoRun.id, mode: autoRun.autoPlayPip ? "pip" : "play" });
       if (stepRef.current !== "video") router.push(storyPath(storyId, "video"));
     }
-    if (!activeRunKey && ended.length > 0 && readHibernateTick(storyId)) {
+    // A video with its hibernate tick ended (not cancelled): hibernate once nothing else is in progress.
+    const ticked = readHibernateRuns(storyId);
+    const gone = previous.split(",").filter((id) => !active.includes(id));
+    if (ended.some((run) => run && ticked.includes(run.id))) hibernatePending.current = true;
+    if (gone.some((id) => ticked.includes(id))) {
+      const left = ticked.filter((id) => !gone.includes(id));
+      writeHibernateRuns(storyId, left);
+      window.setTimeout(() => setHibernateRuns(left), 0);
+    }
+    if (!activeRunKey && hibernatePending.current) {
+      hibernatePending.current = false;
       window.setTimeout(() => setHibernateAt(Date.now() + HIBERNATE_COUNTDOWN_MS), 0);
     }
   }, [activeRunKey, storyId, router]);
@@ -1407,7 +1461,7 @@ The file stays in ComfyUI output: ${run.video.subfolder}\${run.video.filename}` 
           return;
         }
         setHibernateAt(null);
-        tickHibernate(false);
+        clearHibernate();
         if (!response?.ok) setError("Could not hibernate this machine.");
       })();
     }, 1000);
@@ -3119,7 +3173,7 @@ The file stays in ComfyUI output: ${run.video.subfolder}\${run.video.filename}` 
               type="button"
               onClick={() => {
                 setHibernateAt(null);
-                tickHibernate(false);
+                clearHibernate();
               }}
               className="rounded-full border border-amber-400/60 px-4 py-1 text-foreground"
             >
@@ -5106,7 +5160,7 @@ The file stays in ComfyUI output: ${run.video.subfolder}\${run.video.filename}` 
                         </label>
                         <label
                           className="flex items-center gap-2"
-                          title="When every video in progress here has ended: a 60 s countdown you can cancel, then this computer hibernates. It waits while ComfyUI has other jobs. Keep this page open. The tick is used once."
+                          title="For new videos (like Auto-play): when such a video is done and nothing else here is in progress, a 60 s countdown you can cancel, then this computer hibernates. It waits while ComfyUI has other jobs. Keep this page open. Each video in progress has its own tick on its card."
                         >
                           <input type="checkbox" checked={hibernateTick} onChange={(event) => tickHibernate(event.target.checked)} />
                           Hibernate this machine when done
@@ -5437,9 +5491,13 @@ The file stays in ComfyUI output: ${run.video.subfolder}\${run.video.filename}` 
                                     </label>
                                     <label
                                       className="flex items-center gap-2"
-                                      title="Same tick as under Generate video: when every video in progress here has ended, a 60 s countdown you can cancel, then this computer hibernates. Keep this page open."
+                                      title="For this video only: when it is done and nothing else here is in progress, a 60 s countdown you can cancel, then this computer hibernates. It waits while ComfyUI has other jobs. Keep this page open."
                                     >
-                                      <input type="checkbox" checked={hibernateTick} onChange={(event) => tickHibernate(event.target.checked)} />
+                                      <input
+                                        type="checkbox"
+                                        checked={hibernateRuns.includes(run.id)}
+                                        onChange={(event) => tickRunHibernate(run.id, event.target.checked)}
+                                      />
                                       Hibernate this machine when done
                                     </label>
                                   </div>

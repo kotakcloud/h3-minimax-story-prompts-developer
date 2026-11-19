@@ -110,11 +110,14 @@ now, because a run takes a single reference image.
   progress bar stay at zero until its turn comes; the time shown (and the time estimates) count from when it started.
 - **When done**: *Play a sound when done* is a setting saved with the story: every video queued while it is ticked plays
   `public/notify-2.mp3` when it ends, unless you cancelled it. Each video in progress shows both ticks again under its progress bar: change them
-  there while it runs, and what happens when it ends uses the ticks as they are then (sound per video, hibernate for the
-  page). *Hibernate this machine when done* then starts a
-  60 s countdown with a Cancel button at the top of the page, and hibernates the computer running the app once ComfyUI has
-  no jobs left, including jobs from other stories. It is used once and never saved, so tick it for each render. Keep the
-  page open: the browser tab runs both, and a background tab can add up to a minute.
+  there while it runs, and what happens when it ends uses the ticks as they are then. *Hibernate this machine when
+  done* works per video too, like Auto-play: the tick under Generate video goes onto each new video, and each video's
+  card has its own tick (ticking one card leaves the others alone). When a ticked video is done (not cancelled) and no
+  other video here is still in progress, a 60 s countdown with a Cancel button starts at the top of the page; if others
+  are still running, it waits for them. Then the computer running the app hibernates once ComfyUI has no jobs left,
+  including jobs from other stories. The ticks live in this browser tab only, never in the story, and are used once:
+  hibernating or Cancel clears them all. Keep the page open: the browser tab runs both, and a background tab can add up
+  to a minute.
 - **Auto-play / Auto-play in picture in picture**: settings saved with the story, copied onto each new video (and
   changeable per video while it runs). When a video with the tick is done and this story is open, the Video step opens
   and the video plays (with sound when the browser allows, else muted). With *in picture in picture* it also goes into
