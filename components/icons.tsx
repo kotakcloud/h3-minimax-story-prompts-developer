@@ -124,6 +124,12 @@ export const Icons = {
       <path d="m20 16-5-5-8 8" />
     </Svg>
   ),
+  grid: (
+    <Svg>
+      <rect x="4" y="4" width="16" height="16" rx="2" />
+      <path d="M4 11h16M11 4v16" />
+    </Svg>
+  ),
   film: (
     <Svg>
       <rect x="4" y="5" width="16" height="14" rx="2" />

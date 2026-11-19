@@ -14,6 +14,7 @@ import { ModelPicker } from "@/components/model-picker";
 import { PromptDiffConfirm, PromptDiffLink } from "@/components/prompt-diff";
 import { closePictureInPicture, VideoPlayer } from "@/components/video-player";
 import { TakePicker, type PickedTake } from "@/components/take-picker";
+import { GridScenePicker } from "@/components/grid-scene-picker";
 import { framesFromAnalysis } from "@/lib/beats";
 import { applyLineDurations, applyLineTexts, dialogueText, parseDialogue, timingComment, timingFixes, type LineDuration, type LineText } from "@/lib/dialogue";
 import { playDoneSound } from "@/lib/done-sound";
@@ -395,6 +396,8 @@ export function Workshop({
   const [openNotes, setOpenNotes] = useState<string[]>([]);
   // The prompt block whose own picture is uploading.
   const [segmentImageBusy, setSegmentImageBusy] = useState("");
+  // Pick from grid: the segment whose picture is being chosen from a storyboard sheet's scenes.
+  const [gridPicker, setGridPicker] = useState<{ segmentId: string; number: number } | null>(null);
   // Other stories of this project, for Continue into (loaded when the Video step opens).
   const [projectStories, setProjectStories] = useState<StorySummary[] | null>(null);
   const projectKey = step === "video" && story ? `${story.id}:${story.projectId}` : "";
@@ -2473,6 +2476,14 @@ The file stays in ComfyUI output: ${run.video.subfolder}\${run.video.filename}` 
                                       }}
                                     />
                                   </label>
+                                  <IconButton
+                                    label="Pick from grid: the scenes of the storyboard sheet are found automatically; the one you click becomes this segment's picture (saved right away)"
+                                    onClick={() => setGridPicker({ segmentId: segment.id, number: index + 1 })}
+                                    disabled={busyHere || story.referenceImages.length === 0}
+                                    className="inline-flex h-7 w-7 items-center justify-center rounded-full border border-line text-muted hover:border-accent hover:text-foreground disabled:opacity-40"
+                                  >
+                                    {Icons.grid}
+                                  </IconButton>
                                   <IconButton
                                     label="Start from another story's ending: its last video frame becomes this segment's picture (pick the story and take)"
                                     onClick={() => setTakePicker({ mode: "last-frame", segmentId: segment.id })}
@@ -5678,6 +5689,25 @@ The file stays in ComfyUI output: ${run.video.subfolder}\${run.video.filename}` 
           </section>
         )}
       </main>
+      {gridPicker && story && (
+        <GridScenePicker
+          sources={story.referenceImages.map((image) => ({
+            id: image.id,
+            label: `${image.originalName || image.filename}${image.id === story.selectedImageId ? " (selected)" : ""}`,
+            name: image.originalName || image.filename,
+            src: imageSrc(image),
+          }))}
+          initialId={story.selectedImageId || ""}
+          title={`Pick from grid · segment ${gridPicker.number}. ${segmentTitle(story.frames, gridPicker.segmentId)}`}
+          busy={segmentImageBusy === gridPicker.segmentId}
+          onPick={(file) => {
+            const segment = (storyRef.current || story).segments.find((item) => item.id === gridPicker.segmentId);
+            if (!segment) return;
+            void setSegmentImage(segment, file, gridPicker.number).then(() => setGridPicker(null));
+          }}
+          onClose={() => setGridPicker(null)}
+        />
+      )}
       {takePicker && story && (
         <TakePicker
           currentStoryId={story.id}

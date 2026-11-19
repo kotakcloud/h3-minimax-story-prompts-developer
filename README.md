@@ -395,7 +395,19 @@ reference image (`segmentImages`: segment id → the uploaded image). The ↩ bu
 with Veda Turbo, Singularity Veda, Sage SLA and Story V2; the long take refuses a render that has one. The video keeps
 the reference image's aspect ratio, so use a picture of the same shape.
 
-The film button under it, **Start from another story's ending**, does the same with the very last frame of another
+The grid button under it, **Pick from grid**, takes the segment's picture from a storyboard sheet instead. A dialog
+opens on the story's selected reference image (any of its reference images can be chosen) and finds the scenes by
+themselves, from the plain white or black lines between them. That works for uneven layouts too, like a wide panel
+under two narrow ones or a tall one beside two rows, and for sheets that were uploaded as a plain picture and never
+marked as a grid. The scenes show as numbered tiles in reading order; click one and it is cut out at full size and
+saved as the segment's picture, named "scene N of …" (same as an upload: amber border, ↩ removes it). A sheet without
+lines between its scenes shows as one picture; the even 2×2, 2×3, 3×2, 3×3 and 4×4 splits cut it instead.
+
+Why it matters: a whole multi-scene sheet as every segment's picture can put extra copies of a character into FULL
+renders, while DEV looks fine. Measured on #10041 (Veda Turbo, 1248×832): with the whole 7-scene sheet a second mother
+appeared from about 2 s; with only its first scene, same seed and prompts, there was one mother throughout.
+
+The film button, **Start from another story's ending**, does the same with the very last frame of another
 story's finished take: pick the story (it opens on the previous one by code, e.g. #10037 for #10038) and the take,
 and that frame becomes the segment's picture (`h3-story/<story id>/upload_<time>_last.png`, named "last frame of
 #…"). Use it on segment 1 so the story picks up where the previous one stopped: same people, place and light. It is a
