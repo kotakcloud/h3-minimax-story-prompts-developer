@@ -12,7 +12,10 @@ import {
 } from "@/lib/dialogue";
 import type { Character, Frame, PromptSegment } from "@/lib/types";
 import { segmentTitle } from "@/lib/segment-ids";
-import { IconButton, Icons } from "@/components/icons";
+
+// Pieces of a segment's full prompt card that Dialogue view shows too: the picture with its buttons, the button row
+// (reviewed, note, copy, copy dialogue, move, duplicate, delete) and the notes.
+export type PromptParts = { picture: ReactNode; actions: ReactNode; note: ReactNode };
 
 function clock(value: number) {
   return `${Math.floor(value / 60)}:${(value % 60).toFixed(1).padStart(4, "0")}`;
@@ -22,6 +25,7 @@ function clock(value: number) {
 // `selected` holds ticked lines (debugging only, kept in memory): the key has the text, so another prompt set starts clear.
 export function DialogueView({
   segments,
+  deleted,
   frames,
   characters,
   selected,
@@ -29,14 +33,14 @@ export function DialogueView({
   onFixTiming,
   fixing,
   onUpdateDurations,
-  onCopy,
-  onCopyDialogue,
-  copiedId,
   fullPrompt,
   onFullPrompt,
   renderPrompt,
+  renderParts,
 }: {
   segments: PromptSegment[];
+  // Segments marked deleted (not saved yet): they show as their deleted strip, with Undo, and get no number.
+  deleted: string[];
   frames: Frame[];
   characters: Character[];
   selected: string[];
@@ -44,13 +48,11 @@ export function DialogueView({
   onFixTiming: () => void;
   fixing: boolean;
   onUpdateDurations: (edits: LineDuration[], texts: LineText[]) => void;
-  onCopy: (segment: PromptSegment) => void;
-  onCopyDialogue: (segment: PromptSegment) => void;
-  copiedId: string;
   // Segments switched to their full prompt card, and that card (the same one as outside Dialogue view).
   fullPrompt: string[];
   onFullPrompt: (id: string) => void;
   renderPrompt: (id: string) => ReactNode;
+  renderParts: (id: string) => PromptParts | undefined;
 }) {
   const [hideUnselected, setHideUnselected] = useState(false);
   // Typed line lengths, by the same key as `selected`.
@@ -58,6 +60,9 @@ export function DialogueView({
   // Typed line words (lines being edited), by the same key.
   const [texts, setTexts] = useState<Record<string, string>>({});
   const rows = segments.map((segment) => ({ segment, lines: parseDialogue(segment.prompt) }));
+  // Numbered as they will be once saved: segments marked deleted get no number.
+  const numbers = new Map<string, number>();
+  for (const { segment } of rows) if (!deleted.includes(segment.id)) numbers.set(segment.id, numbers.size + 1);
   const fixes = timingFixes(segments).length;
   const lineCount = rows.reduce((sum, row) => sum + row.lines.length, 0);
   const spoken = rows.reduce((sum, row) => sum + row.lines.reduce((total, line) => total + line.estimate, 0), 0);
@@ -133,7 +138,8 @@ export function DialogueView({
       </div>
       </div>
       <ol className="space-y-3">
-        {rows.map(({ segment, lines }, index) => {
+        {rows.map(({ segment, lines }) => {
+          const index = (numbers.get(segment.id) ?? 0) - 1;
           const needed = clipSecondsNeeded(lines);
           const tight = isTight(segment);
           const cutOff = cutOffLines(segment.prompt).map((line) => line.text);
@@ -141,7 +147,7 @@ export function DialogueView({
             .map((line, lineIndex) => ({ line, lineIndex }))
             .filter(({ line, lineIndex }) => !onlySelected || selected.includes(`${segment.id}:${lineIndex}:${line.text}`));
           if (onlySelected && visible.length === 0) return null;
-          if (fullPrompt.includes(segment.id)) {
+          if (fullPrompt.includes(segment.id) || deleted.includes(segment.id)) {
             // The full card keeps this id, so the section rail still scrolls to it.
             return (
               <li key={segment.id} id={`dialogue-${segment.id}`} className="scroll-mt-24 list-none">
@@ -149,13 +155,17 @@ export function DialogueView({
               </li>
             );
           }
+          const parts = renderParts(segment.id);
           return (
             <li key={segment.id} id={`dialogue-${segment.id}`} className="scroll-mt-24 rounded-2xl border border-line bg-card p-4">
               <div className="flex flex-wrap items-center justify-between gap-2">
-                <p className="text-sm font-medium">
-                  {index + 1}. {segmentTitle(frames, segment.id)}
-                </p>
-                <div className="flex flex-wrap items-center gap-2">
+                <div className="flex items-center gap-3">
+                  {parts?.picture}
+                  <p className="text-sm font-medium">
+                    {index + 1}. {segmentTitle(frames, segment.id)}
+                  </p>
+                </div>
+                <div className="flex flex-wrap items-center gap-1">
                   <p className={`text-xs ${tight ? "text-amber-300" : "text-muted"}`}>
                     {segment.duration}s
                     {tight && ` · tight: these words need about ${needed}s`}
@@ -165,22 +175,14 @@ export function DialogueView({
                     type="button"
                     onClick={() => onFullPrompt(segment.id)}
                     title="Show this segment's full prompt card, as outside Dialogue view (editable; Dialogue switches back)"
-                    className="rounded-full border border-line px-3 py-1 text-xs text-muted hover:text-foreground"
+                    className="ml-1 mr-1 rounded-full border border-line px-3 py-1 text-xs text-muted hover:text-foreground"
                   >
                     Full prompt
                   </button>
-                  <IconButton label={copiedId === segment.id ? "Copied" : "Copy prompt"} onClick={() => onCopy(segment)}>
-                    {copiedId === segment.id ? Icons.check : Icons.copy}
-                  </IconButton>
-                  <IconButton
-                    label={lines.length > 0 ? (copiedId === `${segment.id}:dialogue` ? "Copied" : "Copy dialogue only (the spoken lines)") : "No dialogue to copy"}
-                    disabled={lines.length === 0}
-                    onClick={() => onCopyDialogue(segment)}
-                  >
-                    {copiedId === `${segment.id}:dialogue` ? Icons.check : Icons.speech}
-                  </IconButton>
+                  {parts?.actions}
                 </div>
               </div>
+              {parts?.note && <div className="mt-3">{parts.note}</div>}
               <>
               {speakerProblems(segment.prompt, voiceOnly).length > 0 && (
                 <p className="mt-1 text-xs text-amber-300">

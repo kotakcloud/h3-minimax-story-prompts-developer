@@ -389,7 +389,7 @@ own while the others stay reviewed.
 
 ### Picture on prompt blocks
 
-Each prompt block shows a small thumbnail of the picture its video segment starts from: its own storyboard panel when
+Each prompt block shows a thumbnail (80 px tall) of the picture its video segment starts from: its own storyboard panel when
 the grid feed is "one panel per segment", otherwise the selected reference image (the whole grid). Click it to see it
 large in the viewer. No thumbnail shows until a reference image is selected.
 
@@ -481,7 +481,7 @@ link after it says what changed from the set before, and opens the side-by-side 
 
 ### Editing prompts by hand
 
-On the Prompts step (outside Dialogue view) every prompt is an editable box. Its text is smaller (13 px) on windows narrower than 1280 px. Edits are not saved as you type: an edited
+On the Prompts step (outside Dialogue view) every prompt is an editable box. Its text is smaller (13 px) on windows narrower than 1280 px. The spoken lines in it (`<d>…</d>`, tags included) show in yellow, so they stand out from the scene description; this is only colour, the text and editing are as usual. Edits are not saved as you type: an edited
 prompt is outlined (*Undo* drops its edit), and a bar says how many are edited, with **Discard** and **Review & save**.
 Review & save shows the saved prompts next to your edits, changed lines marked; **Confirm & save** turns them into a new
 prompt set (the earlier set stays), *Keep editing* goes back. Opening another prompt set asks before dropping unsaved
@@ -555,8 +555,11 @@ is what gets cut off in the video. Prompts without times (Story V2) turn amber w
 the ticked lines; ticks are not saved and clear on reload. Each segment also has **Full prompt**, which swaps that one
 segment to its full prompt card, exactly as with Dialogue view off (picture, note, reviewed mark, editable prompt, duration,
 copy, duplicate, delete); **Dialogue** on that card switches it back. Edits made there show in the *edited, not saved* bar
-and are saved with **Review & save**, as usual. Which segments are switched is not saved. Each segment also has a copy
-button that copies its whole prompt, like the one in the prompt view, and a speech-bubble button that copies only its spoken
+and are saved with **Review & save**, as usual. Which segments are switched is not saved. Each segment card in Dialogue view also has the same picture (with its picture buttons) and the same
+button row as the full card: reviewed, note (the note box opens under the title), copy prompt, copy dialogue, move up
+and down, duplicate and delete, all kept as unsaved edits until Review & save like outside Dialogue view. Moved,
+duplicated and deleted segments show in their new place (a deleted one as its *Deleted, not saved* strip with Undo).
+The copy button copies the whole prompt, like the one in the prompt view, and a speech-bubble button that copies only its spoken
 lines, one `Name: words` per line. The speech-bubble button is on each prompt outside Dialogue view too (there it copies the
 lines of the edited, unsaved text); it is greyed out when the segment has no dialogue.
 

@@ -5,7 +5,7 @@ import { useRouter } from "next/navigation";
 import { Fragment, useCallback, type ReactNode, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { useLoggedFetch } from "@/components/debug-log";
 import { IconButton, IconLink, Icons } from "@/components/icons";
-import { DialogueView } from "@/components/dialogue-view";
+import { DialogueView, type PromptParts } from "@/components/dialogue-view";
 import { ImportVideoFile } from "@/components/import-video-file";
 import { ImportedDetails } from "@/components/imported-details";
 import { Lightbox, type Slide } from "@/components/lightbox";
@@ -39,6 +39,7 @@ import { SectionRail } from "@/components/section-rail";
 import { TabStatus } from "@/lib/tab-status";
 import { buildExportPayload, buildMarkdownExport, downloadJson, downloadMarkdown } from "@/lib/export";
 import { movedIds } from "@/lib/prompt-diff";
+import { PromptEditor } from "@/components/prompt-editor";
 import { parsePromptsFile, type PromptsFile, type PromptsImport } from "@/lib/prompt-exchange";
 import type {
   JoinedVideo,
@@ -496,7 +497,7 @@ export function Workshop({
   useLayoutEffect(() => {
     const anchor = moveAnchor.current;
     moveAnchor.current = null;
-    const card = anchor && document.getElementById(`prompt-${anchor.id}`);
+    const card = anchor && (document.getElementById(`prompt-${anchor.id}`) || document.getElementById(`dialogue-${anchor.id}`));
     if (anchor && card) window.scrollBy(0, card.getBoundingClientRect().top - anchor.top);
   }, [segmentsDraft]);
   // What the last Import prompts did (shown under the Prompts toolbar until closed).
@@ -2164,7 +2165,11 @@ The file stays in ComfyUI output: ${run.video.subfolder}\${run.video.filename}` 
     const at = list.findIndex((item) => item.id === segment.id);
     setSegmentsDraft([...list.slice(0, at + 1), copy, ...list.slice(at + 1)]);
     window.setTimeout(
-      () => document.getElementById(`prompt-${copy.id}`)?.scrollIntoView({ block: "center", behavior: "smooth" }),
+      () =>
+        (document.getElementById(`prompt-${copy.id}`) || document.getElementById(`dialogue-${copy.id}`))?.scrollIntoView({
+          block: "center",
+          behavior: "smooth",
+        }),
       50,
     );
   }
@@ -2190,7 +2195,7 @@ The file stays in ComfyUI output: ${run.video.subfolder}\${run.video.filename}` 
     const next = [...list];
     [next[at], next[to]] = [next[to], next[at]];
     const saved = next.length === current.segments.length && next.every((item, index) => item.id === current.segments[index].id);
-    const top = document.getElementById(`prompt-${segment.id}`)?.getBoundingClientRect().top;
+    const top = (document.getElementById(`prompt-${segment.id}`) || document.getElementById(`dialogue-${segment.id}`))?.getBoundingClientRect().top;
     moveAnchor.current = top === undefined ? null : { id: segment.id, top };
     setSegmentsDraft(saved ? null : next);
   }
@@ -2421,7 +2426,8 @@ The file stays in ComfyUI output: ${run.video.subfolder}\${run.video.filename}` 
 
   // The full prompt cards (picture, note, review, editable prompt, duration) by segment id: the whole list outside
   // Dialogue view, and single segments switched to Full prompt inside it.
-  function promptCards(story: Story): Map<string, ReactNode> {
+  function promptCards(story: Story): { cards: Map<string, ReactNode>; parts: Map<string, PromptParts> } {
+                  const parts = new Map<string, PromptParts>();
                   // Numbered as they will be once saved: deleted blocks get no number.
                   let number = 0;
                   // The picture each segment's video gets: its own storyboard panel ("one panel per segment"), else the
@@ -2474,17 +2480,8 @@ The file stays in ComfyUI output: ${run.video.subfolder}\${run.video.filename}` 
                   const note = story.promptNotes?.[segment.id] ?? "";
                   const pastNotes = story.promptNoteHistory?.[segment.id] ?? [];
                   const noteOpen = openNotes.includes(segment.id);
-                  return (
-                    <li
-                      key={segment.id}
-                      id={`prompt-${segment.id}`}
-                      className={`scroll-mt-24 rounded-2xl border p-4 ${
-                        isNew ? "border-accent/60 bg-card" : reviewed ? "border-emerald-500/40 bg-emerald-950/30" : "border-line bg-card"
-                      }`}
-                    >
-                      <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
-                        <div className="flex items-center gap-3">
-                          {(() => {
+                  // Shared with Dialogue view: the picture with its buttons, the button row and the notes.
+                          const pictureNode = (() => {
                             const picture = segmentPicture(segment);
                             const busyHere = segmentImageBusy === segment.id;
                             return (
@@ -2503,7 +2500,7 @@ The file stays in ComfyUI output: ${run.video.subfolder}\${run.video.filename}` 
                                     className={`overflow-hidden rounded-md border-2 ${picture.own ? "border-amber-400/80" : "border-line"} hover:border-accent`}
                                   >
                                     {/* eslint-disable-next-line @next/next/no-img-element */}
-                                    <img src={picture.src} alt={picture.label} loading="lazy" className="h-14 w-auto max-w-28 object-cover" />
+                                    <img src={picture.src} alt={picture.label} loading="lazy" className="h-20 w-auto max-w-40 object-cover" />
                                   </button>
                                 )}
                                 <div className="flex flex-col gap-1">
@@ -2559,24 +2556,9 @@ The file stays in ComfyUI output: ${run.video.subfolder}\${run.video.filename}` 
                                 </div>
                               </div>
                             );
-                          })()}
-                          <p className="text-sm font-medium">
-                            {index + 1}. {title}
-                            {isNew && <span className="ml-2 text-xs font-normal text-accent">New, not saved</span>}
-                            {reviewed && <span className="ml-2 text-xs font-normal text-emerald-400">✓ Reviewed</span>}
-                          </p>
-                        </div>
-                        <div className="flex items-center gap-1">
-                          {dialogueView && (
-                            <button
-                              type="button"
-                              onClick={() => toggleFullPrompt(segment.id)}
-                              title="Back to the spoken lines of this segment"
-                              className="mr-1 rounded-full border border-accent bg-accent/20 px-3 py-1 text-xs text-foreground"
-                            >
-                              Dialogue
-                            </button>
-                          )}
+                          })();
+                  const actionsNode = (
+                    <>
                           {!isNew && (
                             <IconButton
                               label={
@@ -2664,9 +2646,9 @@ The file stays in ComfyUI output: ${run.video.subfolder}\${run.video.filename}` 
                           >
                             {Icons.trash}
                           </IconButton>
-                        </div>
-                      </div>
-                      {noteOpen ? (
+                    </>
+                  );
+                      const noteNode = noteOpen ? (
                         <div className="mb-3 rounded-lg border border-amber-400/40 bg-amber-400/5 p-2">
                           <div className="mb-1 flex items-center justify-between gap-2 text-xs text-amber-300">
                             <span>Internal note · only for you, saved as you type, never sent to a model or video</span>
@@ -2743,33 +2725,51 @@ The file stays in ComfyUI output: ${run.video.subfolder}\${run.video.filename}` 
                             )}
                           </button>
                         )
-                      )}
+                      );
+                  parts.set(segment.id, { picture: pictureNode, actions: actionsNode, note: noteNode });
+                  return (
+                    <li
+                      key={segment.id}
+                      id={`prompt-${segment.id}`}
+                      className={`scroll-mt-24 rounded-2xl border p-4 ${
+                        isNew ? "border-accent/60 bg-card" : reviewed ? "border-emerald-500/40 bg-emerald-950/30" : "border-line bg-card"
+                      }`}
+                    >
+                      <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+                        <div className="flex items-center gap-3">
+                          {pictureNode}
+                          <p className="text-sm font-medium">
+                            {index + 1}. {title}
+                            {isNew && <span className="ml-2 text-xs font-normal text-accent">New, not saved</span>}
+                            {reviewed && <span className="ml-2 text-xs font-normal text-emerald-400">✓ Reviewed</span>}
+                          </p>
+                        </div>
+                        <div className="flex items-center gap-1">
+                          {dialogueView && (
+                            <button
+                              type="button"
+                              onClick={() => toggleFullPrompt(segment.id)}
+                              title="Back to the spoken lines of this segment"
+                              className="mr-1 rounded-full border border-accent bg-accent/20 px-3 py-1 text-xs text-foreground"
+                            >
+                              Dialogue
+                            </button>
+                          )}
+                          {actionsNode}
+                        </div>
+                      </div>
+                      {noteNode}
                       {(() => {
                         const draft = promptDrafts[segment.id];
                         const edited = segmentEdited(segment);
                         const value = draft ?? segment.prompt;
                         return (
                           <>
-                            <textarea
+                            <PromptEditor
                               value={value}
-                              onChange={(event) => setPromptDrafts((drafts) => ({ ...drafts, [segment.id]: event.target.value }))}
-                              rows={3}
-                              spellCheck={false}
-                              aria-label={`Prompt ${index + 1}`}
-                              // As tall as its text (wrapped lines too), so it never scrolls on its own.
-                              ref={(element) => {
-                                if (!element) return;
-                                element.style.height = "auto";
-                                element.style.height = `${element.scrollHeight + 2}px`;
-                              }}
-                              onInput={(event) => {
-                                const element = event.currentTarget;
-                                element.style.height = "auto";
-                                element.style.height = `${element.scrollHeight + 2}px`;
-                              }}
-                              className={`prompt-text w-full resize-none overflow-hidden rounded-lg border bg-transparent p-2 outline-none ${
-                                edited ? "border-accent text-foreground" : "border-transparent text-muted hover:border-line focus:border-line"
-                              }`}
+                              onChange={(next) => setPromptDrafts((drafts) => ({ ...drafts, [segment.id]: next }))}
+                              edited={edited}
+                              label={`Prompt ${index + 1}`}
                             />
                             <div className="mt-2 flex flex-wrap items-center gap-x-4 gap-y-1">
                             <label className="flex items-center gap-2 text-xs text-muted">
@@ -2824,7 +2824,7 @@ The file stays in ComfyUI output: ${run.video.subfolder}\${run.video.filename}` 
                     </li>
                   );
                   });
-                  return new Map(list.map((segment, i) => [segment.id, items[i]]));
+                  return { cards: new Map(list.map((segment, i) => [segment.id, items[i]])), parts };
   }
 
   // Only the spoken lines ("Name: words"), not the whole prompt. copiedId gets a ":dialogue" suffix to tell the buttons apart.
@@ -4551,25 +4551,24 @@ The file stays in ComfyUI output: ${run.video.subfolder}\${run.video.filename}` 
                 />
               )}
               {(() => {
-                const cards = promptCards(story);
+                const { cards, parts } = promptCards(story);
                 return dialogueView ? (
                   <DialogueView
-                    segments={story.segments}
+                    segments={segmentsDraft ?? story.segments}
+                    deleted={deletedDrafts}
                     frames={story.frames}
                     characters={story.characters}
                     selected={selectedDialogue}
                     onFixTiming={() => void fixDialogueTiming()}
                     onUpdateDurations={(edits, texts) => void updateLineDurations(edits, texts)}
                     fixing={busy === "update"}
-                    onCopy={(segment) => void copyPrompt(segment)}
-                    onCopyDialogue={(segment) => void copyDialogue(segment)}
-                    copiedId={copiedId}
                     onToggle={(key) =>
                       setSelectedDialogue((keys) => (keys.includes(key) ? keys.filter((item) => item !== key) : [...keys, key]))
                     }
                     fullPrompt={fullPromptIds}
                     onFullPrompt={toggleFullPrompt}
                     renderPrompt={(id) => cards.get(id)}
+                    renderParts={(id) => parts.get(id)}
                   />
                 ) : (
                   <ol className="space-y-5">{[...cards.values()]}</ol>
