@@ -23,12 +23,12 @@ const SPEEDS = [1, 1.5, 1.75, 2];
 const SPEED_KEY = "h3-video-speed";
 
 // Player sizes, as a share of the space the page gives the video; remembered the same way, separately for a player
-// that has the page's full width ("single": 75% unless changed, so it is not huge) and one beside something else
+// that has the page's full width ("single": 50% unless changed, so it is not huge) and one beside something else
 // ("split": 100%).
 const SIZES = [100, 75, 50];
 type Layout = "single" | "split";
 const SIZE_KEYS: Record<Layout, string> = { single: "h3-video-size-single", split: "h3-video-size" };
-const DEFAULT_SIZES: Record<Layout, number> = { single: 75, split: 100 };
+const DEFAULT_SIZES: Record<Layout, number> = { single: 50, split: 100 };
 
 function savedSizes(): Record<Layout, number> {
   const read = (layout: Layout) => {
@@ -78,7 +78,7 @@ export function closePictureInPicture() {
 // autoStart: play it now ("play"), or play it in picture in picture ("pip"); onAutoStarted is called once that is done.
 // Browsers only open picture in picture after a click or key press, so when the window is refused the next click or
 // key press anywhere on the page opens it.
-// layout: "single" when the player has the page's full width (its own size setting, 75% by default).
+// layout: "single" when the player has the page's full width (its own size setting, 50% by default).
 export function VideoPlayer({
   onFloat,
   autoStart,
