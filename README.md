@@ -479,7 +479,9 @@ confirming makes a new prompt set as usual. A note says how many segments change
 
 Every write, update or saved edit makes a new prompt set; the earlier ones stay. Next to the Prompts model, **‹ ›** step
 to the previous or next set and the list picks any of them (newest first, with when it was made and its language). The
-link after it says what changed from the set before, and opens the side-by-side view.
+link after it says what changed from the set before, and opens the side-by-side view. It starts with a yellow badge, *N of M segments changed*
+(any change: lines, length, moved, added or removed, which is roughly what a re-render costs), then the line counts;
+the same badge leads the side-by-side view, the link on each video card and Review & save.
 
 ### Editing prompts by hand
 

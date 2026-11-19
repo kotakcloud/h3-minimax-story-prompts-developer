@@ -16,13 +16,42 @@ type Props = {
   frames: Frame[];
 };
 
-function summary(diff: SetDiff) {
+function summaryText(diff: SetDiff) {
   const lengths = diff.segments.filter(
     (segment) => segment.leftDuration !== undefined && segment.rightDuration !== undefined && segment.leftDuration !== segment.rightDuration,
   ).length;
   const lengthNote = lengths > 0 ? ` · ${lengths} ${lengths === 1 ? "length" : "lengths"} changed` : "";
   if (diff.added + diff.removed + diff.updated === 0) return `no line changes${lengthNote}`;
   return `${diff.added} added · ${diff.removed} removed · ${diff.updated} updated${lengthNote}`;
+}
+
+// Segments with any change: lines, length, moved, or added / removed as a whole.
+function affectedSegments(diff: SetDiff): number {
+  return diff.segments.filter(
+    (segment) =>
+      segment.added + segment.removed + segment.updated > 0 ||
+      segment.leftDuration !== segment.rightDuration ||
+      segment.movedFrom !== undefined,
+  ).length;
+}
+
+// The line counts, led by how many segments changed (highlighted, as that is what a re-render costs).
+function summary(diff: SetDiff): ReactNode {
+  const affected = affectedSegments(diff);
+  const total = diff.segments.filter((segment) => segment.rightDuration !== undefined).length;
+  return (
+    <>
+      <span
+        className={`mr-1.5 inline-block rounded px-1.5 font-semibold no-underline ${
+          affected > 0 ? "bg-yellow-300 text-black" : "bg-line text-foreground"
+        }`}
+        title="Segments with any change: lines, length, moved, added or removed"
+      >
+        {affected} of {total} {total === 1 ? "segment" : "segments"} changed
+      </span>
+      {summaryText(diff)}
+    </>
+  );
 }
 
 // A link saying what changed between two prompt sets; it opens the side-by-side view.
