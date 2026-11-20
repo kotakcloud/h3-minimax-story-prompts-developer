@@ -185,7 +185,9 @@ now, because a run takes a single reference image.
   each shot anew for the new shape. A confirmation says how long the original took. Not offered for the long take, a
   square video or 21:9 (no portrait twin).
 - **Published version** (the box under every finished video): *Make published version…* opens a panel that starts
-  from **Settings** (below): for the intro and the outro, *From Settings*, *None*, or *Another file, for this video
+  from **Settings** (below): for the video, *This generation, as rendered* or *A version edited outside the app*
+  (choose or drop the video you edited elsewhere; it plays in the middle instead, and its own shape picks the landscape
+  or portrait intro and outro); for the intro and the outro, *From Settings*, *None*, or *Another file, for this video
   only* (choose or drop a video or image; it is kept with this published version, Settings stay as they are), the
   seconds of an image, how many times a video outro plays, and the fades. Its *Make published version* plays intro,
   video and outro as one MP4. It takes a few seconds (DEV) to about a minute (FULL); nothing goes to ComfyUI. Then

@@ -5,6 +5,8 @@ import { CLIP_ACCEPT, ClipDropArea, ClipPreview, clipSeconds, uploadClip } from 
 import type { Branding, BrandingClip, ClipKind, PublishChoice, PublishedPart, PublishOptions } from "@/lib/publish";
 
 type Which = "intro" | "outro";
+// The video in the middle: the generation, or a version edited outside the app (uploaded for this publish).
+type Edited = { file: string; name: string; width?: number; height?: number; duration?: number };
 type Source = "settings" | "none" | "file";
 type OwnClip = { file: string; name: string; kind: ClipKind };
 
@@ -35,13 +37,13 @@ function NumberBox({ value, min, max, step, onChange }: { value: number; min: nu
   );
 }
 
-// Opened by "Make published version" / "Remake" under a finished video: the intro, outro, fades and outro plays for
-// this publish only, starting from Settings (or from what this video's published version last used). Nothing here
-// changes Settings.
+// Opened by "Make published version" / "Remake" under a finished video: the video itself (or a version of it edited
+// outside the app), the intro, outro, fades and outro plays for this publish only, starting from Settings (or from what
+// this video's published version last used). Nothing here changes Settings.
 export function PublishPanel({
   storyId,
   runId,
-  orientation,
+  orientation: givenOrientation,
   branding,
   options,
   previous,
@@ -55,11 +57,24 @@ export function PublishPanel({
   branding: Branding | null;
   options: PublishOptions | null;
   // The published version already made (its choice and parts), if any.
-  previous: { choice?: PublishChoice; intro: PublishedPart | null; outro: PublishedPart | null } | null;
+  previous: { choice?: PublishChoice; intro: PublishedPart | null; outro: PublishedPart | null; main?: PublishedPart } | null;
   busy: boolean;
   onMake: (choice: PublishChoice) => void;
   onCancel: () => void;
 }) {
+  const [edited, setEdited] = useState<Edited | null>(
+    previous?.main?.file ? { file: previous.main.file, name: previous.main.name } : null,
+  );
+  const [useEdited, setUseEdited] = useState(Boolean(previous?.main?.file && previous.choice?.main));
+  const [mainProgress, setMainProgress] = useState<number | null>(null);
+  const mainInput = useRef<HTMLInputElement>(null);
+  // An edited version of another shape gets the intro and outro of its own orientation.
+  const orientation: "landscape" | "portrait" =
+    useEdited && edited?.width && edited.height && edited.width !== edited.height
+      ? edited.width > edited.height
+        ? "landscape"
+        : "portrait"
+      : givenOrientation;
   const fallback = settingsChoice(options, orientation);
   const start = previous?.choice || fallback;
   const ownFrom = (part: PublishedPart | null | undefined): OwnClip | null =>
@@ -75,6 +90,26 @@ export function PublishPanel({
   const [progress, setProgress] = useState<Record<Which, number | null>>({ intro: null, outro: null });
   const [error, setError] = useState("");
   const inputs = { intro: useRef<HTMLInputElement>(null), outro: useRef<HTMLInputElement>(null) };
+
+  async function uploadEdited(file: File) {
+    if (!/\.(mp4|mov|webm|m4v|mkv)$/i.test(file.name) && !file.type.startsWith("video/")) {
+      setError(`${file.name} is not a video: the edited version must be one (MP4, MOV, WebM, M4V, MKV).`);
+      return;
+    }
+    setError("");
+    setMainProgress(0);
+    try {
+      const data = await uploadClip(`/api/publish/part?${new URLSearchParams({ storyId, runId, name: file.name })}`, file, setMainProgress);
+      const clip = data.clip as BrandingClip;
+      if (clip.width === clip.height) setError("That video is square: intros and outros are set for landscape and portrait only.");
+      setEdited({ file: clip.file, name: clip.name, width: clip.width, height: clip.height, duration: clip.duration });
+      setUseEdited(true);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Could not upload the video.");
+    } finally {
+      setMainProgress(null);
+    }
+  }
 
   async function upload(which: Which, file: File) {
     setError("");
@@ -107,6 +142,7 @@ export function PublishPanel({
     const clip = (which: Which): PublishChoice["intro"] =>
       source[which] === "file" && own[which] ? { source: "file", file: own[which]!.file } : source[which] === "none" ? { source: "none" } : { source: "settings" };
     return {
+      ...(useEdited && edited ? { main: { source: "file" as const, file: edited.file } } : {}),
       intro: clip("intro"),
       outro: clip("outro"),
       introSeconds,
@@ -118,7 +154,7 @@ export function PublishPanel({
   }
 
   const nothing = !used("intro") && !used("outro");
-  const uploading = progress.intro !== null || progress.outro !== null;
+  const uploading = progress.intro !== null || progress.outro !== null || mainProgress !== null;
 
   function partRow(which: Which) {
     const label = which === "intro" ? "Intro" : "Outro";
@@ -227,6 +263,56 @@ export function PublishPanel({
   return (
     <div className="mt-2 rounded-xl border border-accent/40 bg-card p-3">
       <p className="mb-2 text-muted">For this video only: Settings stay as they are.</p>
+      <ClipDropArea
+        disabled={busy || uploading}
+        dropLabel="Drop to use this edited video in the middle"
+        onFile={(file) => void uploadEdited(file)}
+        onRefused={setError}
+        className="mb-3 p-3"
+      >
+        <input
+          ref={mainInput}
+          type="file"
+          accept="video/*,.mp4,.mov,.webm,.m4v,.mkv"
+          className="hidden"
+          onChange={(event) => {
+            const file = event.target.files?.[0];
+            event.target.value = "";
+            if (file) void uploadEdited(file);
+          }}
+        />
+        <p className="mb-2 font-medium text-foreground">Video</p>
+        <div className="flex flex-col gap-1.5">
+          <label className="flex items-center gap-2">
+            <input type="radio" name={`${runId}-main`} checked={!useEdited} onChange={() => setUseEdited(false)} />
+            This generation, as rendered
+          </label>
+          <label className="flex flex-wrap items-center gap-2">
+            <input type="radio" name={`${runId}-main`} checked={useEdited} disabled={!edited} onChange={() => setUseEdited(true)} />
+            <span className={edited ? "" : "text-muted"}>
+              A version edited outside the app{edited ? `: ${edited.name}${edited.duration ? ` (${clipSeconds(edited.duration)})` : ""}` : ""}
+            </span>
+            <button
+              type="button"
+              disabled={busy || uploading}
+              onClick={() => mainInput.current?.click()}
+              className="rounded-full border border-line px-2.5 py-0.5 text-foreground hover:border-accent disabled:opacity-50"
+            >
+              {mainProgress !== null ? `Uploading… ${mainProgress}%` : edited ? "Choose another" : "Choose or drop the edited video"}
+            </button>
+          </label>
+        </div>
+        {useEdited && edited && (
+          <div className="mt-2 max-w-sm">
+            <ClipPreview
+              key={edited.file}
+              src={`/api/publish/part?${new URLSearchParams({ storyId, runId, file: edited.file })}`}
+              kind="video"
+              portrait={orientation === "portrait"}
+            />
+          </div>
+        )}
+      </ClipDropArea>
       <div className="grid gap-3 md:grid-cols-2">
         {partRow("intro")}
         {partRow("outro")}

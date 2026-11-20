@@ -5802,7 +5802,9 @@ The file stays in ComfyUI output: ${run.video.subfolder}\${run.video.filename}` 
                                           ? `/api/publish/file?${new URLSearchParams({ storyId: story.id, runId: run.id, v: made.createdAt })}`
                                           : "";
                                         const parts = made
-                                          ? [partText(made.intro, "intro"), "video", partText(made.outro, "outro")].filter(Boolean).join(" + ")
+                                          ? [partText(made.intro, "intro"), made.main ? `edited video (${made.main.name})` : "video", partText(made.outro, "outro")]
+                                              .filter(Boolean)
+                                              .join(" + ")
                                           : "";
                                         return (
                                           <div className="mt-3 rounded-xl border border-line bg-background/40 p-3 text-xs">
@@ -5853,7 +5855,7 @@ The file stays in ComfyUI output: ${run.video.subfolder}\${run.video.filename}` 
                                                     type="button"
                                                     disabled={making}
                                                     onClick={() => setPublishPanel(panelOpen ? null : run.id)}
-                                                    title="Choose the intro, outro, fades and outro plays for this video (Settings' ones to start with), then make it as one MP4"
+                                                    title="Choose the intro, outro, fades and outro plays for this video (Settings' ones to start with), or a version of it edited outside the app, then make it as one MP4"
                                                     className={`rounded-full border border-accent/60 px-2.5 py-0.5 hover:bg-accent/10 disabled:opacity-50 ${
                                                       panelOpen ? "bg-accent/15 text-foreground" : "text-accent"
                                                     }`}
@@ -5882,10 +5884,12 @@ The file stays in ComfyUI output: ${run.video.subfolder}\${run.video.filename}` 
                                               <PublishPanel
                                                 storyId={story.id}
                                                 runId={run.id}
-                                                orientation={kind || made?.orientation || "landscape"}
+                                                orientation={(made?.main ? made.orientation : kind) || made?.orientation || "landscape"}
                                                 branding={branding}
                                                 options={publishOptions}
-                                                previous={made ? { choice: made.custom ? made.choice : undefined, intro: made.intro, outro: made.outro } : null}
+                                                previous={
+                                                  made ? { choice: made.custom ? made.choice : undefined, intro: made.intro, outro: made.outro, main: made.main } : null
+                                                }
                                                 busy={making}
                                                 onMake={(choice) => void publishRun(run, choice)}
                                                 onCancel={() => setPublishPanel(null)}

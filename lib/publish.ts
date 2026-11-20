@@ -56,8 +56,10 @@ export const DEFAULT_PUBLISH_OPTIONS: PublishOptions = {
 
 // One publish's intro or outro: the one in Settings, none, or a file uploaded for this publish only.
 export type ClipChoice = { source: "settings" } | { source: "none" } | { source: "file"; file: string };
-// Everything one publish is made with. Seconds apply when that part is an image; fades are 0 when off.
+// Everything one publish is made with. Seconds apply when that part is an image; fades are 0 when off. main: a
+// version of the video edited outside the app, uploaded for this publish (missing = the generation itself).
 export type PublishChoice = {
+  main?: { source: "file"; file: string };
   intro: ClipChoice;
   outro: ClipChoice;
   introSeconds: number;
@@ -90,6 +92,8 @@ export type PublishedVideo = {
   height: number;
   intro: PublishedPart | null;
   outro: PublishedPart | null;
+  // Set when the middle was a version edited outside the app (not the generation itself).
+  main?: PublishedPart;
   // The fades (0 = none) and outro plays it was made with (older ones lack it).
   used?: { fadeIn: number; fadeOut: number; outroLoops: number };
   // The full choice, so Remake can start from it.
@@ -188,7 +192,13 @@ export function cleanChoice(raw: unknown, fallback: PublishChoice): PublishChoic
     return own;
   };
   const fade = (value: unknown, own: number) => (Number(value) > 0 ? fadeSeconds(value, own || 1) : value === undefined ? own : 0);
+  const main = (data.main && typeof data.main === "object" ? data.main : {}) as { source?: unknown; file?: unknown };
+  const edited =
+    main.source === "file" && typeof main.file === "string" && FILE_NAME.test(main.file) && VIDEO_EXTENSIONS.includes(path.extname(main.file))
+      ? { source: "file" as const, file: main.file }
+      : undefined;
   return {
+    ...(edited ? { main: edited } : {}),
     intro: clip(data.intro, fallback.intro),
     outro: clip(data.outro, fallback.outro),
     introSeconds: imageSeconds(data.introSeconds, fallback.introSeconds),
@@ -315,7 +325,8 @@ const making = new Set<string>();
 
 type Part = { file: string; info: BrandingClip | (Awaited<ReturnType<typeof probe>> & { kind: ClipKind }); length: number; loops: number };
 
-// Intro + video + outro as one MP4. The result takes the size of the intro or outro video (else of the intro or
+// Intro + video + outro as one MP4. The video is the generation's, or a version of it edited outside the app
+// (choice.main, uploaded for this publish). The result takes the size of the intro or outro video (else of the intro or
 // outro image, at most 1920 on its long side), so every published video of one orientation has the same size; a part
 // of another shape is scaled to fit with black bars. 24 fps (H3's rate); a part without sound gets silence so the
 // sound stays in step. A video outro plays outroLoops times; an image shows for its seconds; the fades cover the whole
@@ -326,14 +337,31 @@ export async function publishVideo(storyId: string, runId: string, video: ComfyI
   making.add(output);
   const work = await mkdtemp(path.join(os.tmpdir(), "h3-publish-"));
   try {
-    await fetchVideo(video, path.join(work, "main.mp4"));
-    const main = await probe(path.join(work, "main.mp4"));
-    if (!main.width || !main.height) throw new Error("Could not read the video's size.");
+    // Which video sits in the middle: an edited version uploaded for this publish, else the generation.
+    const editedName = (rawChoice as { main?: { source?: unknown; file?: unknown } } | undefined)?.main;
+    const editedFile =
+      editedName?.source === "file" && typeof editedName.file === "string" && FILE_NAME.test(editedName.file)
+        ? publishPartFile(storyId, runId, editedName.file)
+        : null;
+    let mainFile = path.join(work, "main.mp4");
+    if (editedFile) {
+      if (!VIDEO_EXTENSIONS.includes(path.extname(editedFile))) throw new Error("The edited version must be a video.");
+      mainFile = editedFile;
+    } else {
+      await fetchVideo(video, mainFile);
+    }
+    const main = await probe(mainFile).catch(() => null);
+    if (!main?.width || !main.height || !main.duration) {
+      throw new Error(editedFile ? "The edited video uploaded for this publish is gone or unreadable: choose it again." : "Could not read the video's size.");
+    }
     if (main.width === main.height) throw new Error("This video is square: intros and outros are set for landscape and portrait only.");
     const orientation: Orientation = main.width > main.height ? "landscape" : "portrait";
     const branding = await readBranding();
     const settingsChoice = defaultChoice(await readPublishOptions(), orientation);
     const choice = rawChoice === undefined ? settingsChoice : cleanChoice(rawChoice, settingsChoice);
+    const names = await readFile(path.join(partsDir(storyId, runId), "names.json"), "utf8")
+      .then((text) => JSON.parse(text) as Record<string, string>)
+      .catch(() => ({}) as Record<string, string>);
 
     // The clip a choice points at, and how it is recorded.
     const pick = async (which: "intro" | "outro"): Promise<{ file: string; clip: BrandingClip; record: PublishedPart } | null> => {
@@ -353,7 +381,6 @@ export async function publishVideo(storyId: string, runId: string, video: ComfyI
       if (!info?.width) throw new Error(`The ${which} uploaded for this publish is gone: choose it again.`);
       const kind: ClipKind = IMAGE_EXTENSIONS.includes(path.extname(file).toLowerCase()) ? "image" : "video";
       const clip: BrandingClip = { name: own.file, file: own.file, size: 0, uploadedAt: "", kind, ...info, audio: kind === "video" && info.audio };
-      const names = await readFile(path.join(partsDir(storyId, runId), "names.json"), "utf8").then(JSON.parse).catch(() => ({}));
       return { file, clip, record: { name: names[own.file] || own.file, kind, source: "file", file: own.file } };
     };
     const intro = await pick("intro");
@@ -372,7 +399,7 @@ export async function publishVideo(storyId: string, runId: string, video: ComfyI
       parts.push({ file: intro.file, info: intro.clip as Part["info"], length: image ? choice.introSeconds : intro.clip.duration, loops: 1 });
       intro.record.seconds = image ? choice.introSeconds : undefined;
     }
-    parts.push({ file: path.join(work, "main.mp4"), info: { ...main, kind: "video" }, length: main.duration, loops: 1 });
+    parts.push({ file: mainFile, info: { ...main, kind: "video" }, length: main.duration, loops: 1 });
     if (outro) {
       const image = isImage(outro.clip);
       const plays = image ? 1 : choice.outroLoops;
@@ -455,7 +482,7 @@ export async function publishVideo(storyId: string, runId: string, video: ComfyI
       await writeFile(output, await readFile(temp));
     });
     // Files uploaded for this publish that it no longer uses are removed.
-    const kept = [intro?.record.file, outro?.record.file].filter(Boolean);
+    const kept = [intro?.record.file, outro?.record.file, choice.main?.file].filter(Boolean);
     for (const name of await readdir(partsDir(storyId, runId)).catch(() => [] as string[])) {
       if (name !== "names.json" && !kept.includes(name)) await rm(path.join(partsDir(storyId, runId), name), { force: true });
     }
@@ -468,6 +495,7 @@ export async function publishVideo(storyId: string, runId: string, video: ComfyI
       height: result.height,
       intro: intro?.record || null,
       outro: outro?.record || null,
+      ...(choice.main ? { main: { name: names[choice.main.file] || choice.main.file, kind: "video" as const, source: "file" as const, file: choice.main.file } } : {}),
       used: { fadeIn: choice.fadeIn, fadeOut: choice.fadeOut, outroLoops: outro?.record.loops || 0 },
       choice,
       custom: JSON.stringify(choice) !== JSON.stringify(settingsChoice),
