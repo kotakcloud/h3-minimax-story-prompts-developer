@@ -33,7 +33,16 @@ import type { StoryCost } from "@/lib/story-cost";
 import { nearestAspectRatio, panelPosition, selectedGrid } from "@/lib/grid";
 import { FAST_ENGINE_STEPS, ULTRA_STEPS, VIDEO_ENGINES, engineInfo, fastStorySize, isFastEngine } from "@/lib/engines";
 import { UpdateCommentDialog } from "@/components/update-comment-dialog";
-import { isFastOrV2, planVideo, renderRange, videoRunChanges, videoRunRecord, videoStatusQuery } from "@/lib/video-run";
+import {
+  isFastOrV2,
+  otherOrientationRun,
+  planVideo,
+  renderRange,
+  runOrientation,
+  videoRunChanges,
+  videoRunRecord,
+  videoStatusQuery,
+} from "@/lib/video-run";
 import { ErrorText } from "@/components/error-text";
 import { SectionRail } from "@/components/section-rail";
 import { TabStatus } from "@/lib/tab-status";
@@ -1216,8 +1225,13 @@ The file stays in ComfyUI output: ${run.video.subfolder}\${run.video.filename}` 
 
   // overrides: settings for this one run only (not saved on the story). True when the video was queued.
   // The request and the run record are built in lib/video-run.ts (shared with the MCP tools).
-  async function runVideo(overrides: Partial<Story["videoSettings"]> = {}): Promise<boolean> {
-    const current = storyRef.current || story;
+  // options.source: the story as a past video had it (its prompt set and picture), to render that video again;
+  // options.aspectRatio: a video shape other than the picture's.
+  async function runVideo(
+    overrides: Partial<Story["videoSettings"]> = {},
+    options: { source?: Story; aspectRatio?: string } = {},
+  ): Promise<boolean> {
+    const current = options.source || storyRef.current || story;
     if (!current) return false;
     if (!current.referenceImages.some((item) => item.id === current.selectedImageId)) {
       setError("Select a reference image on the Image step first.");
@@ -1231,7 +1245,7 @@ The file stays in ComfyUI output: ${run.video.subfolder}\${run.video.filename}` 
         const otherData = await otherResponse.json();
         if (!otherResponse.ok || !otherData.story) throw new Error(`Could not load #${ref.code}.`);
         return otherData.story as Story;
-      });
+      }, options.aspectRatio);
       const response = await request("/api/video", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
@@ -1255,6 +1269,30 @@ The file stays in ComfyUI output: ${run.video.subfolder}\${run.video.filename}` 
     } finally {
       setBusy(null);
     }
+  }
+
+  // The same video again in the other orientation (landscape <-> portrait): re-rendered, not converted.
+  async function renderOtherOrientation(run: VideoRun) {
+    const current = storyRef.current || story;
+    if (!current) return;
+    const plan = otherOrientationRun(current, run);
+    if (!plan) return;
+    const turned = runOrientation(run) === "portrait" ? "landscape" : "portrait";
+    const minutes =
+      run.finishedAt && (run.runningSince || run.createdAt)
+        ? Math.round((Date.parse(run.finishedAt) - Date.parse(run.runningSince || run.createdAt)) / 60000)
+        : 0;
+    if (
+      !window.confirm(
+        `Render this video again as ${turned} (${plan.aspectRatio})?\n\nSame prompts${plan.samePrompts ? "" : " (its prompt set was deleted, so the current prompts)"}, seed, workflow, ${
+          run.devMode ? "DEV" : "FULL"
+        }, sampler, scheduler, LoRAs and segments; only the canvas turns. The pictures stay references, so H3 frames each shot anew.${
+          minutes > 0 ? `\n\nThis one took about ${minutes} min.` : ""
+        }`,
+      )
+    )
+      return;
+    await runVideo(plan.overrides, { source: plan.source, aspectRatio: plan.aspectRatio });
   }
 
   function updateVideoSettings(next: Partial<Story["videoSettings"]>) {
@@ -5460,6 +5498,32 @@ The file stays in ComfyUI output: ${run.video.subfolder}\${run.video.filename}` 
                                         {run.status === "queued" ? "Remove" : "Stop"}
                                       </button>
                                     )}
+                                    {(() => {
+                                      const orientation = runOrientation(run);
+                                      if (!orientation) return null;
+                                      const turned = otherOrientationRun(story, run);
+                                      return (
+                                        <>
+                                          <span
+                                            className="ml-2 rounded-full border border-line px-2 py-0.5 text-foreground"
+                                            title={`${run.aspectRatio || ""}${run.width && run.height ? ` · ${run.width}×${run.height}` : ""}`}
+                                          >
+                                            {orientation === "landscape" ? "▭ Landscape" : orientation === "portrait" ? "▯ Portrait" : "□ Square"}
+                                          </span>
+                                          {turned && run.status === "done" && (
+                                            <button
+                                              type="button"
+                                              disabled={busy === "video"}
+                                              onClick={() => void renderOtherOrientation(run)}
+                                              title={`Render this video again as ${orientation === "portrait" ? "landscape" : "portrait"} (${turned.aspectRatio}): same prompts, seed and settings, a new render (not a crop)`}
+                                              className="ml-2 rounded-full border border-accent/60 px-2.5 py-0.5 text-accent hover:bg-accent/10 disabled:opacity-50"
+                                            >
+                                              {orientation === "portrait" ? "Make landscape version" : "Make portrait version"}
+                                            </button>
+                                          )}
+                                        </>
+                                      );
+                                    })()}
                                     {run.status === "done" && run.video && (
                                       <IconButton
                                         label="Join with another story's take: one video of the two played one after the other"

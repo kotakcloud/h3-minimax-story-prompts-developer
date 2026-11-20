@@ -38,15 +38,19 @@ export type VideoPlan = {
   intoSegments: OtherSegment[];
   beforePart: OtherPart | null;
   intoPart: OtherPart | null;
+  // The video's aspect ratio (the picture's, or the one asked for).
+  aspectRatio: string;
 };
 
 // What to render: the story's selected reference image and its (test range of) segments, with another story's
 // segments before (Start from) or after (Continue into) them. overrides: settings for this one run only.
-// loadStory reads another story (throwing when it cannot).
+// loadStory reads another story (throwing when it cannot). aspectRatio: a video shape other than the picture's (the
+// pictures are references, not first frames, so the video need not have their shape).
 export async function planVideo(
   current: Story,
   overrides: Partial<Story["videoSettings"]>,
   loadStory: (ref: StoryRef) => Promise<Story>,
+  aspectRatio?: string,
 ): Promise<VideoPlan> {
   const image = current.referenceImages.find((item) => item.id === current.selectedImageId);
   if (!image) throw new Error("Select a reference image on the Image step first.");
@@ -92,6 +96,8 @@ export async function planVideo(
   const intoSegments = intoPart?.entries || [];
   const beforeSegments = beforePart?.entries || [];
   const loras = (settings.loras || []).filter((lora) => lora.enabled).map((lora) => ({ name: lora.name, strength: lora.strength }));
+  // Storyboard grid: the video takes the panel's aspect ratio, not the grid's.
+  const videoAspect = aspectRatio || image.grid?.panelAspectRatio || image.aspectRatio;
   const body = {
     storyId: current.id,
     segments: [
@@ -119,13 +125,13 @@ export async function planVideo(
     ultra,
     seed: settings.seed,
     engine: settings.engine,
-    aspectRatio: image.grid?.panelAspectRatio ?? image.aspectRatio,
+    aspectRatio: videoAspect,
     megapixels: settings.v2Megapixels,
     steps: settings.v2Steps,
     devMegapixels: settings.v2DevMegapixels,
     devSteps: settings.v2DevSteps,
   };
-  return { body, settings, ultra, range, image, loras, renderSegments, beforeSegments, intoSegments, beforePart, intoPart };
+  return { body, settings, ultra, range, image, loras, renderSegments, beforeSegments, intoSegments, beforePart, intoPart, aspectRatio: videoAspect };
 }
 
 // The VideoRun kept on the story (newest first in story.videos) for a render /api/video accepted.
@@ -193,7 +199,7 @@ export function videoRunRecord(
       ...renderSegments.map((segment) => segment.duration),
       ...intoSegments.map((segment) => segment.duration),
     ],
-    aspectRatio: image.grid?.panelAspectRatio ?? image.aspectRatio,
+    aspectRatio: plan.aspectRatio,
     imageId: image.id,
     ...(image.grid ? { gridFeed: current.gridFeed } : {}),
     imageFilename: image.filename,
@@ -204,6 +210,75 @@ export function videoRunRecord(
     createdAt: new Date().toISOString(),
     finishedAt: "",
   };
+}
+
+// Landscape, portrait or square, from a video's canvas or its aspect ratio ("3:2 (Photo)").
+export type Orientation = "landscape" | "portrait" | "square";
+
+export function runOrientation(run: VideoRun): Orientation | null {
+  const [width, height] =
+    run.width && run.height ? [run.width, run.height] : (run.aspectRatio || "").split(" ")[0].split(":").map(Number);
+  if (!width || !height) return null;
+  return width > height ? "landscape" : width < height ? "portrait" : "square";
+}
+
+// The same shape turned the other way (3:2 <-> 2:3, 16:9 <-> 9:16, 4:3 <-> 3:4), as listed in IMAGE_ASPECT_RATIOS;
+// null for square and 21:9 (no portrait twin).
+const TURNED: Record<string, string> = {
+  "16:9 (Widescreen)": "9:16 (Portrait Widescreen)",
+  "9:16 (Portrait Widescreen)": "16:9 (Widescreen)",
+  "4:3 (Standard)": "3:4 (Portrait Standard)",
+  "3:4 (Portrait Standard)": "4:3 (Standard)",
+  "3:2 (Photo)": "2:3 (Portrait Photo)",
+  "2:3 (Portrait Photo)": "3:2 (Photo)",
+};
+
+export function turnedAspectRatio(aspectRatio: string | undefined): string | null {
+  return TURNED[aspectRatio || ""] ?? null;
+}
+
+// Everything needed to render a finished video again in the other orientation: the story as it was for that video
+// (its prompt set, reference picture and grid feed), the settings it was rendered with (workflow, DEV/FULL, seed,
+// sampler, scheduler, LoRAs, segment range, the other story's segments) and the turned aspect ratio. Null when the
+// workflow has no picture-shaped canvas (the long take) or the shape has no twin. samePrompts is false when the
+// video's prompt set was deleted (the story's current prompts are used then).
+export function otherOrientationRun(
+  current: Story,
+  run: VideoRun,
+): { source: Story; overrides: Partial<Story["videoSettings"]>; aspectRatio: string; samePrompts: boolean } | null {
+  const aspectRatio = turnedAspectRatio(run.aspectRatio);
+  if (!aspectRatio || !isFastOrV2(run.engine)) return null;
+  const revision = current.promptRevisions.find((item) => item.id === run.revisionId);
+  const imageId = current.referenceImages.some((item) => item.id === run.imageId) ? run.imageId! : current.selectedImageId;
+  const source: Story = {
+    ...current,
+    ...(revision ? { segments: revision.segments, activeRevisionId: revision.id } : {}),
+    selectedImageId: imageId,
+    ...(run.gridFeed ? { gridFeed: run.gridFeed } : {}),
+  };
+  const from = run.firstSegment || 1;
+  const own = run.segmentCount - (run.continuedInto?.segments || 0) - (run.startedFrom?.segments || 0);
+  const to = from + Math.max(1, own) - 1;
+  const v2 = run.engine === "story-v2";
+  const overrides: Partial<Story["videoSettings"]> = {
+    engine: run.engine,
+    devMode: run.devMode,
+    ultraFast: Boolean(run.ultraFast),
+    seed: run.seed,
+    sampler: run.sampler,
+    scheduler: run.scheduler,
+    loras: (run.loras || []).map((lora) => ({ ...lora, enabled: true })),
+    onlyFrom: from > 1 ? from : 0,
+    onlyFirst: from === 1 && to >= source.segments.length ? 0 : to,
+    continueInto: run.continuedInto,
+    startFrom: run.startedFrom
+      ? { storyId: run.startedFrom.storyId, code: run.startedFrom.code, title: run.startedFrom.title, segments: run.startedFrom.segments }
+      : undefined,
+    ...(v2 && run.megapixels && run.steps
+      ? { v2Megapixels: run.megapixels, v2DevMegapixels: run.megapixels, v2Steps: run.steps, v2DevSteps: run.steps }
+      : {}),
+  };
+  return { source, overrides, aspectRatio, samePrompts: Boolean(revision) };
 }
 
 // The query for GET /api/video/status of a run.

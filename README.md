@@ -175,6 +175,15 @@ now, because a run takes a single reference image.
   about a minute): one take, the people, looks and voices carry over, but where the next story opens somewhere else
   (#10038: morning courtyard after #10037's evening garden) the picture cuts to it, because each segment follows its
   own reference picture. It flows without a cut only when the next story opens in the same place and light.
+- **Landscape / portrait**: every video card shows its orientation (▭ Landscape, ▯ Portrait or □ Square, from its
+  canvas). On a finished Veda Turbo, Singularity Veda, Sage SLA or Story V2 video, **Make portrait version** (or **Make
+  landscape version**) renders the same video again with the canvas turned: 3:2 ↔ 2:3, 16:9 ↔ 9:16, 4:3 ↔ 3:4, at the
+  same pixel count (FULL 1248×832 → 832×1248). It is a new render, not a crop: the same prompt set as that video (also
+  an older one; the current prompts only if its set was deleted), the same reference picture and segment pictures,
+  seed, workflow, DEV/FULL, sampler, scheduler, LoRAs, segment range and other story's segments. Those settings are for
+  this one video only; the Video settings stay as they are. The pictures are references, not first frames, so H3 frames
+  each shot anew for the new shape. A confirmation says how long the original took. Not offered for the long take, a
+  square video or 21:9 (no portrait twin).
 - **Join with another story's take** (the two-boxes button on a finished video): pick a story in the same project (it
   opens on the next story by code) and one of its finished takes (the one that runs to its last segment first, then
   the best rated, then the newest; the preview shows its end). *This story's take plays first* is ticked by default.
