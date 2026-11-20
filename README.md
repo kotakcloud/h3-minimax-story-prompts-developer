@@ -571,7 +571,8 @@ kept in this browser until cleared. Nothing is sent anywhere.
 **Settings** in the top bar opens `/settings`, for every project and story:
 
 - **Intro and outro**, one pair for landscape videos (3:2, 16:9, 4:3) and one for portrait videos (2:3, 9:16, 3:4).
-  *Upload video* (MP4, MOV, WebM, M4V or MKV, with an upload percentage) sets one; *Replace* and *Remove* change it.
+  *Upload video*, or dropping a video file on its box (MP4, MOV, WebM, M4V or MKV, with an upload percentage), sets
+  one; *Replace* and *Remove* change it.
   Each shows a player and its length, size and file size, with a warning when its shape does not match its column. A
   published version needs at least one of the pair; one that is missing is left out.
 - **Fade in from black** and **Fade out to black** (off by default, 0.1-10 s, 1 s unless changed): over the whole

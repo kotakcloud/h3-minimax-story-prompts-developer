@@ -34,7 +34,16 @@ function ClipCard({
   const [progress, setProgress] = useState<number | null>(null);
   const [error, setError] = useState("");
 
+  // Drag a video over the card: highlighted while over it (a depth count, since dragging over the card's own children
+  // fires leave/enter pairs).
+  const dragDepth = useRef(0);
+  const [dragging, setDragging] = useState(false);
+
   function upload(file: File) {
+    if (!file.type.startsWith("video/") && !/\.(mp4|mov|webm|m4v|mkv)$/i.test(file.name)) {
+      setError(`${file.name} is not a video (MP4, MOV, WebM, M4V or MKV).`);
+      return;
+    }
     setError("");
     setProgress(0);
     const xhr = new XMLHttpRequest();
@@ -71,7 +80,36 @@ function ClipCard({
   const wrongShape = clip && (orientation === "landscape" ? clip.width < clip.height : clip.width > clip.height);
 
   return (
-    <div className="rounded-xl border border-line bg-background/40 p-3">
+    <div
+      onDragEnter={(event) => {
+        if (!event.dataTransfer.types.includes("Files") || progress !== null) return;
+        event.preventDefault();
+        dragDepth.current += 1;
+        setDragging(true);
+      }}
+      onDragOver={(event) => {
+        if (!event.dataTransfer.types.includes("Files") || progress !== null) return;
+        event.preventDefault();
+        event.dataTransfer.dropEffect = "copy";
+      }}
+      onDragLeave={() => {
+        dragDepth.current = Math.max(0, dragDepth.current - 1);
+        if (dragDepth.current === 0) setDragging(false);
+      }}
+      onDrop={(event) => {
+        event.preventDefault();
+        dragDepth.current = 0;
+        setDragging(false);
+        const file = event.dataTransfer.files[0];
+        if (file && progress === null) upload(file);
+      }}
+      className={`relative rounded-xl border bg-background/40 p-3 ${dragging ? "border-dashed border-accent bg-accent/10" : "border-line"}`}
+    >
+      {dragging && (
+        <div className="pointer-events-none absolute inset-0 z-10 flex items-center justify-center rounded-xl bg-background/80 text-sm font-medium text-accent">
+          Drop to set the {orientation} {label.toLowerCase()}
+        </div>
+      )}
       <input
         ref={input}
         type="file"
@@ -125,7 +163,16 @@ function ClipCard({
           )}
         </>
       ) : (
-        <p className="py-6 text-center text-xs text-muted">None yet. Published {orientation} videos are made without one.</p>
+        <button
+          type="button"
+          disabled={progress !== null}
+          onClick={() => input.current?.click()}
+          className="w-full rounded-lg border border-dashed border-line px-3 py-6 text-center text-xs text-muted hover:border-accent hover:text-foreground disabled:opacity-50"
+        >
+          Drop a video here, or click to choose one.
+          <br />
+          None yet: published {orientation} videos are made without one.
+        </button>
       )}
       {error && <p className="mt-2 text-xs text-red-300">{error}</p>}
     </div>
@@ -178,6 +225,19 @@ export default function SettingsPage() {
         setOptions(data.options || null);
       })
       .catch(() => setError("Could not load the settings."));
+  }, []);
+
+  // A file dropped beside a card would make the browser leave the page to open it.
+  useEffect(() => {
+    const keep = (event: DragEvent) => {
+      if (event.dataTransfer?.types.includes("Files")) event.preventDefault();
+    };
+    window.addEventListener("dragover", keep);
+    window.addEventListener("drop", keep);
+    return () => {
+      window.removeEventListener("dragover", keep);
+      window.removeEventListener("drop", keep);
+    };
   }, []);
 
   // Typing in a number box only updates the page; leaving it (or a checkbox) saves.
