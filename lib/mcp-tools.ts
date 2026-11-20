@@ -842,6 +842,13 @@ Comparisons, joins, bridges
   POST /api/bridges            {from, to, seconds, prompt?, seed?, steps?, quality?, endPin?, id}
   GET  /api/bridges/status?promptId=…  ·  POST /api/bridges/assemble {storyId, id, from, to, bridge, pinnedHead, pinnedTail}
 
+Published versions (intro + video + outro, set in Settings)
+  GET/PATCH /api/branding      intros, outros and options / {fadeIn:{on,seconds}, fadeOut:{on,seconds}, outroLoops:{landscape,portrait}}
+  PUT  /api/branding?slot=intro-landscape|outro-landscape|intro-portrait|outro-portrait&name=  (video as the body)
+  DELETE /api/branding?slot=   ·  GET /api/branding/file?slot=
+  GET  /api/publish?storyId=   ·  POST /api/publish {storyId, runId, video}  ·  DELETE /api/publish?storyId=&runId=
+  GET  /api/publish/file?storyId=&runId=
+
 Other
   POST /api/video-package      import a video file  ·  GET /api/comfy-logs  ·  POST /api/system/hibernate (hibernates the PC!)
 `;

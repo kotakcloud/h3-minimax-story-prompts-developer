@@ -42,6 +42,8 @@ openrouter api.md
 /data/stories/*.tmp
 /data/comparisons/
 /data/joins/
+/data/published/
+/data/branding/
 /data/story-costs/
 /data/projects.json
 /data/story-codes.json*

@@ -106,6 +106,9 @@ export function TopBar() {
       <Link href="/compare" title="Compare two texts side by side" className="shrink-0 text-xs text-muted hover:text-foreground">
         Compare
       </Link>
+      <Link href="/settings" title="Settings: intro and outro videos for published versions" className="shrink-0 text-xs text-muted hover:text-foreground">
+        Settings
+      </Link>
       <UsageBadge />
     </header>
   );

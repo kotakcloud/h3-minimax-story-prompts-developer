@@ -520,6 +520,8 @@ export async function deleteStory(id: string): Promise<boolean> {
     await rm(path.join(process.cwd(), "data", "comparisons", id), { recursive: true, force: true });
     // So are its joined videos (data/joins/<id>).
     await rm(path.join(process.cwd(), "data", "joins", id), { recursive: true, force: true });
+    // And its published versions (data/published/<id>).
+    await rm(path.join(process.cwd(), "data", "published", id), { recursive: true, force: true });
     await rm(path.join(process.cwd(), "data", "story-costs", `${id}.json`), { force: true });
     return true;
   } catch {

@@ -25,7 +25,7 @@ export function joinFile(storyId: string, id: string): string {
 
 // A finished video from ComfyUI's output folder, copied into `target` (straight from disk when the app knows the
 // folder, else over HTTP).
-async function fetchVideo(video: ComfyImage, target: string) {
+export async function fetchVideo(video: ComfyImage, target: string) {
   const local = await localOutputFile(video);
   if (local) {
     await copyFile(local, target);

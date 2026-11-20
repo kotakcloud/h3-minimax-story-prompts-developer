@@ -43,6 +43,7 @@ import {
   videoRunRecord,
   videoStatusQuery,
 } from "@/lib/video-run";
+import type { Branding, PublishedVideo, PublishOptions } from "@/lib/publish";
 import { ErrorText } from "@/components/error-text";
 import { SectionRail } from "@/components/section-rail";
 import { TabStatus } from "@/lib/tab-status";
@@ -433,6 +434,33 @@ export function Workshop({
   const [gridPicker, setGridPicker] = useState<{ segmentId: string; number: number } | null>(null);
   // Other stories of this project, for Continue into (loaded when the Video step opens).
   const [projectStories, setProjectStories] = useState<StorySummary[] | null>(null);
+  // Published versions (intro + video + outro) of this story's generations, and the intros and outros set in
+  // Settings (loaded when the Video step opens).
+  const [published, setPublished] = useState<Record<string, PublishedVideo>>({});
+  const [branding, setBranding] = useState<Branding | null>(null);
+  const [publishOptions, setPublishOptions] = useState<PublishOptions | null>(null);
+  const [publishing, setPublishing] = useState<string[]>([]);
+  const [publishErrors, setPublishErrors] = useState<Record<string, string>>({});
+  const [showPublished, setShowPublished] = useState<string[]>([]);
+  const publishKey = step === "video" && story ? story.id : "";
+  useEffect(() => {
+    if (!publishKey) return;
+    let stopped = false;
+    Promise.all([
+      fetch(`/api/publish?${new URLSearchParams({ storyId: publishKey })}`).then((response) => response.json()),
+      fetch("/api/branding").then((response) => response.json()),
+    ])
+      .then(([made, set]: [{ published?: PublishedVideo[] }, { branding?: Branding; options?: PublishOptions }]) => {
+        if (stopped) return;
+        setPublished(Object.fromEntries((made.published || []).map((item) => [item.runId, item])));
+        setBranding(set.branding || {});
+        setPublishOptions(set.options || null);
+      })
+      .catch(() => {});
+    return () => {
+      stopped = true;
+    };
+  }, [publishKey]);
   const projectKey = step === "video" && story ? `${story.id}:${story.projectId}` : "";
   useEffect(() => {
     if (!projectKey) return;
@@ -1100,8 +1128,49 @@ export function Workshop({
     const where = run.video ? `
 
 The file stays in ComfyUI output: ${run.video.subfolder}\${run.video.filename}` : "";
-    if (!window.confirm(`Delete this generation from the story?${where}`)) return;
+    const alsoPublished = published[run.id] ? "\n\nIts published version (with intro and outro) is deleted too." : "";
+    if (!window.confirm(`Delete this generation from the story?${where}${alsoPublished}`)) return;
     patchStory({ videos: current.videos.filter((item) => item.id !== run.id) });
+    if (published[run.id]) {
+      void request(`/api/publish?${new URLSearchParams({ storyId: current.id, runId: run.id })}`, { method: "DELETE" });
+      setPublished((items) => Object.fromEntries(Object.entries(items).filter(([id]) => id !== run.id)));
+    }
+  }
+
+  // The finished video with the intro and outro of its orientation (Settings) around it, as one MP4 in the app's data
+  // folder. Making it again replaces it (e.g. after a new intro).
+  async function publishRun(run: VideoRun) {
+    const current = storyRef.current;
+    if (!current || !run.video || publishing.includes(run.id)) return;
+    setPublishing((list) => [...list, run.id]);
+    setPublishErrors((errors) => ({ ...errors, [run.id]: "" }));
+    try {
+      const response = await request("/api/publish", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ storyId: current.id, runId: run.id, video: run.video }),
+      });
+      const data = await response.json();
+      if (!response.ok) throw new Error(data.error || "Could not make the published version.");
+      setPublished((items) => ({ ...items, [run.id]: data.published as PublishedVideo }));
+      setShowPublished((list) => (list.includes(run.id) ? list : [...list, run.id]));
+    } catch (err) {
+      setPublishErrors((errors) => ({ ...errors, [run.id]: err instanceof Error ? err.message : "Could not make the published version." }));
+    } finally {
+      setPublishing((list) => list.filter((id) => id !== run.id));
+    }
+  }
+
+  async function deletePublishedVersion(run: VideoRun) {
+    const current = storyRef.current;
+    if (!current || !window.confirm("Delete the published version (intro + video + outro)? The generation itself stays.")) return;
+    const response = await request(`/api/publish?${new URLSearchParams({ storyId: current.id, runId: run.id })}`, { method: "DELETE" });
+    if (!response.ok) {
+      const data = await response.json().catch(() => ({}));
+      setPublishErrors((errors) => ({ ...errors, [run.id]: data.error || "Could not delete the published version." }));
+      return;
+    }
+    setPublished((items) => Object.fromEntries(Object.entries(items).filter(([id]) => id !== run.id)));
   }
 
   async function createComparison() {
@@ -5675,6 +5744,121 @@ The file stays in ComfyUI output: ${run.video.subfolder}\${run.video.filename}` 
                                     <p className="mt-2 break-all text-xs text-muted">
                                       ComfyUI output: {run.video.subfolder}\{run.video.filename}
                                     </p>
+                                    {run.status === "done" &&
+                                      (() => {
+                                        const shape = runOrientation(run);
+                                        const kind = shape === "landscape" || shape === "portrait" ? shape : null;
+                                        const made = published[run.id];
+                                        const making = publishing.includes(run.id);
+                                        const publishError = publishErrors[run.id];
+                                        // Unknown shape (an older run): the server reads it from the file.
+                                        const ready = kind
+                                          ? Boolean(branding?.[`intro-${kind}`] || branding?.[`outro-${kind}`])
+                                          : shape !== "square" && Object.keys(branding || {}).length > 0;
+                                        const staleClips =
+                                          made &&
+                                          branding &&
+                                          ((made.intro?.uploadedAt || "") !== (branding[`intro-${made.orientation}`]?.uploadedAt || "") ||
+                                            (made.outro?.uploadedAt || "") !== (branding[`outro-${made.orientation}`]?.uploadedAt || ""));
+                                        // The fades or outro plays set in Settings since it was made.
+                                        const staleOptions =
+                                          made?.used &&
+                                          publishOptions &&
+                                          (made.used.fadeIn !== (publishOptions.fadeIn.on ? publishOptions.fadeIn.seconds : 0) ||
+                                            made.used.fadeOut !== (publishOptions.fadeOut.on ? publishOptions.fadeOut.seconds : 0) ||
+                                            (made.outro !== null && made.used.outroLoops !== publishOptions.outroLoops[made.orientation]));
+                                        const used = made?.used
+                                          ? [
+                                              made.outro && made.used.outroLoops > 1 ? `outro ×${made.used.outroLoops}` : "",
+                                              made.used.fadeIn > 0 ? `fade in ${made.used.fadeIn} s` : "",
+                                              made.used.fadeOut > 0 ? `fade out ${made.used.fadeOut} s` : "",
+                                            ].filter(Boolean)
+                                          : [];
+                                        const src = made
+                                          ? `/api/publish/file?${new URLSearchParams({ storyId: story.id, runId: run.id, v: made.createdAt })}`
+                                          : "";
+                                        const parts = made ? [made.intro && "intro", "video", made.outro && "outro"].filter(Boolean).join(" + ") : "";
+                                        return (
+                                          <div className="mt-3 rounded-xl border border-line bg-background/40 p-3 text-xs">
+                                            <div className="flex flex-wrap items-center justify-between gap-2">
+                                              <span className="text-muted">
+                                                <span className="font-medium text-foreground">Published version</span>
+                                                {made
+                                                  ? ` · ${parts}${used.length > 0 ? ` (${used.join(", ")})` : ""} · ${Math.round(made.duration)} s · ${made.width}×${made.height} · made ${new Date(made.createdAt).toLocaleString()}`
+                                                  : shape === "square"
+                                                    ? " · square videos have no intro or outro"
+                                                    : ` · intro + this video + outro${kind ? ` (${kind})` : ""}`}
+                                              </span>
+                                              <span className="flex flex-wrap items-center gap-2">
+                                                {made && (
+                                                  <>
+                                                    <button
+                                                      type="button"
+                                                      onClick={() =>
+                                                        setShowPublished((list) =>
+                                                          list.includes(run.id) ? list.filter((id) => id !== run.id) : [...list, run.id],
+                                                        )
+                                                      }
+                                                      className="rounded-full border border-line px-2.5 py-0.5 text-foreground hover:border-accent"
+                                                    >
+                                                      {showPublished.includes(run.id) ? "Hide" : "▶ Play"}
+                                                    </button>
+                                                    <a
+                                                      href={src}
+                                                      download={`${story.code}-${made.orientation}-published.mp4`}
+                                                      title="Download the published version"
+                                                      className="inline-flex h-6 w-6 items-center justify-center rounded-full text-muted hover:text-foreground"
+                                                    >
+                                                      {Icons.download}
+                                                    </a>
+                                                    <IconButton
+                                                      label="Delete the published version"
+                                                      onClick={() => void deletePublishedVersion(run)}
+                                                      className="inline-flex h-6 w-6 items-center justify-center rounded-full text-muted hover:text-red-300"
+                                                    >
+                                                      {Icons.trash}
+                                                    </IconButton>
+                                                  </>
+                                                )}
+                                                {shape !== "square" && (
+                                                  <button
+                                                    type="button"
+                                                    disabled={making || !ready}
+                                                    onClick={() => void publishRun(run)}
+                                                    title={
+                                                      ready
+                                                        ? "Play the intro, this video and the outro as one MP4 (takes a few seconds to a minute)"
+                                                        : `Upload a ${kind || ""} intro or outro in Settings first`
+                                                    }
+                                                    className="rounded-full border border-accent/60 px-2.5 py-0.5 text-accent hover:bg-accent/10 disabled:opacity-50"
+                                                  >
+                                                    {making ? "Making…" : made ? "Remake" : "Make published version"}
+                                                  </button>
+                                                )}
+                                              </span>
+                                            </div>
+                                            {branding && !ready && shape !== "square" && (
+                                              <p className="mt-1 text-muted">
+                                                No {kind || ""} intro or outro yet:{" "}
+                                                <Link href="/settings" className="text-accent hover:underline">
+                                                  upload them in Settings
+                                                </Link>
+                                                .
+                                              </p>
+                                            )}
+                                            {(staleClips || staleOptions) && (
+                                              <p className="mt-1 text-amber-300">
+                                                The {made.orientation} {staleClips ? "intro or outro" : "fade or outro plays"} changed in Settings since this was
+                                                made: Remake to use {staleClips ? "the new one" : "them"}.
+                                              </p>
+                                            )}
+                                            {publishError && <p className="mt-1 text-red-300">{publishError}</p>}
+                                            {made && showPublished.includes(run.id) && (
+                                              <VideoPlayer key={made.createdAt} src={src} layout="single" preload="metadata" className="mt-2 w-full rounded-xl border border-line bg-black" />
+                                            )}
+                                          </div>
+                                        );
+                                      })()}
                                   </>
                                 )}
                               </li>

@@ -7,6 +7,8 @@ const TYPES: Record<string, string> = {
   ".gif": "image/gif",
   ".jpeg": "image/jpeg",
   ".jpg": "image/jpeg",
+  ".m4v": "video/mp4",
+  ".mkv": "video/x-matroska",
   ".mov": "video/quicktime",
   ".mp4": "video/mp4",
   ".png": "image/png",
