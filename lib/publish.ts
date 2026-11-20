@@ -11,8 +11,9 @@ import { probe } from "./compare";
 import { fetchVideo } from "./join";
 
 // Published versions: a finished video with the channel's intro before it and outro after it. The intro and outro
-// are uploaded once (Settings), one pair for landscape videos and one for portrait ones; a video gets the pair of its
-// own orientation.
+// (each a video or a still image) are uploaded once (Settings), one pair for landscape videos and one for portrait
+// ones; a video gets the pair of its own orientation. Each publish can change them for itself only (another file, none,
+// other seconds, fades or outro plays) without touching Settings.
 
 const run = promisify(execFile);
 const FFMPEG = process.env.FFMPEG_PATH || "ffmpeg";
@@ -20,12 +21,16 @@ const FFMPEG = process.env.FFMPEG_PATH || "ffmpeg";
 export const SLOTS = ["intro-landscape", "outro-landscape", "intro-portrait", "outro-portrait"] as const;
 export type Slot = (typeof SLOTS)[number];
 export type Orientation = "landscape" | "portrait";
+export type ClipKind = "video" | "image";
 
 export type BrandingClip = {
   name: string;
   file: string;
   size: number;
   uploadedAt: string;
+  // Missing on clips uploaded before images were allowed: a video.
+  kind?: ClipKind;
+  // 0 for an image (it shows for its seconds, set apart).
   duration: number;
   width: number;
   height: number;
@@ -34,27 +39,47 @@ export type BrandingClip = {
 export type Branding = Partial<Record<Slot, BrandingClip>>;
 
 // How a published version is put together (Settings): a fade from black at the start and to black at the end of the
-// whole combined video (sound too), and how many times the outro plays (outros are often loops).
+// whole combined video (sound too), how many times a video outro plays (outros are often loops) and how long an image
+// intro or outro shows.
 export type PublishOptions = {
   fadeIn: { on: boolean; seconds: number };
   fadeOut: { on: boolean; seconds: number };
   outroLoops: Record<Orientation, number>;
+  imageSeconds: Record<Slot, number>;
 };
 export const DEFAULT_PUBLISH_OPTIONS: PublishOptions = {
   fadeIn: { on: false, seconds: 1 },
   fadeOut: { on: false, seconds: 1 },
   outroLoops: { landscape: 1, portrait: 1 },
+  imageSeconds: { "intro-landscape": 3, "outro-landscape": 3, "intro-portrait": 3, "outro-portrait": 3 },
 };
-// What one published version was made with: fade seconds (0 = none) and outro plays.
-export type PublishUsed = { fadeIn: number; fadeOut: number; outroLoops: number };
 
-export function publishUsed(options: PublishOptions, orientation: Orientation, hasOutro: boolean): PublishUsed {
-  return {
-    fadeIn: options.fadeIn.on ? options.fadeIn.seconds : 0,
-    fadeOut: options.fadeOut.on ? options.fadeOut.seconds : 0,
-    outroLoops: hasOutro ? options.outroLoops[orientation] : 0,
-  };
-}
+// One publish's intro or outro: the one in Settings, none, or a file uploaded for this publish only.
+export type ClipChoice = { source: "settings" } | { source: "none" } | { source: "file"; file: string };
+// Everything one publish is made with. Seconds apply when that part is an image; fades are 0 when off.
+export type PublishChoice = {
+  intro: ClipChoice;
+  outro: ClipChoice;
+  introSeconds: number;
+  outroSeconds: number;
+  outroLoops: number;
+  fadeIn: number;
+  fadeOut: number;
+};
+
+// An intro or outro as a published version used it.
+export type PublishedPart = {
+  name: string;
+  // uploadedAt: the Settings clip's (tells whether it was replaced since).
+  uploadedAt?: string;
+  kind?: ClipKind;
+  source?: "settings" | "file";
+  // source "file": the file kept beside the published version.
+  file?: string;
+  // An image's seconds; a video outro's plays.
+  seconds?: number;
+  loops?: number;
+};
 
 export type PublishedVideo = {
   runId: string;
@@ -63,14 +88,19 @@ export type PublishedVideo = {
   duration: number;
   width: number;
   height: number;
-  // The intro and outro it was made with (uploadedAt tells whether they were replaced since).
-  intro: { name: string; uploadedAt: string } | null;
-  outro: { name: string; uploadedAt: string } | null;
-  // The fades and outro plays it was made with (older ones lack it).
-  used?: PublishUsed;
+  intro: PublishedPart | null;
+  outro: PublishedPart | null;
+  // The fades (0 = none) and outro plays it was made with (older ones lack it).
+  used?: { fadeIn: number; fadeOut: number; outroLoops: number };
+  // The full choice, so Remake can start from it.
+  choice?: PublishChoice;
+  // Made with choices other than Settings' (then Settings changes do not mark it out of date).
+  custom?: boolean;
 };
 
 const VIDEO_EXTENSIONS = [".mp4", ".mov", ".webm", ".m4v", ".mkv"];
+const IMAGE_EXTENSIONS = [".png", ".jpg", ".jpeg", ".webp"];
+export const CLIP_EXTENSIONS = [...VIDEO_EXTENSIONS, ...IMAGE_EXTENSIONS];
 
 export function isSlot(value: unknown): value is Slot {
   return SLOTS.includes(value as Slot);
@@ -90,26 +120,30 @@ export async function readBranding(): Promise<Branding> {
 
 const optionsFile = () => path.join(brandingDir(), "publish-options.json");
 
-const seconds = (value: unknown, fallback: number) => {
+const clamp = (value: unknown, min: number, max: number, fallback: number, step = 0.1) => {
   const number = Number(value);
-  return Number.isFinite(number) ? Math.min(10, Math.max(0.1, Math.round(number * 10) / 10)) : fallback;
+  if (!Number.isFinite(number)) return fallback;
+  return Math.min(max, Math.max(min, Math.round(number / step) * step));
 };
-const loops = (value: unknown) => {
-  const number = Math.round(Number(value));
-  return Number.isFinite(number) ? Math.min(20, Math.max(1, number)) : 1;
-};
+const tenth = (value: number) => Math.round(value * 10) / 10;
+const fadeSeconds = (value: unknown, fallback: number) => tenth(clamp(value, 0.1, 10, fallback));
+const imageSeconds = (value: unknown, fallback: number) => tenth(clamp(value, 0.5, 60, fallback));
+const loops = (value: unknown) => clamp(value, 1, 20, 1, 1);
 
-// Any input made safe: seconds 0.1-10, outro plays 1-20.
+// Any input made safe: fades 0.1-10 s, outro plays 1-20, image seconds 0.5-60.
 export function cleanPublishOptions(raw: unknown): PublishOptions {
   const data = (raw && typeof raw === "object" ? raw : {}) as Partial<Record<keyof PublishOptions, Record<string, unknown>>>;
   const fade = (value: Record<string, unknown> | undefined, fallback: PublishOptions["fadeIn"]) => ({
     on: typeof value?.on === "boolean" ? value.on : fallback.on,
-    seconds: seconds(value?.seconds, fallback.seconds),
+    seconds: fadeSeconds(value?.seconds, fallback.seconds),
   });
   return {
     fadeIn: fade(data.fadeIn, DEFAULT_PUBLISH_OPTIONS.fadeIn),
     fadeOut: fade(data.fadeOut, DEFAULT_PUBLISH_OPTIONS.fadeOut),
     outroLoops: { landscape: loops(data.outroLoops?.landscape ?? 1), portrait: loops(data.outroLoops?.portrait ?? 1) },
+    imageSeconds: Object.fromEntries(
+      SLOTS.map((slot) => [slot, imageSeconds(data.imageSeconds?.[slot], DEFAULT_PUBLISH_OPTIONS.imageSeconds[slot])]),
+    ) as Record<Slot, number>,
   };
 }
 
@@ -128,6 +162,43 @@ export async function writePublishOptions(raw: unknown): Promise<PublishOptions>
   return options;
 }
 
+// What a publish uses when nothing is changed for it: Settings.
+export function defaultChoice(options: PublishOptions, orientation: Orientation): PublishChoice {
+  return {
+    intro: { source: "settings" },
+    outro: { source: "settings" },
+    introSeconds: options.imageSeconds[`intro-${orientation}`],
+    outroSeconds: options.imageSeconds[`outro-${orientation}`],
+    outroLoops: options.outroLoops[orientation],
+    fadeIn: options.fadeIn.on ? options.fadeIn.seconds : 0,
+    fadeOut: options.fadeOut.on ? options.fadeOut.seconds : 0,
+  };
+}
+
+const FILE_NAME = /^[a-zA-Z0-9_-]+\.[a-z0-9]+$/;
+
+// A publish's choice from the browser, made safe; missing parts take Settings' (fallback).
+export function cleanChoice(raw: unknown, fallback: PublishChoice): PublishChoice {
+  const data = (raw && typeof raw === "object" ? raw : {}) as Record<string, unknown>;
+  const clip = (value: unknown, own: ClipChoice): ClipChoice => {
+    const item = (value && typeof value === "object" ? value : {}) as { source?: unknown; file?: unknown };
+    if (item.source === "none") return { source: "none" };
+    if (item.source === "settings") return { source: "settings" };
+    if (item.source === "file" && typeof item.file === "string" && FILE_NAME.test(item.file)) return { source: "file", file: item.file };
+    return own;
+  };
+  const fade = (value: unknown, own: number) => (Number(value) > 0 ? fadeSeconds(value, own || 1) : value === undefined ? own : 0);
+  return {
+    intro: clip(data.intro, fallback.intro),
+    outro: clip(data.outro, fallback.outro),
+    introSeconds: imageSeconds(data.introSeconds, fallback.introSeconds),
+    outroSeconds: imageSeconds(data.outroSeconds, fallback.outroSeconds),
+    outroLoops: data.outroLoops === undefined ? fallback.outroLoops : loops(data.outroLoops),
+    fadeIn: fade(data.fadeIn, fallback.fadeIn),
+    fadeOut: fade(data.fadeOut, fallback.fadeOut),
+  };
+}
+
 async function writeBranding(branding: Branding) {
   await mkdir(brandingDir(), { recursive: true });
   await writeFile(brandingIndex(), JSON.stringify(branding, null, 2));
@@ -138,38 +209,48 @@ export async function brandingFile(slot: Slot): Promise<string | null> {
   return clip ? path.join(brandingDir(), clip.file) : null;
 }
 
-// Saves an uploaded video as the intro or outro of `slot` (replacing the one there). Rejects files ffprobe cannot read
-// as a video.
-export async function saveBrandingClip(slot: Slot, name: string, body: ReadableStream<Uint8Array>): Promise<Branding> {
+// Writes an uploaded video or image into `dir` as `<base>-<time><ext>` and reads its size (and a video's length and
+// sound). Rejects files ffprobe cannot read.
+async function saveClip(dir: string, base: string, name: string, body: ReadableStream<Uint8Array>): Promise<BrandingClip> {
   const extension = path.extname(name).toLowerCase();
-  if (!VIDEO_EXTENSIONS.includes(extension)) throw new Error(`Upload a video file (${VIDEO_EXTENSIONS.join(", ")}).`);
-  await mkdir(brandingDir(), { recursive: true });
-  const upload = path.join(brandingDir(), `${slot}.uploading${extension}`);
+  if (!CLIP_EXTENSIONS.includes(extension)) throw new Error(`Upload a video or image (${CLIP_EXTENSIONS.join(", ")}).`);
+  const kind: ClipKind = IMAGE_EXTENSIONS.includes(extension) ? "image" : "video";
+  await mkdir(dir, { recursive: true });
+  const upload = path.join(dir, `${base}.uploading${extension}`);
   try {
     await pipeline(Readable.fromWeb(body as import("node:stream/web").ReadableStream), createWriteStream(upload));
     const info = await probe(upload).catch(() => null);
-    if (!info || !info.width || !info.height || !info.duration) throw new Error("That file is not a video ffmpeg can read.");
-    const branding = await readBranding();
-    const old = branding[slot];
-    const file = `${slot}-${Date.now()}${extension}`;
-    await rename(upload, path.join(brandingDir(), file));
-    if (old) await unlink(path.join(brandingDir(), old.file)).catch(() => {});
-    const { size } = await stat(path.join(brandingDir(), file));
-    branding[slot] = {
+    if (!info || !info.width || !info.height || (kind === "video" && !info.duration)) {
+      throw new Error(`That file is not ${kind === "image" ? "an image" : "a video"} ffmpeg can read.`);
+    }
+    const file = `${base}-${Date.now()}${extension === ".jpeg" ? ".jpg" : extension}`;
+    await rename(upload, path.join(dir, file));
+    const { size } = await stat(path.join(dir, file));
+    return {
       name: path.basename(name).slice(0, 200),
       file,
       size,
       uploadedAt: new Date().toISOString(),
-      duration: info.duration,
+      kind,
+      duration: kind === "image" ? 0 : info.duration,
       width: info.width,
       height: info.height,
-      audio: info.audio,
+      audio: kind === "video" && info.audio,
     };
-    await writeBranding(branding);
-    return branding;
   } finally {
     await rm(upload, { force: true });
   }
+}
+
+// Saves an uploaded video or image as the intro or outro of `slot` (replacing the one there).
+export async function saveBrandingClip(slot: Slot, name: string, body: ReadableStream<Uint8Array>): Promise<Branding> {
+  const clip = await saveClip(brandingDir(), slot, name, body);
+  const branding = await readBranding();
+  const old = branding[slot];
+  branding[slot] = clip;
+  await writeBranding(branding);
+  if (old) await unlink(path.join(brandingDir(), old.file)).catch(() => {});
+  return branding;
 }
 
 export async function removeBrandingClip(slot: Slot): Promise<Branding> {
@@ -184,7 +265,7 @@ export async function removeBrandingClip(slot: Slot): Promise<Branding> {
 }
 
 // Published videos live in the app's data folder, one file per generation, under the story that made it, with a
-// small JSON beside each.
+// small JSON beside each and a folder for intros/outros uploaded for that publish only.
 export function publishedDir(storyId: string): string {
   if (!/^[a-zA-Z0-9_-]+$/.test(storyId)) throw new Error("Invalid story id.");
   return path.join(process.cwd(), "data", "published", storyId);
@@ -193,6 +274,20 @@ export function publishedDir(storyId: string): string {
 export function publishedFile(storyId: string, runId: string): string {
   if (!/^[a-zA-Z0-9_-]+$/.test(runId)) throw new Error("Invalid generation id.");
   return path.join(publishedDir(storyId), `${runId}.mp4`);
+}
+
+function partsDir(storyId: string, runId: string): string {
+  return publishedFile(storyId, runId).replace(/\.mp4$/, "-parts");
+}
+
+export function publishPartFile(storyId: string, runId: string, file: string): string {
+  if (!FILE_NAME.test(file)) throw new Error("Invalid file name.");
+  return path.join(partsDir(storyId, runId), file);
+}
+
+// An intro or outro uploaded for one publish only (kept beside it, removed with it).
+export async function savePublishPart(storyId: string, runId: string, name: string, body: ReadableStream<Uint8Array>): Promise<BrandingClip> {
+  return saveClip(partsDir(storyId, runId), "part", name, body);
 }
 
 export async function listPublished(storyId: string): Promise<PublishedVideo[]> {
@@ -213,15 +308,19 @@ export async function deletePublished(storyId: string, runId: string) {
   const file = publishedFile(storyId, runId);
   await rm(file, { force: true });
   await rm(file.replace(/\.mp4$/, ".json"), { force: true });
+  await rm(partsDir(storyId, runId), { recursive: true, force: true });
 }
 
 const making = new Set<string>();
 
-// Intro + video + outro as one MP4. The result takes the intro's size (else the outro's), so every published video of
-// one orientation has the same size; a part of another shape is scaled to fit with black bars. 24 fps (H3's rate);
-// a part without sound gets silence so the sound stays in step. The outro plays outroLoops times; the fades (Settings)
-// cover the whole result, picture and sound.
-export async function publishVideo(storyId: string, runId: string, video: ComfyImage): Promise<PublishedVideo> {
+type Part = { file: string; info: BrandingClip | (Awaited<ReturnType<typeof probe>> & { kind: ClipKind }); length: number; loops: number };
+
+// Intro + video + outro as one MP4. The result takes the size of the intro or outro video (else of the intro or
+// outro image, at most 1920 on its long side), so every published video of one orientation has the same size; a part
+// of another shape is scaled to fit with black bars. 24 fps (H3's rate); a part without sound gets silence so the
+// sound stays in step. A video outro plays outroLoops times; an image shows for its seconds; the fades cover the whole
+// result, picture and sound.
+export async function publishVideo(storyId: string, runId: string, video: ComfyImage, rawChoice?: unknown): Promise<PublishedVideo> {
   const output = publishedFile(storyId, runId);
   if (making.has(output)) throw new Error("This published version is already being made.");
   making.add(output);
@@ -233,31 +332,77 @@ export async function publishVideo(storyId: string, runId: string, video: ComfyI
     if (main.width === main.height) throw new Error("This video is square: intros and outros are set for landscape and portrait only.");
     const orientation: Orientation = main.width > main.height ? "landscape" : "portrait";
     const branding = await readBranding();
-    const intro = branding[`intro-${orientation}`];
-    const outro = branding[`outro-${orientation}`];
-    if (!intro && !outro) throw new Error(`No ${orientation} intro or outro yet: upload them in Settings.`);
-    const used = publishUsed(await readPublishOptions(), orientation, Boolean(outro));
+    const settingsChoice = defaultChoice(await readPublishOptions(), orientation);
+    const choice = rawChoice === undefined ? settingsChoice : cleanChoice(rawChoice, settingsChoice);
 
-    const parts = [
-      ...(intro ? [{ file: path.join(brandingDir(), intro.file), info: intro, loops: 1 }] : []),
-      { file: path.join(work, "main.mp4"), info: main, loops: 1 },
-      ...(outro ? [{ file: path.join(brandingDir(), outro.file), info: outro, loops: used.outroLoops }] : []),
-    ];
-    const sized = intro || outro!;
-    const width = Math.round(sized.width / 2) * 2;
-    const height = Math.round(sized.height / 2) * 2;
+    // The clip a choice points at, and how it is recorded.
+    const pick = async (which: "intro" | "outro"): Promise<{ file: string; clip: BrandingClip; record: PublishedPart } | null> => {
+      const own = choice[which];
+      if (own.source === "none") return null;
+      if (own.source === "settings") {
+        const clip = branding[`${which}-${orientation}`];
+        if (!clip) return null;
+        return {
+          file: path.join(brandingDir(), clip.file),
+          clip,
+          record: { name: clip.name, uploadedAt: clip.uploadedAt, kind: clip.kind || "video", source: "settings" },
+        };
+      }
+      const file = publishPartFile(storyId, runId, own.file);
+      const info = await probe(file).catch(() => null);
+      if (!info?.width) throw new Error(`The ${which} uploaded for this publish is gone: choose it again.`);
+      const kind: ClipKind = IMAGE_EXTENSIONS.includes(path.extname(file).toLowerCase()) ? "image" : "video";
+      const clip: BrandingClip = { name: own.file, file: own.file, size: 0, uploadedAt: "", kind, ...info, audio: kind === "video" && info.audio };
+      const names = await readFile(path.join(partsDir(storyId, runId), "names.json"), "utf8").then(JSON.parse).catch(() => ({}));
+      return { file, clip, record: { name: names[own.file] || own.file, kind, source: "file", file: own.file } };
+    };
+    const intro = await pick("intro");
+    const outro = await pick("outro");
+    if (!intro && !outro) {
+      throw new Error(
+        rawChoice === undefined
+          ? `No ${orientation} intro or outro yet: upload them in Settings.`
+          : "Pick an intro or an outro (both are set to none).",
+      );
+    }
+    const isImage = (clip: BrandingClip) => clip.kind === "image";
+    const parts: Part[] = [];
+    if (intro) {
+      const image = isImage(intro.clip);
+      parts.push({ file: intro.file, info: intro.clip as Part["info"], length: image ? choice.introSeconds : intro.clip.duration, loops: 1 });
+      intro.record.seconds = image ? choice.introSeconds : undefined;
+    }
+    parts.push({ file: path.join(work, "main.mp4"), info: { ...main, kind: "video" }, length: main.duration, loops: 1 });
+    if (outro) {
+      const image = isImage(outro.clip);
+      const plays = image ? 1 : choice.outroLoops;
+      parts.push({ file: outro.file, info: outro.clip as Part["info"], length: image ? choice.outroSeconds : outro.clip.duration * plays, loops: plays });
+      if (image) outro.record.seconds = choice.outroSeconds;
+      else outro.record.loops = plays;
+    }
+
+    // Size: from an intro/outro video first, else from an intro/outro image (capped).
+    const sizeFrom = [intro, outro].find((item) => item && !isImage(item.clip)) || intro || outro!;
+    let width = sizeFrom.clip.width;
+    let height = sizeFrom.clip.height;
+    if (isImage(sizeFrom.clip) && Math.max(width, height) > 1920) {
+      const scale = 1920 / Math.max(width, height);
+      width *= scale;
+      height *= scale;
+    }
+    width = Math.round(width / 2) * 2;
+    height = Math.round(height / 2) * 2;
+
     const withAudio = parts.some((part) => part.info.audio);
     const filters: string[] = [];
-    // Each part's length as played (a looped outro counts every play).
-    const lengths = parts.map((part) => part.info.duration * part.loops);
-    const total = lengths.reduce((sum, value) => sum + value, 0);
+    const total = parts.reduce((sum, part) => sum + part.length, 0);
     parts.forEach((part, index) => {
       filters.push(
         `[${index}:v]fps=24,scale=${width}:${height}:force_original_aspect_ratio=decrease:flags=lanczos,` +
           `pad=${width}:${height}:(ow-iw)/2:(oh-ih)/2:color=black,setsar=1,format=yuv420p[v${index}]`,
       );
       if (withAudio) {
-        const duration = lengths[index].toFixed(3);
+        const duration = part.length.toFixed(3);
         filters.push(
           part.info.audio
             ? `[${index}:a]aresample=48000,aformat=channel_layouts=stereo,apad,atrim=duration=${duration}[a${index}]`
@@ -268,8 +413,8 @@ export async function publishVideo(storyId: string, runId: string, video: ComfyI
     const inputs = parts.map((_, index) => (withAudio ? `[v${index}][a${index}]` : `[v${index}]`)).join("");
     filters.push(`${inputs}concat=n=${parts.length}:v=1:a=${withAudio ? 1 : 0}${withAudio ? "[vcat][acat]" : "[vcat]"}`);
     // The fades, over the whole result (each no longer than half of it).
-    const fadeIn = Math.min(used.fadeIn, total / 2);
-    const fadeOut = Math.min(used.fadeOut, total / 2);
+    const fadeIn = Math.min(choice.fadeIn, total / 2);
+    const fadeOut = Math.min(choice.fadeOut, total / 2);
     const videoFades = [
       fadeIn > 0 ? `fade=t=in:st=0:d=${fadeIn.toFixed(3)}` : "",
       fadeOut > 0 ? `fade=t=out:st=${(total - fadeOut).toFixed(3)}:d=${fadeOut.toFixed(3)}` : "",
@@ -287,8 +432,13 @@ export async function publishVideo(storyId: string, runId: string, video: ComfyI
       FFMPEG,
       [
         "-y", "-v", "error",
-        // A looped outro is read loops times over (-stream_loop counts the extra plays).
-        ...parts.flatMap((part) => [...(part.loops > 1 ? ["-stream_loop", String(part.loops - 1)] : []), "-i", part.file]),
+        ...parts.flatMap((part) =>
+          part.info.kind === "image"
+            ? // A still image repeated for its seconds.
+              ["-loop", "1", "-framerate", "24", "-t", part.length.toFixed(3), "-i", part.file]
+            : // A looped outro is read loops times over (-stream_loop counts the extra plays).
+              [...(part.loops > 1 ? ["-stream_loop", String(part.loops - 1)] : []), "-i", part.file],
+        ),
         "-filter_complex", filters.join(";"),
         "-map", "[vout]",
         ...(withAudio ? ["-map", "[aout]", "-c:a", "aac", "-b:a", "192k"] : []),
@@ -304,6 +454,11 @@ export async function publishVideo(storyId: string, runId: string, video: ComfyI
       // Another drive than the temp folder: copy instead.
       await writeFile(output, await readFile(temp));
     });
+    // Files uploaded for this publish that it no longer uses are removed.
+    const kept = [intro?.record.file, outro?.record.file].filter(Boolean);
+    for (const name of await readdir(partsDir(storyId, runId)).catch(() => [] as string[])) {
+      if (name !== "names.json" && !kept.includes(name)) await rm(path.join(partsDir(storyId, runId), name), { force: true });
+    }
     const published: PublishedVideo = {
       runId,
       createdAt: new Date().toISOString(),
@@ -311,9 +466,11 @@ export async function publishVideo(storyId: string, runId: string, video: ComfyI
       duration: result.duration,
       width: result.width,
       height: result.height,
-      intro: intro ? { name: intro.name, uploadedAt: intro.uploadedAt } : null,
-      outro: outro ? { name: outro.name, uploadedAt: outro.uploadedAt } : null,
-      used,
+      intro: intro?.record || null,
+      outro: outro?.record || null,
+      used: { fadeIn: choice.fadeIn, fadeOut: choice.fadeOut, outroLoops: outro?.record.loops || 0 },
+      choice,
+      custom: JSON.stringify(choice) !== JSON.stringify(settingsChoice),
     };
     await writeFile(output.replace(/\.mp4$/, ".json"), JSON.stringify(published, null, 2));
     return published;
@@ -321,4 +478,12 @@ export async function publishVideo(storyId: string, runId: string, video: ComfyI
     making.delete(output);
     await rm(work, { recursive: true, force: true });
   }
+}
+
+// Remembers the original name of a file uploaded for one publish (shown instead of the stored name).
+export async function rememberPartName(storyId: string, runId: string, file: string, name: string) {
+  const index = path.join(partsDir(storyId, runId), "names.json");
+  const names = await readFile(index, "utf8").then(JSON.parse).catch(() => ({}));
+  names[file] = name;
+  await writeFile(index, JSON.stringify(names, null, 2));
 }

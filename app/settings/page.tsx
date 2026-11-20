@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
+import { CLIP_ACCEPT, ClipDropArea, ClipPreview, clipSeconds, isClipFile, uploadClip } from "@/components/publish-clip";
 import type { Branding, BrandingClip, PublishOptions, Slot } from "@/lib/publish";
 
 const ORIENTATIONS = [
@@ -8,64 +9,48 @@ const ORIENTATIONS = [
   { key: "portrait", title: "Portrait", hint: "For tall videos (2:3, 9:16, 3:4)" },
 ] as const;
 
-function seconds(value: number) {
-  return value >= 60 ? `${Math.floor(value / 60)}:${String(Math.round(value % 60)).padStart(2, "0")}` : `${value.toFixed(1)} s`;
-}
-
 function megabytes(bytes: number) {
   return `${(bytes / 1024 / 1024).toFixed(1)} MB`;
 }
 
-// One intro or outro: its video with Replace / Remove, or an Upload button. The upload shows its progress.
+// One intro or outro: its video or image with Replace / Remove, or an Upload button; a video or image can also be
+// dropped on it. The upload shows its progress. An image gets a seconds box (how long it shows).
 function ClipCard({
   slot,
   label,
   orientation,
   clip,
   onChange,
+  imageSeconds,
+  onImageSeconds,
 }: {
   slot: Slot;
   label: string;
   orientation: "landscape" | "portrait";
   clip: BrandingClip | undefined;
   onChange: (branding: Branding) => void;
+  imageSeconds: number;
+  onImageSeconds: (value: number, save: boolean) => void;
 }) {
   const input = useRef<HTMLInputElement>(null);
   const [progress, setProgress] = useState<number | null>(null);
   const [error, setError] = useState("");
 
-  // Drag a video over the card: highlighted while over it (a depth count, since dragging over the card's own children
-  // fires leave/enter pairs).
-  const dragDepth = useRef(0);
-  const [dragging, setDragging] = useState(false);
-
-  function upload(file: File) {
-    if (!file.type.startsWith("video/") && !/\.(mp4|mov|webm|m4v|mkv)$/i.test(file.name)) {
-      setError(`${file.name} is not a video (MP4, MOV, WebM, M4V or MKV).`);
+  async function upload(file: File) {
+    if (!isClipFile(file)) {
+      setError(`${file.name} is not a video (MP4, MOV, WebM, M4V, MKV) or image (PNG, JPG, WebP).`);
       return;
     }
     setError("");
     setProgress(0);
-    const xhr = new XMLHttpRequest();
-    xhr.open("PUT", `/api/branding?${new URLSearchParams({ slot, name: file.name })}`);
-    xhr.upload.onprogress = (event) => {
-      if (event.lengthComputable) setProgress(Math.round((event.loaded / event.total) * 100));
-    };
-    xhr.onload = () => {
+    try {
+      const data = await uploadClip(`/api/branding?${new URLSearchParams({ slot, name: file.name })}`, file, setProgress);
+      onChange(data.branding as Branding);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Could not upload the file.");
+    } finally {
       setProgress(null);
-      try {
-        const data = JSON.parse(xhr.responseText);
-        if (xhr.status >= 400) setError(data.error || "Could not upload the video.");
-        else onChange(data.branding);
-      } catch {
-        setError("Could not upload the video.");
-      }
-    };
-    xhr.onerror = () => {
-      setProgress(null);
-      setError("The upload was interrupted.");
-    };
-    xhr.send(file);
+    }
   }
 
   async function remove() {
@@ -78,47 +63,25 @@ function ClipCard({
   }
 
   const wrongShape = clip && (orientation === "landscape" ? clip.width < clip.height : clip.width > clip.height);
+  const image = clip?.kind === "image";
 
   return (
-    <div
-      onDragEnter={(event) => {
-        if (!event.dataTransfer.types.includes("Files") || progress !== null) return;
-        event.preventDefault();
-        dragDepth.current += 1;
-        setDragging(true);
-      }}
-      onDragOver={(event) => {
-        if (!event.dataTransfer.types.includes("Files") || progress !== null) return;
-        event.preventDefault();
-        event.dataTransfer.dropEffect = "copy";
-      }}
-      onDragLeave={() => {
-        dragDepth.current = Math.max(0, dragDepth.current - 1);
-        if (dragDepth.current === 0) setDragging(false);
-      }}
-      onDrop={(event) => {
-        event.preventDefault();
-        dragDepth.current = 0;
-        setDragging(false);
-        const file = event.dataTransfer.files[0];
-        if (file && progress === null) upload(file);
-      }}
-      className={`relative rounded-xl border bg-background/40 p-3 ${dragging ? "border-dashed border-accent bg-accent/10" : "border-line"}`}
+    <ClipDropArea
+      disabled={progress !== null}
+      dropLabel={`Drop to set the ${orientation} ${label.toLowerCase()}`}
+      onFile={(file) => void upload(file)}
+      onRefused={setError}
+      className="bg-background/40 p-3"
     >
-      {dragging && (
-        <div className="pointer-events-none absolute inset-0 z-10 flex items-center justify-center rounded-xl bg-background/80 text-sm font-medium text-accent">
-          Drop to set the {orientation} {label.toLowerCase()}
-        </div>
-      )}
       <input
         ref={input}
         type="file"
-        accept="video/*,.mp4,.mov,.webm,.m4v,.mkv"
+        accept={CLIP_ACCEPT}
         className="hidden"
         onChange={(event) => {
           const file = event.target.files?.[0];
           event.target.value = "";
-          if (file) upload(file);
+          if (file) void upload(file);
         }}
       />
       <div className="mb-2 flex items-center justify-between gap-2">
@@ -130,7 +93,7 @@ function ClipCard({
             onClick={() => input.current?.click()}
             className="rounded-full border border-line px-3 py-1 text-xs text-foreground hover:border-accent disabled:opacity-50"
           >
-            {progress !== null ? `Uploading… ${progress}%` : clip ? "Replace" : "Upload video"}
+            {progress !== null ? `Uploading… ${progress}%` : clip ? "Replace" : "Upload"}
           </button>
           {clip && progress === null && (
             <button
@@ -145,20 +108,35 @@ function ClipCard({
       </div>
       {clip ? (
         <>
-          <video
+          <ClipPreview
             key={clip.file}
             src={`/api/branding/file?${new URLSearchParams({ slot, v: clip.uploadedAt })}`}
-            controls
-            preload="metadata"
-            className={`rounded-lg border border-line bg-black ${orientation === "portrait" ? "mx-auto max-h-80" : "w-full"}`}
+            kind={clip.kind}
+            portrait={orientation === "portrait"}
           />
           <p className="mt-2 break-all text-xs text-muted">
-            {clip.name} · {seconds(clip.duration)} · {clip.width}×{clip.height} · {megabytes(clip.size)}
-            {!clip.audio && " · no sound"}
+            {clip.name} · {image ? "image" : clipSeconds(clip.duration)} · {clip.width}×{clip.height} · {megabytes(clip.size)}
+            {!image && !clip.audio && " · no sound"}
           </p>
+          {image && (
+            <label className="mt-2 flex flex-wrap items-center gap-2 text-sm">
+              Show for
+              <input
+                type="number"
+                min={0.5}
+                max={60}
+                step={0.5}
+                value={imageSeconds}
+                onChange={(event) => onImageSeconds(Number(event.target.value), false)}
+                onBlur={(event) => onImageSeconds(Number(event.target.value), true)}
+                className="w-16 rounded-md border border-line bg-background px-2 py-0.5 text-foreground"
+              />
+              <span className="text-xs text-muted">seconds</span>
+            </label>
+          )}
           {wrongShape && (
             <p className="mt-1 text-xs text-amber-300">
-              This video is {orientation === "landscape" ? "portrait" : "landscape"}: it will show with black bars.
+              This {image ? "image" : "video"} is {orientation === "landscape" ? "portrait" : "landscape"}: it will show with black bars.
             </p>
           )}
         </>
@@ -169,13 +147,13 @@ function ClipCard({
           onClick={() => input.current?.click()}
           className="w-full rounded-lg border border-dashed border-line px-3 py-6 text-center text-xs text-muted hover:border-accent hover:text-foreground disabled:opacity-50"
         >
-          Drop a video here, or click to choose one.
+          Drop a video or image here, or click to choose one.
           <br />
           None yet: published {orientation} videos are made without one.
         </button>
       )}
       {error && <p className="mt-2 text-xs text-red-300">{error}</p>}
-    </div>
+    </ClipDropArea>
   );
 }
 
@@ -201,7 +179,7 @@ function FadeSetting({
         value={value.seconds}
         disabled={!value.on}
         onChange={(event) => onChange({ ...value, seconds: Number(event.target.value) }, false)}
-        onBlur={() => onChange(value, true)}
+        onBlur={(event) => onChange({ ...value, seconds: Number(event.target.value) }, true)}
         className="w-16 rounded-md border border-line bg-background px-2 py-0.5 text-foreground disabled:opacity-50"
       />
       <span className="text-xs text-muted">s</span>
@@ -209,8 +187,8 @@ function FadeSetting({
   );
 }
 
-// App-wide settings. For now: the intro and outro put around a video by "Make published version", one pair per
-// orientation, the fades over the whole result and how many times the outro plays.
+// App-wide settings. For now: the intro and outro (video or image) put around a video by "Make published version", one
+// pair per orientation, the fades over the whole result, how many times a video outro plays and how long an image shows.
 export default function SettingsPage() {
   const [branding, setBranding] = useState<Branding | null>(null);
   const [options, setOptions] = useState<PublishOptions | null>(null);
@@ -227,7 +205,7 @@ export default function SettingsPage() {
       .catch(() => setError("Could not load the settings."));
   }, []);
 
-  // A file dropped beside a card would make the browser leave the page to open it.
+  // A file dropped beside a box would make the browser leave the page to open it.
   useEffect(() => {
     const keep = (event: DragEvent) => {
       if (event.dataTransfer?.types.includes("Files")) event.preventDefault();
@@ -269,9 +247,10 @@ export default function SettingsPage() {
       <section className="rounded-2xl border border-line bg-card p-4">
         <h2 className="text-sm font-medium uppercase tracking-wider text-muted">Intro &amp; outro</h2>
         <p className="mb-4 mt-1 text-xs text-muted">
-          &ldquo;Make published version&rdquo; under a finished video plays the intro, the video, then the outro, as one MP4. A
-          video gets the pair of its own orientation. The published version takes the intro&rsquo;s size (else the
-          outro&rsquo;s); parts of another shape are fitted with black bars.
+          &ldquo;Make published version&rdquo; under a finished video plays the intro, the video, then the outro, as one MP4. Each
+          can be a video or a still image (shown for its seconds). A video gets the pair of its own orientation; each
+          publish can change them for itself. The published version takes the size of the intro or outro video (else of
+          the image); parts of another shape are fitted with black bars.
         </p>
         {error && <p className="mb-3 text-xs text-red-300">{error}</p>}
         {options && (
@@ -291,57 +270,71 @@ export default function SettingsPage() {
             </span>
           </div>
         )}
-        {branding && (
+        {branding && options && (
           <div className="grid gap-4 lg:grid-cols-2">
-            {ORIENTATIONS.map((orientation) => (
-              <div key={orientation.key}>
-                <h3 className="mb-1 text-sm font-semibold">
-                  {orientation.key === "landscape" ? "▭" : "▯"} {orientation.title}
-                </h3>
-                <p className="mb-2 text-xs text-muted">{orientation.hint}</p>
-                <div className="grid gap-3 sm:grid-cols-2">
-                  {(["intro", "outro"] as const).map((part) => {
-                    const slot = `${part}-${orientation.key}` as Slot;
-                    return (
-                      <ClipCard
-                        key={slot}
-                        slot={slot}
-                        label={part === "intro" ? "Intro" : "Outro"}
-                        orientation={orientation.key}
-                        clip={branding[slot]}
-                        onChange={setBranding}
+            {ORIENTATIONS.map((orientation) => {
+              const outro = branding[`outro-${orientation.key}`];
+              return (
+                <div key={orientation.key}>
+                  <h3 className="mb-1 text-sm font-semibold">
+                    {orientation.key === "landscape" ? "▭" : "▯"} {orientation.title}
+                  </h3>
+                  <p className="mb-2 text-xs text-muted">{orientation.hint}</p>
+                  <div className="grid gap-3 sm:grid-cols-2">
+                    {(["intro", "outro"] as const).map((part) => {
+                      const slot = `${part}-${orientation.key}` as Slot;
+                      return (
+                        <ClipCard
+                          key={slot}
+                          slot={slot}
+                          label={part === "intro" ? "Intro" : "Outro"}
+                          orientation={orientation.key}
+                          clip={branding[slot]}
+                          onChange={setBranding}
+                          imageSeconds={options.imageSeconds[slot]}
+                          onImageSeconds={(value, save) =>
+                            void changeOptions({ ...options, imageSeconds: { ...options.imageSeconds, [slot]: value } }, save)
+                          }
+                        />
+                      );
+                    })}
+                  </div>
+                  {outro?.kind === "image" ? (
+                    <p className="mt-2 text-xs text-muted">The {orientation.key} outro is an image: it shows once, for its seconds.</p>
+                  ) : (
+                    <label className="mt-2 flex flex-wrap items-center gap-2 text-sm">
+                      Play the {orientation.key} outro
+                      <input
+                        type="number"
+                        min={1}
+                        max={20}
+                        step={1}
+                        value={options.outroLoops[orientation.key]}
+                        onChange={(event) =>
+                          void changeOptions(
+                            { ...options, outroLoops: { ...options.outroLoops, [orientation.key]: Number(event.target.value) } },
+                            false,
+                          )
+                        }
+                        onBlur={(event) =>
+                          void changeOptions(
+                            { ...options, outroLoops: { ...options.outroLoops, [orientation.key]: Number(event.target.value) } },
+                            true,
+                          )
+                        }
+                        className="w-16 rounded-md border border-line bg-background px-2 py-0.5 text-foreground"
                       />
-                    );
-                  })}
+                      {options.outroLoops[orientation.key] === 1 ? "time" : "times"}
+                      {outro && (
+                        <span className="text-xs text-muted">
+                          ({clipSeconds(outro.duration * (options.outroLoops[orientation.key] || 1))} in all)
+                        </span>
+                      )}
+                    </label>
+                  )}
                 </div>
-                {options && (
-                  <label className="mt-2 flex flex-wrap items-center gap-2 text-sm">
-                    Play the {orientation.key} outro
-                    <input
-                      type="number"
-                      min={1}
-                      max={20}
-                      step={1}
-                      value={options.outroLoops[orientation.key]}
-                      onChange={(event) =>
-                        void changeOptions(
-                          { ...options, outroLoops: { ...options.outroLoops, [orientation.key]: Number(event.target.value) } },
-                          false,
-                        )
-                      }
-                      onBlur={() => void changeOptions(options, true)}
-                      className="w-16 rounded-md border border-line bg-background px-2 py-0.5 text-foreground"
-                    />
-                    {options.outroLoops[orientation.key] === 1 ? "time" : "times"}
-                    {branding[`outro-${orientation.key}`] && (
-                      <span className="text-xs text-muted">
-                        ({seconds(branding[`outro-${orientation.key}`]!.duration * (options.outroLoops[orientation.key] || 1))} in all)
-                      </span>
-                    )}
-                  </label>
-                )}
-              </div>
-            ))}
+              );
+            })}
           </div>
         )}
       </section>

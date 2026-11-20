@@ -43,7 +43,8 @@ import {
   videoRunRecord,
   videoStatusQuery,
 } from "@/lib/video-run";
-import type { Branding, PublishedVideo, PublishOptions } from "@/lib/publish";
+import type { Branding, PublishChoice, PublishedVideo, PublishOptions } from "@/lib/publish";
+import { PublishPanel } from "@/components/publish-panel";
 import { ErrorText } from "@/components/error-text";
 import { SectionRail } from "@/components/section-rail";
 import { TabStatus } from "@/lib/tab-status";
@@ -442,6 +443,8 @@ export function Workshop({
   const [publishing, setPublishing] = useState<string[]>([]);
   const [publishErrors, setPublishErrors] = useState<Record<string, string>>({});
   const [showPublished, setShowPublished] = useState<string[]>([]);
+  // The generation whose publish panel (intro, outro, fades for that publish only) is open.
+  const [publishPanel, setPublishPanel] = useState<string | null>(null);
   const publishKey = step === "video" && story ? story.id : "";
   useEffect(() => {
     if (!publishKey) return;
@@ -1137,9 +1140,9 @@ The file stays in ComfyUI output: ${run.video.subfolder}\${run.video.filename}` 
     }
   }
 
-  // The finished video with the intro and outro of its orientation (Settings) around it, as one MP4 in the app's data
-  // folder. Making it again replaces it (e.g. after a new intro).
-  async function publishRun(run: VideoRun) {
+  // The finished video with the intro and outro of its orientation around it, as one MP4 in the app's data folder:
+  // Settings' ones, or the publish panel's choice for this video only. Making it again replaces it.
+  async function publishRun(run: VideoRun, choice?: PublishChoice) {
     const current = storyRef.current;
     if (!current || !run.video || publishing.includes(run.id)) return;
     setPublishing((list) => [...list, run.id]);
@@ -1148,12 +1151,13 @@ The file stays in ComfyUI output: ${run.video.subfolder}\${run.video.filename}` 
       const response = await request("/api/publish", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ storyId: current.id, runId: run.id, video: run.video }),
+        body: JSON.stringify({ storyId: current.id, runId: run.id, video: run.video, choice }),
       });
       const data = await response.json();
       if (!response.ok) throw new Error(data.error || "Could not make the published version.");
       setPublished((items) => ({ ...items, [run.id]: data.published as PublishedVideo }));
       setShowPublished((list) => (list.includes(run.id) ? list : [...list, run.id]));
+      setPublishPanel((open) => (open === run.id ? null : open));
     } catch (err) {
       setPublishErrors((errors) => ({ ...errors, [run.id]: err instanceof Error ? err.message : "Could not make the published version." }));
     } finally {
@@ -5751,25 +5755,45 @@ The file stays in ComfyUI output: ${run.video.subfolder}\${run.video.filename}` 
                                         const made = published[run.id];
                                         const making = publishing.includes(run.id);
                                         const publishError = publishErrors[run.id];
+                                        const panelOpen = publishPanel === run.id;
                                         // Unknown shape (an older run): the server reads it from the file.
-                                        const ready = kind
+                                        const inSettings = kind
                                           ? Boolean(branding?.[`intro-${kind}`] || branding?.[`outro-${kind}`])
-                                          : shape !== "square" && Object.keys(branding || {}).length > 0;
+                                          : Object.keys(branding || {}).length > 0;
+                                        // Made from Settings as they were: marked when Settings changed since (not when made with
+                                        // choices of its own).
+                                        const o = made?.orientation;
                                         const staleClips =
                                           made &&
+                                          o &&
+                                          !made.custom &&
                                           branding &&
-                                          ((made.intro?.uploadedAt || "") !== (branding[`intro-${made.orientation}`]?.uploadedAt || "") ||
-                                            (made.outro?.uploadedAt || "") !== (branding[`outro-${made.orientation}`]?.uploadedAt || ""));
-                                        // The fades or outro plays set in Settings since it was made.
+                                          ((made.intro?.uploadedAt || "") !== (branding[`intro-${o}`]?.uploadedAt || "") ||
+                                            (made.outro?.uploadedAt || "") !== (branding[`outro-${o}`]?.uploadedAt || ""));
+                                        const fadeNow = (fade: PublishOptions["fadeIn"]) => (fade.on ? fade.seconds : 0);
                                         const staleOptions =
-                                          made?.used &&
+                                          made &&
+                                          o &&
+                                          !made.custom &&
                                           publishOptions &&
-                                          (made.used.fadeIn !== (publishOptions.fadeIn.on ? publishOptions.fadeIn.seconds : 0) ||
-                                            made.used.fadeOut !== (publishOptions.fadeOut.on ? publishOptions.fadeOut.seconds : 0) ||
-                                            (made.outro !== null && made.used.outroLoops !== publishOptions.outroLoops[made.orientation]));
-                                        const used = made?.used
+                                          (made.choice
+                                            ? made.choice.fadeIn !== fadeNow(publishOptions.fadeIn) ||
+                                              made.choice.fadeOut !== fadeNow(publishOptions.fadeOut) ||
+                                              (made.outro?.kind !== "image" && made.outro !== null && made.choice.outroLoops !== publishOptions.outroLoops[o]) ||
+                                              (made.intro?.kind === "image" && made.choice.introSeconds !== publishOptions.imageSeconds[`intro-${o}`]) ||
+                                              (made.outro?.kind === "image" && made.choice.outroSeconds !== publishOptions.imageSeconds[`outro-${o}`])
+                                            : made.used &&
+                                              (made.used.fadeIn !== fadeNow(publishOptions.fadeIn) ||
+                                                made.used.fadeOut !== fadeNow(publishOptions.fadeOut) ||
+                                                (made.outro !== null && made.used.outroLoops !== publishOptions.outroLoops[o])));
+                                        const partText = (part: PublishedVideo["intro"], label: string) =>
+                                          part
+                                            ? `${label}${part.kind === "image" ? ` (image, ${part.seconds} s)` : ""}${(part.loops || 1) > 1 ? ` ×${part.loops}` : ""}${
+                                                part.source === "file" ? " [own file]" : ""
+                                              }`
+                                            : "";
+                                        const fades = made?.used
                                           ? [
-                                              made.outro && made.used.outroLoops > 1 ? `outro ×${made.used.outroLoops}` : "",
                                               made.used.fadeIn > 0 ? `fade in ${made.used.fadeIn} s` : "",
                                               made.used.fadeOut > 0 ? `fade out ${made.used.fadeOut} s` : "",
                                             ].filter(Boolean)
@@ -5777,14 +5801,18 @@ The file stays in ComfyUI output: ${run.video.subfolder}\${run.video.filename}` 
                                         const src = made
                                           ? `/api/publish/file?${new URLSearchParams({ storyId: story.id, runId: run.id, v: made.createdAt })}`
                                           : "";
-                                        const parts = made ? [made.intro && "intro", "video", made.outro && "outro"].filter(Boolean).join(" + ") : "";
+                                        const parts = made
+                                          ? [partText(made.intro, "intro"), "video", partText(made.outro, "outro")].filter(Boolean).join(" + ")
+                                          : "";
                                         return (
                                           <div className="mt-3 rounded-xl border border-line bg-background/40 p-3 text-xs">
                                             <div className="flex flex-wrap items-center justify-between gap-2">
                                               <span className="text-muted">
                                                 <span className="font-medium text-foreground">Published version</span>
                                                 {made
-                                                  ? ` · ${parts}${used.length > 0 ? ` (${used.join(", ")})` : ""} · ${Math.round(made.duration)} s · ${made.width}×${made.height} · made ${new Date(made.createdAt).toLocaleString()}`
+                                                  ? ` · ${parts}${fades.length > 0 ? ` · ${fades.join(", ")}` : ""}${made.custom ? " · own choices" : ""} · ${Math.round(
+                                                      made.duration,
+                                                    )} s · ${made.width}×${made.height} · made ${new Date(made.createdAt).toLocaleString()}`
                                                   : shape === "square"
                                                     ? " · square videos have no intro or outro"
                                                     : ` · intro + this video + outro${kind ? ` (${kind})` : ""}`}
@@ -5823,34 +5851,45 @@ The file stays in ComfyUI output: ${run.video.subfolder}\${run.video.filename}` 
                                                 {shape !== "square" && (
                                                   <button
                                                     type="button"
-                                                    disabled={making || !ready}
-                                                    onClick={() => void publishRun(run)}
-                                                    title={
-                                                      ready
-                                                        ? "Play the intro, this video and the outro as one MP4 (takes a few seconds to a minute)"
-                                                        : `Upload a ${kind || ""} intro or outro in Settings first`
-                                                    }
-                                                    className="rounded-full border border-accent/60 px-2.5 py-0.5 text-accent hover:bg-accent/10 disabled:opacity-50"
+                                                    disabled={making}
+                                                    onClick={() => setPublishPanel(panelOpen ? null : run.id)}
+                                                    title="Choose the intro, outro, fades and outro plays for this video (Settings' ones to start with), then make it as one MP4"
+                                                    className={`rounded-full border border-accent/60 px-2.5 py-0.5 hover:bg-accent/10 disabled:opacity-50 ${
+                                                      panelOpen ? "bg-accent/15 text-foreground" : "text-accent"
+                                                    }`}
                                                   >
-                                                    {making ? "Making…" : made ? "Remake" : "Make published version"}
+                                                    {making ? "Making…" : made ? "Remake…" : "Make published version…"}
                                                   </button>
                                                 )}
                                               </span>
                                             </div>
-                                            {branding && !ready && shape !== "square" && (
+                                            {branding && !inSettings && !made && !panelOpen && shape !== "square" && (
                                               <p className="mt-1 text-muted">
-                                                No {kind || ""} intro or outro yet:{" "}
+                                                No {kind || ""} intro or outro in{" "}
                                                 <Link href="/settings" className="text-accent hover:underline">
-                                                  upload them in Settings
-                                                </Link>
-                                                .
+                                                  Settings
+                                                </Link>{" "}
+                                                yet; you can still pick a file for this video only.
                                               </p>
                                             )}
                                             {(staleClips || staleOptions) && (
                                               <p className="mt-1 text-amber-300">
-                                                The {made.orientation} {staleClips ? "intro or outro" : "fade or outro plays"} changed in Settings since this was
-                                                made: Remake to use {staleClips ? "the new one" : "them"}.
+                                                The {made.orientation} {staleClips ? "intro or outro" : "fades, outro plays or image seconds"} changed in
+                                                Settings since this was made: Remake to use {staleClips ? "the new one" : "them"}.
                                               </p>
+                                            )}
+                                            {panelOpen && (
+                                              <PublishPanel
+                                                storyId={story.id}
+                                                runId={run.id}
+                                                orientation={kind || made?.orientation || "landscape"}
+                                                branding={branding}
+                                                options={publishOptions}
+                                                previous={made ? { choice: made.custom ? made.choice : undefined, intro: made.intro, outro: made.outro } : null}
+                                                busy={making}
+                                                onMake={(choice) => void publishRun(run, choice)}
+                                                onCancel={() => setPublishPanel(null)}
+                                              />
                                             )}
                                             {publishError && <p className="mt-1 text-red-300">{publishError}</p>}
                                             {made && showPublished.includes(run.id) && (

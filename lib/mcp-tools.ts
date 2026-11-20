@@ -846,7 +846,10 @@ Published versions (intro + video + outro, set in Settings)
   GET/PATCH /api/branding      intros, outros and options / {fadeIn:{on,seconds}, fadeOut:{on,seconds}, outroLoops:{landscape,portrait}}
   PUT  /api/branding?slot=intro-landscape|outro-landscape|intro-portrait|outro-portrait&name=  (video as the body)
   DELETE /api/branding?slot=   ·  GET /api/branding/file?slot=
-  GET  /api/publish?storyId=   ·  POST /api/publish {storyId, runId, video}  ·  DELETE /api/publish?storyId=&runId=
+  GET  /api/publish?storyId=   ·  POST /api/publish {storyId, runId, video, choice?}  ·  DELETE /api/publish?storyId=&runId=
+       choice (this publish only): {intro, outro: {source: settings|none} | {source: file, file}, introSeconds, outroSeconds,
+       outroLoops, fadeIn, fadeOut (0 = off)}
+  PUT  /api/publish/part?storyId=&runId=&name=  (video or image as the body) -> {clip}  ·  GET ?…&file= its preview
   GET  /api/publish/file?storyId=&runId=
 
 Other

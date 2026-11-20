@@ -184,12 +184,16 @@ now, because a run takes a single reference image.
   this one video only; the Video settings stay as they are. The pictures are references, not first frames, so H3 frames
   each shot anew for the new shape. A confirmation says how long the original took. Not offered for the long take, a
   square video or 21:9 (no portrait twin).
-- **Published version** (the box under every finished video): *Make published version* plays the intro, the video and
-  the outro of the video's orientation (set in **Settings**, below) as one MP4, with the fades and outro plays set there.
-  It takes a few seconds (DEV) to about a minute (FULL); nothing goes to ComfyUI. Then *Play* shows it here, the arrow
-  downloads it, the bin deletes it, and *Remake* makes it again. A line in amber says when the intro, outro, fades or
-  outro plays changed in Settings since it was made. Deleting the generation deletes its published version too. Not
-  offered for square videos. Files: `data/published/<story id>/<generation id>.mp4` (deleted with the story).
+- **Published version** (the box under every finished video): *Make published version…* opens a panel that starts
+  from **Settings** (below): for the intro and the outro, *From Settings*, *None*, or *Another file, for this video
+  only* (choose or drop a video or image; it is kept with this published version, Settings stay as they are), the
+  seconds of an image, how many times a video outro plays, and the fades. Its *Make published version* plays intro,
+  video and outro as one MP4. It takes a few seconds (DEV) to about a minute (FULL); nothing goes to ComfyUI. Then
+  *Play* shows it here, the arrow downloads it, the bin deletes it, and *Remake…* opens the panel again with what it
+  last used. The line above says what it was made with ("own choices" when they differ from Settings). A line in
+  amber says when Settings changed since (only for one made with Settings' choices). Deleting the generation deletes
+  its published version too. Not offered for square videos. Files: `data/published/<story id>/<generation id>.mp4`,
+  its own files in `<generation id>-parts/` (deleted with the story).
 - **Join with another story's take** (the two-boxes button on a finished video): pick a story in the same project (it
   opens on the next story by code) and one of its finished takes (the one that runs to its last segment first, then
   the best rated, then the newest; the preview shows its end). *This story's take plays first* is ticked by default.
@@ -570,18 +574,20 @@ kept in this browser until cleared. Nothing is sent anywhere.
 
 **Settings** in the top bar opens `/settings`, for every project and story:
 
-- **Intro and outro**, one pair for landscape videos (3:2, 16:9, 4:3) and one for portrait videos (2:3, 9:16, 3:4).
-  *Upload video*, or dropping a video file on its box (MP4, MOV, WebM, M4V or MKV, with an upload percentage), sets
-  one; *Replace* and *Remove* change it.
-  Each shows a player and its length, size and file size, with a warning when its shape does not match its column. A
-  published version needs at least one of the pair; one that is missing is left out.
+- **Intro and outro**, one pair for landscape videos (3:2, 16:9, 4:3) and one for portrait videos (2:3, 9:16, 3:4),
+  each a video (MP4, MOV, WebM, M4V, MKV) or a still image (PNG, JPG, WebP). *Upload*, or dropping a file on its box
+  (with an upload percentage), sets one; *Replace* and *Remove* change it. Each shows its player or picture, length,
+  size and file size, with a warning when its shape does not match its column. An image has **Show for N seconds**
+  (0.5-60, 3 unless changed). A published version needs at least one of the pair; one that is missing is left out.
 - **Fade in from black** and **Fade out to black** (off by default, 0.1-10 s, 1 s unless changed): over the whole
   published video, from the start of the intro to the end of the last outro, sound too.
-- **Play the outro N times** (1-20, per orientation): for outros made as loops. The total length is shown beside it.
+- **Play the outro N times** (1-20, per orientation): for video outros made as loops. The total length is shown beside
+  it. An image outro shows once, for its seconds.
 
-The published version takes the intro's size (else the outro's), so all published videos of one orientation share it;
-the video is scaled to fit, with black bars when its shape differs (a 3:2 video inside a 16:9 intro gets bars at the
-sides). It plays at 24 fps; a part without sound gets silence. Files: `data/branding/` (the clips, `branding.json`,
+The published version takes the size of the intro or outro video (else of the image, at most 1920 on its long side), so
+all published videos of one orientation share it; the video is scaled to fit, with black bars when its shape differs (a
+3:2 video inside a 16:9 intro gets bars at the sides). It plays at 24 fps; an image or a part without sound gets
+silence. Files: `data/branding/` (the clips, `branding.json`,
 `publish-options.json`).
 
 ### Dialogue view
