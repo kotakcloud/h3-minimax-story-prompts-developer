@@ -17,7 +17,7 @@ export default async function StoryStepPage({
   if (!story) notFound();
   // Imported stories only have the Video step.
   if (story.imported && step !== "video") redirect(storyPath(id, "video"));
-  // type-1 stories have no Cast step.
-  if (!storySteps(story).includes(step)) redirect(storyPath(id, "image"));
+  // type-1 stories have no Cast or Export step (an old link to Export opens the Video step).
+  if (!storySteps(story).includes(step)) redirect(storyPath(id, step === "export" ? "video" : "image"));
   return <Workshop storyId={id} step={step} />;
 }

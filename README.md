@@ -70,7 +70,8 @@ Pick the type next to the New story button (type-1 is preselected); it is set wh
 
 - **regular**: every step, as described above.
 - **type-1**: no Cast step, so the Gist step goes straight to the reference image, and *Write image prompt* and the frames
-  work from the gist. A title you type by hand is kept (AI steps may still set it until you do). *Frames from grid* is
+  work from the gist. No Export step either: *Progress: video* on the Prompts step goes straight to the Video step (an
+  old link to Export opens it too; *Import video file* is still on the Video step). A title you type by hand is kept (AI steps may still set it until you do). *Frames from grid* is
   hidden, and so is the note that Story V2 is proven only up to 8 s. A duplicate or an imported video file keeps the type.
 
 ### Video files (export and import)

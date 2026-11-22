@@ -4461,11 +4461,11 @@ The file stays in ComfyUI output: ${run.video.subfolder}\${run.video.filename}` 
                 )}
                 <button
                   type="button"
-                  onClick={() => goTo("export")}
+                  onClick={() => goTo(storySteps(story).includes("export") ? "export" : "video")}
                   disabled={story.segments.length === 0}
                   className="rounded-full bg-foreground px-5 py-2 text-sm font-medium text-background"
                 >
-                  Progress: export
+                  {storySteps(story).includes("export") ? "Progress: export" : "Progress: video"}
                 </button>
               </div>
             </div>
