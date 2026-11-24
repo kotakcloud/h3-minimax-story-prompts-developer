@@ -2,6 +2,7 @@
 
 import { useEffect, useRef, useState } from "react";
 import { CLIP_ACCEPT, ClipDropArea, ClipPreview, clipSeconds, isClipFile, uploadClip } from "@/components/publish-clip";
+import type { AppSettings } from "@/lib/app-settings";
 import type { Branding, BrandingClip, PublishOptions, Slot } from "@/lib/publish";
 
 const ORIENTATIONS = [
@@ -157,6 +158,62 @@ function ClipCard({
   );
 }
 
+// App-wide AI switches (lib/app-settings.ts).
+function AiSettings() {
+  const [settings, setSettings] = useState<AppSettings | null>(null);
+  const [note, setNote] = useState("");
+
+  useEffect(() => {
+    fetch("/api/app-settings")
+      .then((response) => response.json())
+      .then((data) => setSettings(data.settings || null))
+      .catch(() => setNote("Could not load the AI settings."));
+  }, []);
+
+  async function change(next: Partial<AppSettings>) {
+    setNote("Saving…");
+    try {
+      const response = await fetch("/api/app-settings", {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(next),
+      });
+      const data = await response.json();
+      if (!response.ok) throw new Error(data.error || "Could not save.");
+      setSettings(data.settings);
+      setNote("Saved.");
+    } catch (err) {
+      setNote(err instanceof Error ? err.message : "Could not save.");
+    }
+  }
+
+  return (
+    <section className="mb-6 rounded-2xl border border-line bg-card p-4">
+      <h2 className="text-sm font-medium uppercase tracking-wider text-muted">AI</h2>
+      {settings ? (
+        <label className="mt-3 flex items-start gap-2 text-sm">
+          <input
+            type="checkbox"
+            className="mt-1"
+            checked={settings.aiCaching}
+            onChange={(event) => void change({ aiCaching: event.target.checked })}
+          />
+          <span>
+            Enable AI prompt caching
+            <span className="mt-1 block text-xs text-muted">
+              Write H3 prompts sends one request per segment, each with the same long story context (title, gist, character
+              lock, location, layout, analysis, all frames). On, that shared context comes first and the segment&rsquo;s own
+              part last, so providers that cache a repeated start of a request (DeepSeek, Gemini, OpenAI…) charge less for it
+              and answer sooner. The content is the same either way; only the order changes. Off = the order used before.
+            </span>
+          </span>
+        </label>
+      ) : null}
+      {note && <p className="mt-2 text-xs text-muted">{note}</p>}
+    </section>
+  );
+}
+
 // A fade (in or out) of the whole published video: on/off and its length.
 function FadeSetting({
   label,
@@ -243,6 +300,8 @@ export default function SettingsPage() {
     <main className="mx-auto w-full max-w-6xl px-4 py-6 sm:px-6">
       <h1 className="text-lg font-semibold">Settings</h1>
       <p className="mb-6 text-xs text-muted">Apply to every project and story.</p>
+
+      <AiSettings />
 
       <section className="rounded-2xl border border-line bg-card p-4">
         <h2 className="text-sm font-medium uppercase tracking-wider text-muted">Intro &amp; outro</h2>

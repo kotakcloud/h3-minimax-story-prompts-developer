@@ -112,7 +112,7 @@ export async function chatCompletion(messages: ChatMessage[], options?: ChatOpti
     error?: { message?: string; code?: number | string; metadata?: { raw?: unknown; provider_name?: string; reasons?: unknown } };
     choices?: OpenRouterChoice[];
     model?: string;
-    usage?: { cost?: number };
+    usage?: { cost?: number; prompt_tokens?: number; prompt_tokens_details?: { cached_tokens?: number } };
   };
   try {
     response = await fetch(OPENROUTER_URL, {
@@ -143,7 +143,12 @@ export async function chatCompletion(messages: ChatMessage[], options?: ChatOpti
     throw error;
   }
   console.log(
-    `[openrouter] ${body.model && body.model !== models[0] ? `${model} -> answered by ${body.model}` : model} ${response.status} in ${((Date.now() - started) / 1000).toFixed(1)}s (max_tokens ${options?.maxTokens ?? 8000})`,
+    `[openrouter] ${body.model && body.model !== models[0] ? `${model} -> answered by ${body.model}` : model} ${response.status} in ${((Date.now() - started) / 1000).toFixed(1)}s (max_tokens ${options?.maxTokens ?? 8000})${
+      // How much of the request the provider served from its cache (AI prompt caching, Settings).
+      body.usage?.prompt_tokens
+        ? ` · input ${body.usage.prompt_tokens} tokens, ${body.usage.prompt_tokens_details?.cached_tokens ?? 0} cached`
+        : ""
+    }${typeof body.usage?.cost === "number" ? ` · $${body.usage.cost.toFixed(5)}` : ""}`,
   );
 
   // Charged even when the answer turns out unusable, so counted before any check.

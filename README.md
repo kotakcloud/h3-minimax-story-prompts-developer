@@ -322,6 +322,22 @@ The new story's AI cost starts with what the original's Gist, Cast, Image and Fr
 so it shows what that model's version really cost. Costs are split by step from 5 Nov 2026; calls before that are
 only in the original's total and are not carried over. Hover the AI cost in the story header to see the split.
 
+### AI prompt caching (Settings)
+
+*Write H3 prompts* sends one request per segment, each with the same long story context (about 8,000 tokens on a
+25-segment story). **Settings → AI → Enable AI prompt caching** (on unless changed, saved in `data/app-settings.json`)
+puts that shared context first and the segment's own instructions, storyboard lines, frame and camera last, so every
+segment's request, and its correction, starts with the same text. Providers that cache a repeated start of a request
+then charge less for that part and answer sooner. The content is the same either way; off restores the old order
+(segment instructions first).
+
+What it saves depends on where OpenRouter sends the request. Measured on 24 Nov 2026 with
+`deepseek/deepseek-v4-flash-0731` (served by "Cohere"): a request sent again identically had 7,936 of 7,994 input
+tokens cached and cost $0.00041 instead of $0.00088, but two *different* segments sent one after the other (with or
+without a pause) got no cache hit, and neither did `google/gemini-3.7-flash`. So with those routes the saving shows
+up on repeated requests (a re-run, a backup request), not yet across segments. The server log shows each call's
+cached tokens and cost: `[openrouter] … · input 7994 tokens, 7936 cached · $0.00041`.
+
 ### With another AI tool (copy and paste)
 
 Every AI step can be answered by hand in any chat tool (ChatGPT, Gemini, Claude…) instead of the app's OpenRouter

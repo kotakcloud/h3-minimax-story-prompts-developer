@@ -22,6 +22,7 @@ import { isFreshShot, storyboardInstructions, type GridFeed } from "@/lib/grid";
 import { cameraInstruction, cameraMisses, cameraRequirement } from "@/lib/camera";
 import type { BreakdownResult, PromptSegment, StoryLocation } from "@/lib/types";
 import { withOtherTool } from "@/lib/other-ai";
+import { readAppSettings } from "@/lib/app-settings";
 
 export const maxDuration = 300;
 
@@ -185,6 +186,7 @@ async function handlePost(request: Request) {
         ? await readPromptWithFormats("prompts/h3-ref2va-system.md", tips)
         : await readPrompt("prompts/h3-t2va-system.md", tips);
     const analysis = analysisBlock(body.analysis);
+    const { aiCaching: caching } = await readAppSettings();
     const perFrame = await Promise.all(
       breakdown.frames.map(async (frame, index) => {
         // A cut (or the first segment) starts a fresh shot; everything else continues the take.
@@ -242,16 +244,36 @@ async function handlePost(request: Request) {
               `CHARACTER LOCK:\n${JSON.stringify(breakdown.characters, null, 2)}`,
             ];
         const camera = cameraInstruction(frames[index] || {});
-        const user = [
-          ...lines,
-          ...(storyboard.length ? ["", ...storyboard] : []),
-          ...(analysis ? ["", `STORY ANALYSIS:\n${analysis}`] : []),
-          "",
-          `ALL FRAMES (context only):\n${JSON.stringify(breakdown.frames, null, 2)}`,
-          "",
-          `FRAMES (write this one only):\n${JSON.stringify([frame], null, 2)}`,
-          ...(camera ? ["", cameraRequirement(camera)] : []),
-        ].join("\n");
+        // The lines before the first blank one are this segment's own instructions; the rest is the story context,
+        // the same for every segment.
+        const head = lines.slice(0, lines.indexOf(""));
+        const thisFrame = `FRAMES (write this one only):\n${JSON.stringify([frame], null, 2)}`;
+        const allFrames = `ALL FRAMES (context only):\n${JSON.stringify(breakdown.frames, null, 2)}`;
+        const user = caching
+          ? // AI prompt caching (Settings): the shared story context first, this segment's part last, so every
+            // segment's request (and its correction) starts with the same long text a provider can cache.
+            [
+              ...lines.slice(lines.indexOf("") + 1),
+              ...(analysis ? ["", `STORY ANALYSIS:\n${analysis}`] : []),
+              "",
+              allFrames,
+              "",
+              ...head,
+              ...(storyboard.length ? ["", ...storyboard] : []),
+              "",
+              thisFrame,
+              ...(camera ? ["", cameraRequirement(camera)] : []),
+            ].join("\n")
+          : [
+              ...lines,
+              ...(storyboard.length ? ["", ...storyboard] : []),
+              ...(analysis ? ["", `STORY ANALYSIS:\n${analysis}`] : []),
+              "",
+              allFrames,
+              "",
+              thisFrame,
+              ...(camera ? ["", cameraRequirement(camera)] : []),
+            ].join("\n");
         // "… with another AI tool" in one chat: from the second segment on, only what is new for this one (its own
         // instructions, storyboard lines, frame and camera); the rules and the story context were in the first message.
         const contextNames = [
@@ -262,8 +284,6 @@ async function handlePost(request: Request) {
           ...(analysis ? ["STORY ANALYSIS"] : []),
           "ALL FRAMES",
         ];
-        const head = lines.slice(0, lines.indexOf(""));
-        const thisFrame = `FRAMES (write this one only):\n${JSON.stringify([frame], null, 2)}`;
         const sameChat = [
           `Next segment, same task: the instructions and story context from my first message in this chat still apply and are not repeated (${contextNames.join(", ")}).`,
           "",
