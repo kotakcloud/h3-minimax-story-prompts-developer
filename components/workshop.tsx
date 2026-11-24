@@ -7,6 +7,7 @@ import { useLoggedFetch } from "@/components/debug-log";
 import { IconButton, IconLink, Icons } from "@/components/icons";
 import { DialogueView, type PromptParts } from "@/components/dialogue-view";
 import { ImportVideoFile } from "@/components/import-video-file";
+import { OtherAiButton, runWithOtherAi, useOtherAi } from "@/components/other-ai";
 import { ImportedDetails } from "@/components/imported-details";
 import { Lightbox, type Slide } from "@/components/lightbox";
 import { LoraDialog } from "@/components/lora-dialog";
@@ -336,6 +337,19 @@ function costTooltip(cost: StoryCost): string {
   return lines.join("\n");
 }
 
+// The routes that ask an AI (each also answers "… with another AI tool": lib/other-ai.ts).
+const AI_PATHS = new Set([
+  "/api/analyze",
+  "/api/cast",
+  "/api/image-prompt",
+  "/api/breakdown",
+  "/api/grid/frames",
+  "/api/frames/split",
+  "/api/prompts",
+  "/api/prompts/translate",
+  "/api/prompts/update",
+]);
+
 // The step whose work an AI API does, for the per-step AI cost.
 function apiStep(url: string): StoryStep | null {
   const path = url.split("?")[0];
@@ -403,18 +417,38 @@ export function Workshop({
   const loggedFetch = useLoggedFetch();
   // Every request from a story's page names the story, so the server can add AI costs to it, and the step the call
   // belongs to (by its API; else the step on screen), so costs are also kept per step.
+  // "… with another AI tool": while otherMode is set (viaOther), the AI steps' requests go through the copy/paste panel
+  // (components/other-ai.tsx) instead of the app's own AI; everything after the answer stays the same.
+  const otherAi = useOtherAi();
+  const askOther = otherAi.ask;
+  const otherMode = useRef(false);
   const request = useCallback(
-    (url: string, init: RequestInit = {}) =>
-      loggedFetch(url, {
-        ...init,
-        headers: {
-          ...(init.headers as Record<string, string> | undefined),
-          "X-Story-Id": storyId,
-          "X-Story-Step": apiStep(url) || step,
-        },
-      }),
-    [loggedFetch, storyId, step],
+    (url: string, init: RequestInit = {}) => {
+      const send = (body: RequestInit["body"]) =>
+        loggedFetch(url, {
+          ...init,
+          body,
+          headers: {
+            ...(init.headers as Record<string, string> | undefined),
+            "X-Story-Id": storyId,
+            "X-Story-Step": apiStep(url) || step,
+          },
+        });
+      if (!otherMode.current || !AI_PATHS.has(url.split("?")[0]) || typeof init.body !== "string") return send(init.body);
+      const base = JSON.parse(init.body) as Record<string, unknown>;
+      return runWithOtherAi((other) => send(JSON.stringify({ ...base, other })), askOther);
+    },
+    [loggedFetch, storyId, step, askOther],
   );
+  // Runs an AI step (or a chain of them) answered by another AI tool.
+  const viaOther = async (run: () => unknown) => {
+    otherMode.current = true;
+    try {
+      await run();
+    } finally {
+      otherMode.current = false;
+    }
+  };
   const [aiCost, setAiCost] = useState<StoryCost | null>(null);
   const [story, setStory] = useState<Story | null>(null);
   const [stories, setStories] = useState<StorySummary[]>([]);
@@ -635,6 +669,8 @@ export function Workshop({
   const [cutOnNextPanel, setCutOnNextPanel] = useState(() => typeof window === "undefined" || readCutOnNextPanel());
   // The frame whose Split choices are open.
   const [splitFor, setSplitFor] = useState<string | null>(null);
+  // Split with another AI tool (copy the prompt, paste the reply) instead of the app's own AI.
+  const [splitOther, setSplitOther] = useState(false);
   // Split frame: let the AI cut long spoken lines between the new frames too (off each time the chooser opens).
   const [splitDialogue, setSplitDialogue] = useState(false);
   const [hibernateTick, setHibernateTick] = useState(() => typeof window !== "undefined" && readHibernateTick(storyId));
@@ -3358,6 +3394,7 @@ The file stays in ComfyUI output: ${run.video.subfolder}\${run.video.filename}` 
                         ? "Analyse & extract again"
                         : "Analyse & extract cast"}
                 </button>
+                <OtherAiButton onClick={() => void viaOther(runAnalyzeAndCast)} disabled={busy !== null || !story.gist.trim()} />
                 <button
                   type="button"
                   onClick={() => goTo("image")}
@@ -3438,6 +3475,7 @@ The file stays in ComfyUI output: ${run.video.subfolder}\${run.video.filename}` 
                   >
                     {busy === "analyze" ? "Analysing…" : "Analyse story"}
                   </button>
+                  <OtherAiButton onClick={() => void viaOther(reanalyze)} disabled={busy !== null || !story.gist.trim()} />
                 </div>
               )
             )}
@@ -3468,6 +3506,7 @@ The file stays in ComfyUI output: ${run.video.subfolder}\${run.video.filename}` 
                   >
                     {busy === "cast" ? "Extracting…" : castComment.trim() ? "Apply comment" : "Extract fresh"}
                   </button>
+                  <OtherAiButton onClick={() => void viaOther(() => runCast(castComment))} disabled={busy !== null} className="py-2" />
                   <button
                     type="button"
                     onClick={() => setCastCommentOpen(false)}
@@ -3551,6 +3590,10 @@ The file stays in ComfyUI output: ${run.video.subfolder}\${run.video.filename}` 
                       ? "Rewrite image prompt"
                       : "Write image prompt"}
                 </button>
+                <OtherAiButton
+                  onClick={() => void viaOther(runImagePrompt)}
+                  disabled={busy !== null || (story.storyType === "type-1" ? !story.gist.trim() : story.characters.length === 0)}
+                />
                 <button
                   type="button"
                   onClick={() => {
@@ -3951,6 +3994,7 @@ The file stays in ComfyUI output: ${run.video.subfolder}\${run.video.filename}` 
                   {Icons.plus}
                 </IconButton>
                 {selectedGrid(story) && story.storyType !== "type-1" && (
+                  <>
                   <button
                     type="button"
                     onClick={() => {
@@ -3969,6 +4013,21 @@ The file stays in ComfyUI output: ${run.video.subfolder}\${run.video.filename}` 
                   >
                     {busy === "breakdown" ? "Reading the grid…" : "Frames from grid"}
                   </button>
+                  <OtherAiButton
+                    onClick={() => {
+                      if (
+                        story.frames.length === 0 ||
+                        window.confirm(
+                          "Replace the current frames with one frame per grid panel? This clears the prompts and updates the character looks to match the grid.",
+                        )
+                      ) {
+                        void viaOther(runGridFrames);
+                      }
+                    }}
+                    disabled={busy !== null}
+                    label="Frames from grid with another AI tool"
+                  />
+                  </>
                 )}
                 {story.analysis?.beats?.length ? (
                   <button
@@ -4007,6 +4066,17 @@ The file stays in ComfyUI output: ${run.video.subfolder}\${run.video.filename}` 
                       ? "Break into frames again"
                       : "Break into frames"}
                 </button>
+                <OtherAiButton
+                  onClick={() => {
+                    if (
+                      story.frames.length === 0 ||
+                      window.confirm("Break the story into frames again? This replaces the current frames and clears the prompts.")
+                    ) {
+                      void viaOther(runBreakdown);
+                    }
+                  }}
+                  disabled={busy !== null || !story.gist.trim()}
+                />
                 <button
                   type="button"
                   onClick={() => {
@@ -4159,7 +4229,7 @@ The file stays in ComfyUI output: ${run.video.subfolder}\${run.video.filename}` 
                             <button
                               key={parts ?? "auto"}
                               type="button"
-                              onClick={() => void splitFrame(frame.id, parts)}
+                              onClick={() => void (splitOther ? viaOther(() => splitFrame(frame.id, parts)) : splitFrame(frame.id, parts))}
                               title={parts ? `${parts} frames` : "The AI chooses 2 to 4 frames"}
                               className="rounded-full border border-line px-2.5 py-1 text-foreground"
                             >
@@ -4172,6 +4242,13 @@ The file stays in ComfyUI output: ${run.video.subfolder}\${run.video.filename}` 
                           >
                             <input type="checkbox" checked={splitDialogue} onChange={(event) => setSplitDialogue(event.target.checked)} />
                             Split the dialogue too
+                          </label>
+                          <label
+                            className="ml-1 flex items-center gap-1.5"
+                            title="Answer this split with another AI tool: copy the prompt into ChatGPT, Gemini, Claude… and paste its reply back. No API call."
+                          >
+                            <input type="checkbox" checked={splitOther} onChange={(event) => setSplitOther(event.target.checked)} />
+                            with another AI tool
                           </label>
                           <button type="button" onClick={() => setSplitFor(null)} className="px-1.5 py-1">
                             Cancel
@@ -4394,6 +4471,10 @@ The file stays in ComfyUI output: ${run.video.subfolder}\${run.video.filename}` 
                   >
                     {busy === "translate" ? "Translating…" : "Language version"}
                   </button>
+                  <OtherAiButton
+                    onClick={() => void viaOther(runTranslate)}
+                    disabled={busy !== null || story.segments.length === 0 || !dialogueLanguage.trim()}
+                  />
                 </span>
                 <button
                   type="button"
@@ -4459,6 +4540,14 @@ The file stays in ComfyUI output: ${run.video.subfolder}\${run.video.filename}` 
                     {Icons.refresh}
                   </IconButton>
                 )}
+                <OtherAiButton
+                  onClick={() => void viaOther(runPrompts)}
+                  disabled={
+                    busy !== null ||
+                    (story.segments.length === 0 ? story.frames.length === 0 && !story.analysis?.beats?.length : story.frames.length === 0)
+                  }
+                  label={story.segments.length === 0 ? "with another AI tool" : "Regenerate with another AI tool"}
+                />
                 <button
                   type="button"
                   onClick={() => goTo(storySteps(story).includes("export") ? "export" : "video")}
@@ -6194,8 +6283,16 @@ The file stays in ComfyUI output: ${run.video.subfolder}\${run.video.filename}` 
           if (busy !== "update") setUpdateOpen(false);
         }}
         onPreview={previewUpdate}
+        onPreviewOther={async (comment: string, ids: string[]) => {
+          let result: PromptSegment[] = [];
+          await viaOther(async () => {
+            result = await previewUpdate(comment, ids);
+          });
+          return result;
+        }}
         onApply={applyUpdate}
       />
+      {otherAi.panel}
     </div>
   );
 }

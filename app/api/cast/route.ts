@@ -3,6 +3,7 @@ import { chatJson } from "@/lib/openrouter";
 import { parseModelChain } from "@/lib/models";
 import { analysisBlock, readPrompt } from "@/lib/prompts";
 import type { Character, StoryLocation } from "@/lib/types";
+import { withOtherTool } from "@/lib/other-ai";
 
 export const maxDuration = 120;
 
@@ -44,7 +45,10 @@ function normalize(data: unknown): { title: string; characters: Character[]; loc
   return { title: asString(raw.title, "Untitled story"), characters, location };
 }
 
-export async function POST(request: Request) {
+// Also answers "… with another AI tool" (lib/other-ai.ts).
+export const POST = withOtherTool(handlePost);
+
+async function handlePost(request: Request) {
   try {
     const body = (await request.json()) as {
       gist?: string;

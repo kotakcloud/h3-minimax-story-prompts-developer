@@ -4,6 +4,7 @@ import { parseModelChain } from "@/lib/models";
 import { analysisBlock, readPrompt } from "@/lib/prompts";
 import type { Character, StoryLocation } from "@/lib/types";
 import { DEFAULT_IMAGE_SETTINGS, IMAGE_ASPECT_RATIOS } from "@/lib/types";
+import { withOtherTool } from "@/lib/other-ai";
 
 export const maxDuration = 120;
 
@@ -11,7 +12,10 @@ function asString(value: unknown, fallback = ""): string {
   return typeof value === "string" ? value.trim() : fallback;
 }
 
-export async function POST(request: Request) {
+// Also answers "… with another AI tool" (lib/other-ai.ts).
+export const POST = withOtherTool(handlePost);
+
+async function handlePost(request: Request) {
   try {
     const body = (await request.json()) as {
       gist?: string;

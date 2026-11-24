@@ -4,6 +4,7 @@ import { parseModelChain } from "@/lib/models";
 import { readPromptWithFormats } from "@/lib/prompts";
 import type { StoryAnalysis, StoryBeat } from "@/lib/types";
 import { STORY_FORMATS } from "@/lib/types";
+import { withOtherTool } from "@/lib/other-ai";
 
 export const maxDuration = 120;
 
@@ -48,7 +49,10 @@ function normalize(data: unknown): StoryAnalysis {
   };
 }
 
-export async function POST(request: Request) {
+// Also answers "… with another AI tool" (lib/other-ai.ts).
+export const POST = withOtherTool(handlePost);
+
+async function handlePost(request: Request) {
   try {
     const body = (await request.json()) as { gist?: string; model?: string };
     // The story's OpenRouter model chain; blank = the .env default.

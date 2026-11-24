@@ -21,6 +21,7 @@ import {
 import { isFreshShot, storyboardInstructions, type GridFeed } from "@/lib/grid";
 import { cameraInstruction, cameraMisses, cameraRequirement } from "@/lib/camera";
 import type { BreakdownResult, PromptSegment, StoryLocation } from "@/lib/types";
+import { withOtherTool } from "@/lib/other-ai";
 
 export const maxDuration = 300;
 
@@ -117,7 +118,10 @@ function normalize(data: unknown, fallback: BreakdownResult): PromptSegment[] {
   return segments;
 }
 
-export async function POST(request: Request) {
+// Also answers "… with another AI tool" (lib/other-ai.ts).
+export const POST = withOtherTool(handlePost);
+
+async function handlePost(request: Request) {
   try {
     const body = (await request.json()) as {
       gist?: string;
@@ -248,9 +252,9 @@ export async function POST(request: Request) {
           `FRAMES (write this one only):\n${JSON.stringify([frame], null, 2)}`,
           ...(camera ? ["", cameraRequirement(camera)] : []),
         ].join("\n");
-        const generate = async (request: string) => {
+        const generate = async (request: string, label: string) => {
           const data = await withBackupRequest(
-            () => chatJson(system, request, { maxTokens: 6000, timeoutMs: 180_000, models: chain.models }),
+            () => chatJson(system, request, { maxTokens: 6000, timeoutMs: 180_000, models: chain.models, label }),
             BACKUP_AFTER_MS,
             frame.id,
           );
@@ -263,7 +267,8 @@ export async function POST(request: Request) {
             ? segments.map((segment) => ({ ...segment, prompt: ensureContinuousOpener(segment.prompt) }))
             : segments;
         };
-        const segments = await generate(user);
+        const which = `segment ${index + 1} of ${breakdown.frames.length}`;
+        const segments = await generate(user, which);
         // One retry when the prompt still asks H3 to draw text (thought bubbles, captions…)
         // or, in Story V2 style, still carries timestamps or names a subject who is not in the shot.
         const hits = segments.flatMap((segment) => onScreenTextMentions(segment.prompt));
@@ -303,7 +308,7 @@ export async function POST(request: Request) {
         ].filter(Boolean);
         return generate(`${user}
 
-${fixes.join("\n\n")}`);
+${fixes.join("\n\n")}`, `${which} (a correction)`);
       }),
     );
     return NextResponse.json({ segments: perFrame.flat() });

@@ -5,6 +5,7 @@ import { chatJson } from "@/lib/openrouter";
 import { clampDuration } from "@/lib/parse";
 import { analysisBlock, readPrompt } from "@/lib/prompts";
 import type { Character, Frame } from "@/lib/types";
+import { withOtherTool } from "@/lib/other-ai";
 
 type Part = { title: string; summary: string; duration: number };
 
@@ -66,7 +67,10 @@ function problems(parts: Part[], original: string, wanted: number | null, splitD
 }
 
 // POST — one frame split into consecutive frames by the AI; the app checks that every spoken line survived.
-export async function POST(request: Request) {
+// Also answers "… with another AI tool" (lib/other-ai.ts).
+export const POST = withOtherTool(handlePost);
+
+async function handlePost(request: Request) {
   try {
     const body = (await request.json()) as {
       frame?: Frame;
@@ -118,7 +122,7 @@ export async function POST(request: Request) {
       const fix = `CORRECTION: your previous answer was wrong: ${issues.join("; ")}. Answer again with every ${
         splitDialogue ? "spoken word" : "spoken line"
       } of the frame exactly once, word for word, in order.`;
-      parts = asParts(await chatJson(system, `${user}\n\n${fix}`, { maxTokens: 4000, models: chain.models }));
+      parts = asParts(await chatJson(system, `${user}\n\n${fix}`, { maxTokens: 4000, models: chain.models, label: "a correction of the split" }));
       issues = problems(parts, frame.summary, wanted, splitDialogue);
       if (issues.length) {
         return NextResponse.json({ error: `The split did not keep the frame intact (${issues.join("; ")}). Try again.` }, { status: 502 });

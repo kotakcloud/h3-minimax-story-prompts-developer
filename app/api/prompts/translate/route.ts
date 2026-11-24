@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { parseModelChain } from "@/lib/models";
 import { chatJson } from "@/lib/openrouter";
+import { withOtherTool } from "@/lib/other-ai";
 
 export const maxDuration = 180;
 
@@ -21,7 +22,10 @@ Rules:
 - Never use double quotes or angle brackets.`;
 
 // Copies prompts with only their spoken lines translated: the shots, camera and panels stay identical.
-export async function POST(request: Request) {
+// Also answers "… with another AI tool" (lib/other-ai.ts).
+export const POST = withOtherTool(handlePost);
+
+async function handlePost(request: Request) {
   try {
     const body = (await request.json()) as {
       segments?: { id?: string; duration?: number; prompt?: string; panel?: number; join?: string }[];

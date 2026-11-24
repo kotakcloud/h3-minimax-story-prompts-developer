@@ -322,6 +322,32 @@ The new story's AI cost starts with what the original's Gist, Cast, Image and Fr
 so it shows what that model's version really cost. Costs are split by step from 5 Nov 2026; calls before that are
 only in the original's total and are not carried over. Hover the AI cost in the story header to see the split.
 
+### With another AI tool (copy and paste)
+
+Every AI step can be answered by hand in any chat tool (ChatGPT, Gemini, Claude…) instead of the app's OpenRouter
+model: to try another model on the same prompt, use a chat subscription instead of API credit, or get past a model
+that refuses or times out. Nothing is spent through the app's key.
+
+- **Where:** a dashed **↗ with another AI tool** button next to each AI button: *Analyse & extract* and *Analyse story*
+  (Cast step; the Gist step for regular stories), the cast comment box, *Write image prompt*, *Break into frames*,
+  *Frames from grid*, *Write H3 prompts* / *Regenerate*, *Language version*; **↗ Preview with another AI tool** in
+  *Update with comment*; and a **with another AI tool** tick in a frame's *Split into* row.
+- **Three steps** in the panel that opens: *Copy prompt* (its size is shown; some chats have limits), paste it into any
+  chat, paste the whole reply back into *Its answer* and click *Use this answer*. *Which tool answered* is optional and
+  remembered in this browser.
+- **Pictures:** *Frames from grid* sends the grid picture. The panel lists it under "Also attach this picture" (click
+  to download) and the copied text names it; every other step says "No pictures to attach".
+- **Several prompts in a row:** a step that asks the AI more than once opens the panel once per prompt, titled with
+  what it is ("Segment 3 of 12", "(a correction)" when the app asks again after a reply that fails its checks, as it
+  does with its own AI). *Write H3 prompts* asks once per segment, so a long story means many pastes. The replies so
+  far are kept while the step runs; *Cancel* stops it with "Cancelled." and nothing is saved.
+- **The reply** goes through exactly the same checks and saving as the app's own AI. Chat text around the JSON and
+  ```json fences are fine; a reply with no JSON gives "The answer pasted has no complete JSON object in it" and nothing
+  is saved. No AI cost is recorded for it.
+
+Code: `lib/other-ai.ts` (server: `withOtherTool` wraps each AI route, `chatJson` uses the pasted reply for the exact
+prompt it was given) and `components/other-ai.tsx` (the panel and the button).
+
 ### Model boxes and models you add
 
 Every model box (the sidebar's, the Frames and Prompts ones, and the two next to *New story type*) is free text with a

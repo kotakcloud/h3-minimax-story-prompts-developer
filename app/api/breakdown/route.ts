@@ -5,6 +5,7 @@ import { clampDuration } from "@/lib/parse";
 import { MAX_FRAME_SECONDS, fitDuration } from "@/lib/dialogue";
 import { analysisBlock, readPromptWithFormats } from "@/lib/prompts";
 import type { BreakdownResult, Character, Frame, StoryLocation } from "@/lib/types";
+import { withOtherTool } from "@/lib/other-ai";
 
 export const maxDuration = 120;
 
@@ -51,7 +52,10 @@ function normalize(data: unknown, lockedCharacters: Character[]): BreakdownResul
   };
 }
 
-export async function POST(request: Request) {
+// Also answers "… with another AI tool" (lib/other-ai.ts).
+export const POST = withOtherTool(handlePost);
+
+async function handlePost(request: Request) {
   try {
     const body = (await request.json()) as {
       gist?: string;

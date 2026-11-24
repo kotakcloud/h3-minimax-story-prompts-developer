@@ -19,6 +19,7 @@ import {
 import { isFreshShot, storyboardInstructions, type GridFeed } from "@/lib/grid";
 import type { Character, Frame, PromptSegment } from "@/lib/types";
 import { cameraInstruction } from "@/lib/camera";
+import { withOtherTool } from "@/lib/other-ai";
 
 export const maxDuration = 300;
 
@@ -67,7 +68,10 @@ function normalize(data: unknown, targets: Target[]): PromptSegment[] {
   });
 }
 
-export async function POST(request: Request) {
+// Also answers "… with another AI tool" (lib/other-ai.ts).
+export const POST = withOtherTool(handlePost);
+
+async function handlePost(request: Request) {
   try {
     const body = (await request.json()) as {
       gist?: string;
@@ -185,7 +189,7 @@ export async function POST(request: Request) {
       ].filter(Boolean);
       segments = normalize(await chatJson(system, `${user}
 
-${fixes.join("\n\n")}`, { maxTokens: 16000, models: chain.models }), targets);
+${fixes.join("\n\n")}`, { maxTokens: 16000, models: chain.models, label: "a correction of the update" }), targets);
     }
     if (v2) {
       segments = segments.map((segment) =>

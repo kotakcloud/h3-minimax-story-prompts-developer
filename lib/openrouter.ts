@@ -1,6 +1,7 @@
 import { parseModelChain } from "./models";
 import { rememberModel } from "./custom-models";
 import { recordCost } from "./story-cost";
+import { otherAnswer, otherAnswerFailed, type OtherAttachment } from "./other-ai";
 
 const OPENROUTER_URL = "https://openrouter.ai/api/v1/chat/completions";
 export const DEFAULT_MODEL = "deepseek/deepseek-v4-flash-0731";
@@ -79,8 +80,17 @@ export function openRouterError(
 }
 
 // models: the story's validated chain (at most 3); empty or missing = the .env default.
-// images: data URLs attached to the user message (needs an image-capable model).
-export type ChatOptions = { maxTokens?: number; timeoutMs?: number; models?: string[]; images?: string[] };
+// images: data URLs attached to the user message (needs an image-capable model). attachments: the same images as the
+// owner can download them, with what the prompt calls them (for "… with another AI tool"). label: which of a step's
+// several calls this is ("segment 3 of 12"), shown in that panel.
+export type ChatOptions = {
+  maxTokens?: number;
+  timeoutMs?: number;
+  models?: string[];
+  images?: string[];
+  attachments?: OtherAttachment[];
+  label?: string;
+};
 
 const DEFAULT_TIMEOUT_MS = Number(process.env.OPENROUTER_TIMEOUT_MS) || 180_000;
 
@@ -157,6 +167,18 @@ export async function chatCompletion(messages: ChatMessage[], options?: ChatOpti
 }
 
 export async function chatJson(system: string, user: string, options?: ChatOptions): Promise<unknown> {
+  // "… with another AI tool": the reply pasted for this exact prompt instead of an API call (lib/other-ai.ts).
+  const pasted = otherAnswer(system, user, options?.attachments ?? [], options?.label);
+  if (pasted) {
+    try {
+      const { extractJson } = await import("./parse");
+      return extractJson(pasted.text);
+    } catch {
+      const message = `The answer pasted${options?.label ? ` for ${options.label}` : ""} has no complete JSON object in it. Copy the other tool's whole reply, from { to }.`;
+      otherAnswerFailed(message);
+      throw new Error(message);
+    }
+  }
   const userContent: ChatMessage["content"] = options?.images?.length
     ? [{ type: "text", text: user }, ...options.images.map((url) => ({ type: "image_url" as const, image_url: { url } }))]
     : user;

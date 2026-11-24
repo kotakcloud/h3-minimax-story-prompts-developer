@@ -5,6 +5,7 @@ import { chatJson } from "@/lib/openrouter";
 import { MAX_FRAME_SECONDS, fitDuration } from "@/lib/dialogue";
 import { analysisBlock, readPrompt } from "@/lib/prompts";
 import type { Character, Frame, StoryLocation } from "@/lib/types";
+import { withOtherTool } from "@/lib/other-ai";
 
 export const maxDuration = 180;
 
@@ -13,7 +14,10 @@ function asString(value: unknown): string {
 }
 
 // One frame per storyboard panel, written by a model that looks at the grid picture.
-export async function POST(request: Request) {
+// Also answers "… with another AI tool" (lib/other-ai.ts).
+export const POST = withOtherTool(handlePost);
+
+async function handlePost(request: Request) {
   try {
     const body = (await request.json()) as {
       gist?: string;
@@ -65,7 +69,18 @@ export async function POST(request: Request) {
 
     let data: unknown;
     try {
-      data = await chatJson(system, user, { maxTokens: 6000, models: chain.models, images: [dataUrl] });
+      data = await chatJson(system, user, {
+        maxTokens: 6000,
+        models: chain.models,
+        images: [dataUrl],
+        // The same picture for "… with another AI tool", as the browser can download it.
+        attachments: [
+          {
+            label: `the ${rows} x ${cols} storyboard grid (${image.filename})`,
+            url: `/api/image/view?${new URLSearchParams({ filename: image.filename, subfolder: image.subfolder || "", type: image.type || "output" })}`,
+          },
+        ],
+      });
     } catch (error) {
       const message = error instanceof Error ? error.message : String(error);
       throw new Error(

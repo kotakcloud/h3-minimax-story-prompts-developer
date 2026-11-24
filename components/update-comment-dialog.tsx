@@ -50,6 +50,7 @@ export function UpdateCommentDialog({
   busy,
   onClose,
   onPreview,
+  onPreviewOther,
   onApply,
 }: {
   open: boolean;
@@ -58,6 +59,8 @@ export function UpdateCommentDialog({
   busy: boolean;
   onClose: () => void;
   onPreview: (comment: string, ids: string[]) => Promise<PromptSegment[]>;
+  // The same preview, answered by another AI tool (copy the prompt, paste the reply).
+  onPreviewOther?: (comment: string, ids: string[]) => Promise<PromptSegment[]>;
   onApply: (updated: PromptSegment[]) => Promise<void>;
 }) {
   const [comment, setComment] = useState("");
@@ -106,11 +109,11 @@ export function UpdateCommentDialog({
     );
   }
 
-  async function preview() {
+  async function preview(other = false) {
     setFailure("");
     let updated: PromptSegment[];
     try {
-      updated = await onPreview(comment.trim(), selected);
+      updated = await (other && onPreviewOther ? onPreviewOther : onPreview)(comment.trim(), selected);
     } catch (error) {
       setFailure(error instanceof Error ? error.message : "Prompt update failed.");
       return;
@@ -243,6 +246,19 @@ export function UpdateCommentDialog({
           >
             {busy && !showingDiffs ? "Generating preview…" : "Preview diffs"}
           </button>
+          {onPreviewOther && (
+            <button
+              type="button"
+              disabled={busy || !comment.trim() || selected.length === 0}
+              onClick={() => {
+                void preview(true).catch(() => undefined);
+              }}
+              title="The same preview, answered by another AI tool: copy the prompt into ChatGPT, Gemini, Claude… and paste its reply back. No API call."
+              className="rounded-full border border-dashed border-line px-4 py-2 text-sm text-muted hover:border-accent hover:text-foreground disabled:opacity-50"
+            >
+              ↗ Preview with another AI tool
+            </button>
+          )}
           <button
             type="button"
             disabled={busy || !showingDiffs || accepted.length === 0}
