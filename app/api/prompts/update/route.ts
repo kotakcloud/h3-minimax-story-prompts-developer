@@ -189,7 +189,14 @@ async function handlePost(request: Request) {
       ].filter(Boolean);
       segments = normalize(await chatJson(system, `${user}
 
-${fixes.join("\n\n")}`, { maxTokens: 16000, models: chain.models, label: "a correction of the update" }), targets);
+${fixes.join("\n\n")}`, {
+          maxTokens: 16000,
+          models: chain.models,
+          label: "a correction of the update",
+          short: `A correction of your previous answer in this chat (same prompts, same rules):\n\n${fixes.join("\n\n")}`,
+        }),
+        targets,
+      );
     }
     if (v2) {
       segments = segments.map((segment) =>

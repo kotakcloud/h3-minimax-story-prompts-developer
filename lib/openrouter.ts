@@ -82,7 +82,8 @@ export function openRouterError(
 // models: the story's validated chain (at most 3); empty or missing = the .env default.
 // images: data URLs attached to the user message (needs an image-capable model). attachments: the same images as the
 // owner can download them, with what the prompt calls them (for "… with another AI tool"). label: which of a step's
-// several calls this is ("segment 3 of 12"), shown in that panel.
+// several calls this is ("segment 3 of 12"), shown in that panel. short: the same request for a chat that already has
+// the step's earlier prompts (only what is new); offered there from the second prompt on.
 export type ChatOptions = {
   maxTokens?: number;
   timeoutMs?: number;
@@ -90,6 +91,7 @@ export type ChatOptions = {
   images?: string[];
   attachments?: OtherAttachment[];
   label?: string;
+  short?: string;
 };
 
 const DEFAULT_TIMEOUT_MS = Number(process.env.OPENROUTER_TIMEOUT_MS) || 180_000;
@@ -168,7 +170,7 @@ export async function chatCompletion(messages: ChatMessage[], options?: ChatOpti
 
 export async function chatJson(system: string, user: string, options?: ChatOptions): Promise<unknown> {
   // "… with another AI tool": the reply pasted for this exact prompt instead of an API call (lib/other-ai.ts).
-  const pasted = otherAnswer(system, user, options?.attachments ?? [], options?.label);
+  const pasted = otherAnswer(system, user, options?.attachments ?? [], options?.label, options?.short);
   if (pasted) {
     try {
       const { extractJson } = await import("./parse");

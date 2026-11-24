@@ -342,6 +342,13 @@ that refuses or times out. Nothing is spent through the app's key.
   what it is ("Segment 3 of 12", "(a correction)" when the app asks again after a reply that fails its checks, as it
   does with its own AI). *Write H3 prompts* asks once per segment, so a long story means many pastes. The replies so
   far are kept while the step runs; *Cancel* stops it with "Cancelled." and nothing is saved.
+- **Short prompts in the same chat:** from the second prompt of *Write H3 prompts* on, the panel offers **Short: same
+  chat** (picked by default) and **Full: new chat**. Short leaves out the rules and the story context already sent in
+  the first prompt (title, gist, character lock, location, layout, analysis, all frames: it names them) and keeps only
+  what is new: that segment's own instructions, storyboard lines, frame and camera (about 900 characters instead of
+  about 29,000 for a 25-segment story). A correction sends just the fixes with the segment's instructions and frame.
+  The corrections of *Split* and *Update with comment* are short too. Paste Short only in the chat that already has
+  the step's earlier prompts; in a new chat, use Full.
 - **The reply** goes through exactly the same checks and saving as the app's own AI. Chat text around the JSON and
   ```json fences are fine; a reply with no JSON gives "The answer pasted has no complete JSON object in it" and nothing
   is saved. No AI cost is recorded for it.

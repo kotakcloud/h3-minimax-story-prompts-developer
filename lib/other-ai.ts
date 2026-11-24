@@ -18,6 +18,9 @@ export type OtherPrompt = {
   images: OtherAttachment[];
   // What this call is, for a step that asks several times ("segment 3 of 12", "correction").
   label?: string;
+  // A shorter text for the same chat as the step's earlier prompts: what is new, without the system instructions and
+  // the context already sent (only for calls whose route provides one).
+  short?: string;
   // Replies already pasted for this run.
   answered: number;
 };
@@ -51,20 +54,33 @@ class OtherPromptNeeded extends Error {
   }
 }
 
+// The short same-chat text, with the same end and format reminder as the full one.
+function otherShortText(short: string): string {
+  return `${short.trim()}\n\n===== END OF INPUT =====\nReply with the JSON object only: no explanation before or after it.`;
+}
+
 // Outside "another AI tool" mode: null (call the API). In it: the pasted reply for this exact prompt, or (none yet) the
-// prompt is kept for the panel and the call stops.
+// prompt is kept for the panel and the call stops. short: the route's shorter text for the same chat (see OtherPrompt).
 export function otherAnswer(
   system: string,
   user: string,
   images: OtherAttachment[] = [],
   label?: string,
+  short?: string,
 ): { text: string; tool: string } | null {
   const current = store.getStore();
   if (!current) return null;
   const key = promptKey(system, user, images);
   const text = current.answers[key];
   if (typeof text === "string") return { text, tool: current.tool };
-  current.pending ??= { key, prompt: otherPromptText(system, user, images), images, label, answered: Object.keys(current.answers).length };
+  current.pending ??= {
+    key,
+    prompt: otherPromptText(system, user, images),
+    images,
+    label,
+    ...(short ? { short: otherShortText(short) } : {}),
+    answered: Object.keys(current.answers).length,
+  };
   throw new OtherPromptNeeded();
 }
 

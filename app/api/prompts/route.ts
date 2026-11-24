@@ -252,9 +252,31 @@ async function handlePost(request: Request) {
           `FRAMES (write this one only):\n${JSON.stringify([frame], null, 2)}`,
           ...(camera ? ["", cameraRequirement(camera)] : []),
         ].join("\n");
-        const generate = async (request: string, label: string) => {
+        // "… with another AI tool" in one chat: from the second segment on, only what is new for this one (its own
+        // instructions, storyboard lines, frame and camera); the rules and the story context were in the first message.
+        const contextNames = [
+          "STORY TITLE",
+          "ORIGINAL GIST",
+          "CHARACTER LOCK",
+          ...(v2 || reference ? ["LOCATION", "<Picture 1> LAYOUT"] : []),
+          ...(analysis ? ["STORY ANALYSIS"] : []),
+          "ALL FRAMES",
+        ];
+        const head = lines.slice(0, lines.indexOf(""));
+        const thisFrame = `FRAMES (write this one only):\n${JSON.stringify([frame], null, 2)}`;
+        const sameChat = [
+          `Next segment, same task: the instructions and story context from my first message in this chat still apply and are not repeated (${contextNames.join(", ")}).`,
+          "",
+          ...head,
+          ...(storyboard.length ? ["", ...storyboard] : []),
+          "",
+          thisFrame,
+          ...(camera ? ["", cameraRequirement(camera)] : []),
+        ].join("\n");
+        const generate = async (request: string, label: string, shortRequest: string) => {
           const data = await withBackupRequest(
-            () => chatJson(system, request, { maxTokens: 6000, timeoutMs: 180_000, models: chain.models, label }),
+            () =>
+              chatJson(system, request, { maxTokens: 6000, timeoutMs: 180_000, models: chain.models, label, short: shortRequest }),
             BACKUP_AFTER_MS,
             frame.id,
           );
@@ -268,7 +290,7 @@ async function handlePost(request: Request) {
             : segments;
         };
         const which = `segment ${index + 1} of ${breakdown.frames.length}`;
-        const segments = await generate(user, which);
+        const segments = await generate(user, which, sameChat);
         // One retry when the prompt still asks H3 to draw text (thought bubbles, captions…)
         // or, in Story V2 style, still carries timestamps or names a subject who is not in the shot.
         const hits = segments.flatMap((segment) => onScreenTextMentions(segment.prompt));
@@ -306,9 +328,21 @@ async function handlePost(request: Request) {
             ? `CORRECTION: the prompt leaves out the owner's camera choice (${cameraMissing.join(", ")}). Name it plainly in the prompt.\n${cameraRequirement(camera)}`
             : "",
         ].filter(Boolean);
-        return generate(`${user}
+        return generate(
+          `${user}
 
-${fixes.join("\n\n")}`, `${which} (a correction)`);
+${fixes.join("\n\n")}`,
+          `${which} (a correction)`,
+          [
+            `A correction for ${which} (id "${frame.id}"), which you answered earlier in this chat: write that segment's prompt again with these fixes. Everything else from before still applies.`,
+            "",
+            ...head,
+            "",
+            fixes.join("\n\n"),
+            "",
+            thisFrame,
+          ].join("\n"),
+        );
       }),
     );
     return NextResponse.json({ segments: perFrame.flat() });

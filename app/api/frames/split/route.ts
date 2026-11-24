@@ -122,7 +122,14 @@ async function handlePost(request: Request) {
       const fix = `CORRECTION: your previous answer was wrong: ${issues.join("; ")}. Answer again with every ${
         splitDialogue ? "spoken word" : "spoken line"
       } of the frame exactly once, word for word, in order.`;
-      parts = asParts(await chatJson(system, `${user}\n\n${fix}`, { maxTokens: 4000, models: chain.models, label: "a correction of the split" }));
+      parts = asParts(
+        await chatJson(system, `${user}\n\n${fix}`, {
+          maxTokens: 4000,
+          models: chain.models,
+          label: "a correction of the split",
+          short: `A correction of your previous answer in this chat (same frame, same rules):\n\n${fix}`,
+        }),
+      );
       issues = problems(parts, frame.summary, wanted, splitDialogue);
       if (issues.length) {
         return NextResponse.json({ error: `The split did not keep the frame intact (${issues.join("; ")}). Try again.` }, { status: 502 });

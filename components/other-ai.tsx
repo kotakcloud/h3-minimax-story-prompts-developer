@@ -49,7 +49,11 @@ function OtherAiPanel({ prompt, onDone }: { prompt: OtherPrompt; onDone: (reply:
   const [answer, setAnswer] = useState("");
   const [tool, setTool] = useState(savedTool);
   const [copied, setCopied] = useState(false);
-  const words = prompt.prompt.trim().split(/\s+/).length;
+  // From the step's second prompt on, a shorter text for the same chat (only what is new) when the step offers one.
+  const canShorten = Boolean(prompt.short) && prompt.answered > 0;
+  const [useShort, setUseShort] = useState(canShorten);
+  const text = canShorten && useShort ? prompt.short! : prompt.prompt;
+  const words = text.trim().split(/\s+/).length;
 
   return (
     <div className="fixed inset-0 z-[95] flex items-center justify-center bg-black/70 p-4">
@@ -66,11 +70,36 @@ function OtherAiPanel({ prompt, onDone }: { prompt: OtherPrompt; onDone: (reply:
           its whole reply below. The app carries on exactly as if its own AI had answered.
           {prompt.answered > 0 && ` ${prompt.answered} answer${prompt.answered === 1 ? "" : "s"} already pasted for this step.`}
         </p>
+        {canShorten && (
+          <div className="mt-3 flex flex-wrap items-center gap-2 text-xs">
+            {(
+              [
+                [true, "Short: same chat", "Paste into the same chat as this step's earlier prompts: only what is new for this one."],
+                [false, "Full: new chat", "Everything again (rules and story context): for a new chat, or when the earlier ones went elsewhere."],
+              ] as const
+            ).map(([value, label, hint]) => (
+              <button
+                key={label}
+                type="button"
+                onClick={() => setUseShort(value)}
+                title={hint}
+                className={`rounded-full border px-3 py-1 ${useShort === value ? "border-accent bg-accent/15 text-foreground" : "border-line text-muted hover:text-foreground"}`}
+              >
+                {label}
+              </button>
+            ))}
+            <span className="text-muted">
+              {useShort
+                ? "Only what is new: paste it in the same chat as the earlier prompts of this step."
+                : "The whole prompt again: for a new chat."}
+            </span>
+          </div>
+        )}
         <div className="mt-3 flex flex-wrap items-center gap-3">
           <button
             type="button"
             onClick={() => {
-              void copyText(prompt.prompt).then(() => {
+              void copyText(text).then(() => {
                 setCopied(true);
                 window.setTimeout(() => setCopied(false), 1500);
               });
@@ -80,12 +109,13 @@ function OtherAiPanel({ prompt, onDone }: { prompt: OtherPrompt; onDone: (reply:
             {copied ? "Copied" : "Copy prompt"}
           </button>
           <span className="text-xs text-muted">
-            {prompt.prompt.length.toLocaleString()} characters, ~{words.toLocaleString()} words
+            {text.length.toLocaleString()} characters, ~{words.toLocaleString()} words
+            {canShorten && useShort && ` (the full one: ${prompt.prompt.length.toLocaleString()})`}
           </span>
         </div>
         <textarea
           readOnly
-          value={prompt.prompt}
+          value={text}
           onFocus={(event) => event.target.select()}
           className="mt-2 h-40 w-full shrink-0 resize-y rounded-lg border border-line bg-background p-2 font-mono text-xs text-foreground"
         />
