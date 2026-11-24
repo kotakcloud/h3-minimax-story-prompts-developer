@@ -328,7 +328,8 @@ Every AI step can be answered by hand in any chat tool (ChatGPT, Gemini, Claude�
 model: to try another model on the same prompt, use a chat subscription instead of API credit, or get past a model
 that refuses or times out. Nothing is spent through the app's key.
 
-- **Where:** a dashed **↗ with another AI tool** button next to each AI button: *Analyse & extract* and *Analyse story*
+- **Where:** a dashed **↗ … with another AI tool** button next to each AI button, named after its step (e.g. *↗ Language
+  version with another AI tool*, *↗ Regenerate prompts with another AI tool*): *Analyse & extract* and *Analyse story*
   (Cast step; the Gist step for regular stories), the cast comment box, *Write image prompt*, *Break into frames*,
   *Frames from grid*, *Write H3 prompts* / *Regenerate*, *Language version*; **↗ Preview with another AI tool** in
   *Update with comment*; and a **with another AI tool** tick in a frame's *Split into* row.

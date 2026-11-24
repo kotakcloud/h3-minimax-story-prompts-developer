@@ -3394,7 +3394,11 @@ The file stays in ComfyUI output: ${run.video.subfolder}\${run.video.filename}` 
                         ? "Analyse & extract again"
                         : "Analyse & extract cast"}
                 </button>
-                <OtherAiButton onClick={() => void viaOther(runAnalyzeAndCast)} disabled={busy !== null || !story.gist.trim()} />
+                <OtherAiButton
+                  onClick={() => void viaOther(runAnalyzeAndCast)}
+                  disabled={busy !== null || !story.gist.trim()}
+                  label="Analyse & extract with another AI tool"
+                />
                 <button
                   type="button"
                   onClick={() => goTo("image")}
@@ -3475,7 +3479,11 @@ The file stays in ComfyUI output: ${run.video.subfolder}\${run.video.filename}` 
                   >
                     {busy === "analyze" ? "Analysing…" : "Analyse story"}
                   </button>
-                  <OtherAiButton onClick={() => void viaOther(reanalyze)} disabled={busy !== null || !story.gist.trim()} />
+                  <OtherAiButton
+                    onClick={() => void viaOther(reanalyze)}
+                    disabled={busy !== null || !story.gist.trim()}
+                    label="Analyse with another AI tool"
+                  />
                 </div>
               )
             )}
@@ -3506,7 +3514,12 @@ The file stays in ComfyUI output: ${run.video.subfolder}\${run.video.filename}` 
                   >
                     {busy === "cast" ? "Extracting…" : castComment.trim() ? "Apply comment" : "Extract fresh"}
                   </button>
-                  <OtherAiButton onClick={() => void viaOther(() => runCast(castComment))} disabled={busy !== null} className="py-2" />
+                  <OtherAiButton
+                    onClick={() => void viaOther(() => runCast(castComment))}
+                    disabled={busy !== null}
+                    label={castComment.trim() ? "Apply comment with another AI tool" : "Extract fresh with another AI tool"}
+                    className="py-2"
+                  />
                   <button
                     type="button"
                     onClick={() => setCastCommentOpen(false)}
@@ -3592,6 +3605,7 @@ The file stays in ComfyUI output: ${run.video.subfolder}\${run.video.filename}` 
                 </button>
                 <OtherAiButton
                   onClick={() => void viaOther(runImagePrompt)}
+                  label={story.imagePrompt.trim() ? "Rewrite image prompt with another AI tool" : "Write image prompt with another AI tool"}
                   disabled={busy !== null || (story.storyType === "type-1" ? !story.gist.trim() : story.characters.length === 0)}
                 />
                 <button
@@ -4076,6 +4090,7 @@ The file stays in ComfyUI output: ${run.video.subfolder}\${run.video.filename}` 
                     }
                   }}
                   disabled={busy !== null || !story.gist.trim()}
+                  label={story.frames.length > 0 ? "Break into frames again with another AI tool" : "Break into frames with another AI tool"}
                 />
                 <button
                   type="button"
@@ -4473,6 +4488,7 @@ The file stays in ComfyUI output: ${run.video.subfolder}\${run.video.filename}` 
                   </button>
                   <OtherAiButton
                     onClick={() => void viaOther(runTranslate)}
+                    label="Language version with another AI tool"
                     disabled={busy !== null || story.segments.length === 0 || !dialogueLanguage.trim()}
                   />
                 </span>
@@ -4546,7 +4562,7 @@ The file stays in ComfyUI output: ${run.video.subfolder}\${run.video.filename}` 
                     busy !== null ||
                     (story.segments.length === 0 ? story.frames.length === 0 && !story.analysis?.beats?.length : story.frames.length === 0)
                   }
-                  label={story.segments.length === 0 ? "with another AI tool" : "Regenerate with another AI tool"}
+                  label={story.segments.length === 0 ? "Write H3 prompts with another AI tool" : "Regenerate prompts with another AI tool"}
                 />
                 <button
                   type="button"
