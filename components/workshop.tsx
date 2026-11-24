@@ -3292,30 +3292,46 @@ The file stays in ComfyUI output: ${run.video.subfolder}\${run.video.filename}` 
           </header>
 
           <nav className="flex flex-wrap gap-2 pb-3">
-            {storySteps(story).map((item) => (
-              <button
-                key={item}
-                type="button"
-                onClick={() => goTo(item)}
-                title={
-                  item === "frames" && !story.framesApproved
-                    ? "The AI wrote these frames: review and approve them"
-                    : item === "prompts" && !story.promptsReviewed && story.segments.length > 0
-                      ? "New prompts: review them in Dialogue view"
-                      : undefined
-                }
-                className={`rounded-full px-4 py-1.5 text-sm ${
-                  step === item ? "bg-foreground text-background" : "border border-line text-muted"
-                } ${
-                  (item === "frames" && !story.framesApproved && story.frames.length > 0) ||
-                  (item === "prompts" && !story.promptsReviewed && story.segments.length > 0)
-                    ? "needs-review"
-                    : ""
-                }`}
-              >
-                {stepLabel(item)}
-              </button>
-            ))}
+            {storySteps(story).map((item) => {
+              const manual = aiCost?.manualByStep?.[item];
+              const manualNote = manual
+                ? `Latest AI answer pasted from ${manual.tool} (by hand, not the app's AI) on ${new Date(manual.at).toLocaleString()}`
+                : "";
+              const reviewNote =
+                item === "frames" && !story.framesApproved
+                  ? "The AI wrote these frames: review and approve them"
+                  : item === "prompts" && !story.promptsReviewed && story.segments.length > 0
+                    ? "New prompts: review them in Dialogue view"
+                    : "";
+              return (
+                <button
+                  key={item}
+                  type="button"
+                  onClick={() => goTo(item)}
+                  title={[reviewNote, manualNote].filter(Boolean).join("\n") || undefined}
+                  className={`inline-flex items-center gap-1.5 rounded-full px-4 py-1.5 text-sm ${
+                    step === item ? "bg-foreground text-background" : "border border-line text-muted"
+                  } ${
+                    (item === "frames" && !story.framesApproved && story.frames.length > 0) ||
+                    (item === "prompts" && !story.promptsReviewed && story.segments.length > 0)
+                      ? "needs-review"
+                      : ""
+                  }`}
+                >
+                  {stepLabel(item)}
+                  {manual && (
+                    <span
+                      className={`inline-flex h-5 w-5 items-center justify-center rounded-full ${
+                        step === item ? "bg-amber-500 text-black" : "bg-amber-400/15 text-amber-300"
+                      }`}
+                      aria-label={`Answered with ${manual.tool}`}
+                    >
+                      {Icons.pasted}
+                    </span>
+                  )}
+                </button>
+              );
+            })}
           </nav>
         </div>
 

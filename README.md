@@ -368,6 +368,9 @@ that refuses or times out. Nothing is spent through the app's key.
 - **The reply** goes through exactly the same checks and saving as the app's own AI. Chat text around the JSON and
   ```json fences are fine; a reply with no JSON gives "The answer pasted has no complete JSON object in it" and nothing
   is saved. No AI cost is recorded for it.
+- **Step tab badge:** a step whose latest AI answer was pasted by hand shows an amber clipboard badge on its tab (top
+  row); hovering the tab names the tool (*Which tool answered*) and when. Running that step again with the app's own AI
+  removes the badge. Kept per story in `data/story-costs/<id>.json` (`manualByStep`) and carried over by *Duplicate*.
 
 Code: `lib/other-ai.ts` (server: `withOtherTool` wraps each AI route, `chatJson` uses the pasted reply for the exact
 prompt it was given) and `components/other-ai.tsx` (the panel and the button).

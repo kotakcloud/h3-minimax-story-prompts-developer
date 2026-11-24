@@ -85,6 +85,14 @@ export const Icons = {
       <path d="M5 16V5h11" />
     </Svg>
   ),
+  // A clipboard: an answer pasted from another AI tool.
+  pasted: (
+    <Svg className="h-3.5 w-3.5">
+      <rect x="6" y="4" width="12" height="17" rx="2" />
+      <path d="M9 4V3h6v1" />
+      <path d="M9 10h6M9 13.5h6M9 17h3.5" />
+    </Svg>
+  ),
   duplicate: (
     <Svg>
       <rect x="8" y="8" width="11" height="11" rx="2" />

@@ -1,6 +1,6 @@
 import { parseModelChain } from "./models";
 import { rememberModel } from "./custom-models";
-import { recordCost } from "./story-cost";
+import { recordAnswerSource, recordCost } from "./story-cost";
 import { otherAnswer, otherAnswerFailed, type OtherAttachment } from "./other-ai";
 
 const OPENROUTER_URL = "https://openrouter.ai/api/v1/chat/completions";
@@ -170,6 +170,8 @@ export async function chatCompletion(messages: ChatMessage[], options?: ChatOpti
 
   // A typed-in model that just worked joins the model list (the one of the chain that answered).
   await rememberModel(models.find((id) => id === body.model) || models[0]);
+  // The app's own AI answered this step: its tab no longer shows "answered by another AI tool".
+  await recordAnswerSource(null);
   return content;
 }
 

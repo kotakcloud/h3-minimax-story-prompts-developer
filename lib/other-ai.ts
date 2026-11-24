@@ -1,5 +1,6 @@
 import { AsyncLocalStorage } from "node:async_hooks";
 import { createHash } from "node:crypto";
+import { recordAnswerSource } from "./story-cost";
 
 // "… with another AI tool": instead of calling OpenRouter, an AI step hands the owner the exact text it would send (to
 // paste into any chat tool: ChatGPT, Gemini, Claude…) and then carries on with the pasted reply exactly as if the API
@@ -117,6 +118,8 @@ export function withOtherTool(handler: (request: Request) => Promise<Response>) 
     const response = await store.run(state, () => handler(request));
     if (state.failed) return Response.json({ error: state.failed }, { status: 400 });
     if (state.pending) return Response.json({ otherPrompt: state.pending });
+    // The step's tab shows it was answered by hand.
+    if (response.ok && Object.keys(answers).length > 0) await recordAnswerSource(tool);
     return response;
   };
 }

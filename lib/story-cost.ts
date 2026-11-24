@@ -20,7 +20,12 @@ export type StoryCost = {
   copiedFrom?: string;
   // The last step whose costs the copy took over.
   copiedUpTo?: StoryStep;
+  // Steps whose latest AI answer was pasted from another AI tool ("… with another AI tool"), and which tool. An answer
+  // from the app's own AI for the same step removes the step again.
+  manualByStep?: Partial<Record<StoryStep, ManualStep>>;
 };
+
+export type ManualStep = { tool: string; at: string };
 
 const costsDir = path.join(process.cwd(), "data", "story-costs");
 // One write at a time per story: calls for the same story can finish together.
@@ -47,39 +52,68 @@ async function saveStoryCost(file: string, cost: StoryCost) {
   await replaceFile(temp, file);
 }
 
-export function addStoryCost(id: string, usd: number, step?: StoryStep | null): Promise<unknown> {
+// Changes a story's cost file, one change at a time per story (calls for the same story can finish together).
+function updateStoryCost(id: string, change: (current: StoryCost | null, now: string) => StoryCost | null): Promise<unknown> {
   const file = costFile(id);
-  if (!file || !(usd > 0)) return Promise.resolve();
+  if (!file) return Promise.resolve();
   const task = (queues.get(id) || Promise.resolve()).then(async () => {
-    const now = new Date().toISOString();
-    const current = (await readStoryCost(id)) || { usd: 0, calls: 0, since: now, updatedAt: now };
-    const next: StoryCost = { ...current, usd: current.usd + usd, calls: current.calls + 1, updatedAt: now };
-    if (step) {
-      const before = current.byStep?.[step] || { usd: 0, calls: 0 };
-      next.byStep = { ...current.byStep, [step]: { usd: before.usd + usd, calls: before.calls + 1 } };
-    }
-    await saveStoryCost(file, next);
+    const next = change(await readStoryCost(id), new Date().toISOString());
+    if (next) await saveStoryCost(file, next);
   });
   const settled = task.catch((error) => console.log(`[story-cost] ${id}: ${error instanceof Error ? error.message : error}`));
   queues.set(id, settled);
   return settled;
 }
 
-// Adds a call's cost to the story the browser named in its X-Story-Id header (pages of one story send it). Calls made
-// outside a request, or without the header, are not counted.
-export async function recordCost(usd: unknown): Promise<void> {
-  if (typeof usd !== "number" || !(usd > 0)) return;
-  let id: string | null = null;
-  let step: StoryStep | null = null;
+export function addStoryCost(id: string, usd: number, step?: StoryStep | null): Promise<unknown> {
+  if (!(usd > 0)) return Promise.resolve();
+  return updateStoryCost(id, (stored, now) => {
+    const current = stored || { usd: 0, calls: 0, since: now, updatedAt: now };
+    const next: StoryCost = { ...current, usd: current.usd + usd, calls: current.calls + 1, updatedAt: now };
+    if (step) {
+      const before = current.byStep?.[step] || { usd: 0, calls: 0 };
+      next.byStep = { ...current.byStep, [step]: { usd: before.usd + usd, calls: before.calls + 1 } };
+    }
+    return next;
+  });
+}
+
+// Marks a step as answered by another AI tool (tool) or by the app's own AI (null).
+export function setManualStep(id: string, step: StoryStep, tool: string | null): Promise<unknown> {
+  return updateStoryCost(id, (stored, now) => {
+    if (!tool && !stored?.manualByStep?.[step]) return null;
+    const current = stored || { usd: 0, calls: 0, since: now, updatedAt: now };
+    const manualByStep = { ...current.manualByStep };
+    if (tool) manualByStep[step] = { tool, at: now };
+    else delete manualByStep[step];
+    return { ...current, manualByStep };
+  });
+}
+
+// The story and step the browser named in its X-Story-Id / X-Story-Step headers (pages of one story send them).
+// Calls made outside a request, or without the header, have none.
+async function requestStory(): Promise<{ id: string; step: StoryStep | null } | null> {
   try {
     const list = await headers();
-    id = list.get("x-story-id");
+    const id = list.get("x-story-id");
     const named = list.get("x-story-step") || "";
-    step = isStoryStep(named) ? named : null;
+    return id ? { id, step: isStoryStep(named) ? named : null } : null;
   } catch {
-    return;
+    return null;
   }
-  if (id) await addStoryCost(id, usd, step);
+}
+
+// Adds a call's cost to the request's story.
+export async function recordCost(usd: unknown): Promise<void> {
+  if (typeof usd !== "number" || !(usd > 0)) return;
+  const story = await requestStory();
+  if (story) await addStoryCost(story.id, usd, story.step);
+}
+
+// Who answered the request's step: another AI tool (its name) or the app's own AI (null).
+export async function recordAnswerSource(tool: string | null): Promise<void> {
+  const story = await requestStory();
+  if (story?.step) await setManualStep(story.id, story.step, tool);
 }
 
 // A copy of a story starts with what the source's steps it kept cost (the part of the source's costs counted per step;
@@ -90,15 +124,28 @@ export async function copyCostUpTo(sourceId: string, copyId: string, upTo: Story
   if (!file || !source?.byStep) return;
   const steps = STORY_STEPS.slice(0, STORY_STEPS.indexOf(upTo) + 1);
   const byStep: Partial<Record<StoryStep, StepCost>> = {};
+  const manualByStep: Partial<Record<StoryStep, ManualStep>> = {};
   for (const step of steps) {
-    const cost = source.byStep[step];
+    const cost = source.byStep?.[step];
     if (cost && cost.usd > 0) byStep[step] = { ...cost };
+    const manual = source.manualByStep?.[step];
+    if (manual) manualByStep[step] = { ...manual };
   }
   const usd = Object.values(byStep).reduce((sum, cost) => sum + (cost?.usd ?? 0), 0);
   const calls = Object.values(byStep).reduce((sum, cost) => sum + (cost?.calls ?? 0), 0);
-  if (!(usd > 0)) return;
+  const manual = Object.keys(manualByStep).length > 0;
+  if (!(usd > 0) && !manual) return;
   const now = new Date().toISOString();
-  await saveStoryCost(file, { usd, calls, since: now, updatedAt: now, byStep, copiedFrom: sourceId, copiedUpTo: upTo });
+  await saveStoryCost(file, {
+    usd,
+    calls,
+    since: now,
+    updatedAt: now,
+    byStep,
+    copiedFrom: sourceId,
+    copiedUpTo: upTo,
+    ...(manual ? { manualByStep } : {}),
+  });
 }
 
 export async function removeStoryCost(id: string): Promise<void> {
