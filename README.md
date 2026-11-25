@@ -554,6 +554,15 @@ are usually in `ComfyUI\output\h3-story\<story id>\`. Uploaded pictures live in 
 - **AI wrapping:** a ```` ```json ```` fence or a sentence before the JSON, as AI chats often add, is fine.
 - **Lengths:** rounded to whole seconds and kept within 4 to 15 s, with a warning.
 - **Skipped entries:** a segment that isn't in the current prompt set is skipped. A segment missing from the file stays as it is.
+- **A file with more or other segments** (a re-cut, e.g. 12 shots for an 8-segment story): the panel also offers
+  **Import as a new N-segment cut**. It copies the story up to its prompts and gives the copy exactly the file's
+  segments, in its order: one frame each (title from the file, summary from the prompt's `summary:` line, joined by
+  cuts), saved as the copy's first prompt set (the copy is titled "… · N-segment cut"; this story stays as it is).
+  - **Pictures:** *Pick the pictures (optional)* takes the PNGs the file names (each segment's `image.file`), matched by
+    file name; the panel says how many matched. A segment without one gets the file at its `image.path` when that is
+    a picture on this PC. Otherwise it starts from the reference image (the whole storyboard on a grid story) until you
+    give it a picture on its prompt block; the note after the import names the pictures not found.
+  - Code: `cutSegments` in `lib/prompt-exchange.ts`, `app/api/stories/[id]/import-cut/route.ts`.
 - **Wrong story:** a file from another story asks first.
 
 When the file changes anything, a panel asks where the changes go:

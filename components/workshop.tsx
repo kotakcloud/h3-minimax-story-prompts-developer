@@ -52,7 +52,7 @@ import { TabStatus } from "@/lib/tab-status";
 import { buildExportPayload, buildMarkdownExport, downloadJson, downloadMarkdown } from "@/lib/export";
 import { movedIds } from "@/lib/prompt-diff";
 import { PromptEditor } from "@/components/prompt-editor";
-import { parsePromptsFile, type PromptsFile, type PromptsImport } from "@/lib/prompt-exchange";
+import { parsePromptsFile, type CutSegment, type PromptsFile, type PromptsImport } from "@/lib/prompt-exchange";
 import type {
   JoinedVideo,
   Comparison,
@@ -85,7 +85,7 @@ import {
   storyRevisions,
 } from "@/lib/types";
 
-type Busy = "analyze" | "cast" | "imagePrompt" | "image" | "upload" | "translate" | "compare" | "breakdown" | "prompts" | "update" | "export" | "video" | "split" | null;
+type Busy = "analyze" | "cast" | "imagePrompt" | "image" | "upload" | "translate" | "compare" | "breakdown" | "prompts" | "update" | "export" | "import" | "video" | "split" | null;
 
 const VIDEO_POLL_MS = 5000;
 
@@ -172,6 +172,7 @@ const BUSY_LABELS: Record<NonNullable<Busy>, string> = {
   prompts: "H3 prompts",
   update: "Prompt update",
   export: "Video file export",
+  import: "Importing the new cut",
   video: "Sending video",
   split: "Splitting frame",
 };
@@ -583,6 +584,8 @@ export function Workshop({
   const [samplerOptions, setSamplerOptions] = useState<{ samplers: string[]; schedulers: string[] } | null>(null);
   // A read prompts file waiting for "Update this story" or "Import into a copy".
   const [importChoice, setImportChoice] = useState<{ name: string; result: PromptsImport } | null>(null);
+  // Import as a new cut: the pictures picked for it (matched to the file's segments by file name).
+  const [cutPictures, setCutPictures] = useState<File[]>([]);
   // The segments to re-run as typed in the Review & save dialog (null: the ones worked out from the edits).
   const [rerunOverride, setRerunOverride] = useState<{ from: number; to: number } | null>(null);
   // A video that just finished with an auto-play tick: its player starts it (in picture in picture for "pip").
@@ -784,16 +787,19 @@ export function Workshop({
       setSegmentsDraft(null);
       setDeletedDrafts([]);
       setImportChoice(null);
-      // "Import into a copy": the copy opens with the file's changes as unsaved edits, in Review & save.
+      // "Import into a copy": the copy opens with the file's changes as unsaved edits, in Review & save. "Import as a new
+      // cut" saved its prompts already (review: false): only its note is shown.
       const pendingKey = `h3-pending-import:${loaded.id}`;
-      let pending: { prompts: Record<string, string>; durations: Record<string, number>; note: string } | null = null;
+      let pending: { prompts: Record<string, string>; durations: Record<string, number>; note: string; review?: boolean } | null = null;
       try {
         pending = JSON.parse(window.sessionStorage.getItem(pendingKey) || "null");
         window.sessionStorage.removeItem(pendingKey);
       } catch {
         pending = null;
       }
-      if (pending && step === "prompts") {
+      if (pending && step === "prompts" && pending.review === false) {
+        setImportNote({ text: pending.note, warn: pending.note.includes("not found") || pending.note.includes("start from the reference") });
+      } else if (pending && step === "prompts") {
         const known = new Set(loaded.segments.map((segment) => segment.id));
         const only = <T,>(values: Record<string, T>) => Object.fromEntries(Object.entries(values).filter(([id]) => known.has(id)));
         setPromptDrafts(only(pending.prompts));
@@ -3081,11 +3087,11 @@ The file stays in ComfyUI output: ${run.video.subfolder}\${run.video.filename}` 
     try {
       const result = parsePromptsFile(await file.text(), current);
       if (result.otherStory && !window.confirm(`This file was exported from ${result.otherStory}, not this story. Import it anyway (matched by segment id)?`)) return;
-      if (result.changed === 0) {
-        const unknown = result.unknownIds.length ? ` ${result.unknownIds.length} segment(s) in the file are not in this prompt set.` : "";
-        setImportNote({ text: `Nothing to import: the file's prompts are the same as the saved ones.${unknown}`, warn: result.unknownIds.length > 0 });
+      if (result.changed === 0 && !result.cut) {
+        setImportNote({ text: "Nothing to import: the file's prompts are the same as the saved ones.", warn: false });
         return;
       }
+      setCutPictures([]);
       setImportChoice({ name: file.name, result });
     } catch (err) {
       setError(err instanceof Error ? err.message : "Could not read the prompts file.");
@@ -3145,6 +3151,57 @@ The file stays in ComfyUI output: ${run.video.subfolder}\${run.video.filename}` 
       router.push(storyPath(data.story.id, "prompts"));
     } catch (err) {
       setError(err instanceof Error ? err.message : "Could not create the copy.");
+    }
+  }
+
+  // The picture picked for a segment of the new cut: the one whose file name is the segment's image.file.
+  function cutPicture(segment: CutSegment): File | undefined {
+    const name = segment.imageFile.toLowerCase();
+    return name ? cutPictures.find((file) => file.name.toLowerCase() === name) : undefined;
+  }
+
+  // Import as a new cut: a copy of this story with exactly the file's segments (one frame each, joined by cuts), saved
+  // as the copy's first prompt set, with the pictures picked here (or found at the file's paths) as segment pictures.
+  async function importAsNewCut() {
+    const current = storyRef.current;
+    const cut = importChoice?.result.cut;
+    if (!importChoice || !current || !cut) return;
+    const { name, result } = importChoice;
+    setBusy("import");
+    setError("");
+    try {
+      await persist(current).catch(() => undefined);
+      const form = new FormData();
+      form.append("cut", JSON.stringify(cut));
+      form.append("title", `${current.title} · ${cut.length}-segment cut`);
+      for (const segment of cut) {
+        const picture = cutPicture(segment);
+        if (picture) form.append(`picture:${segment.id}`, (await toPng(picture)).blob, `${segment.id}.png`);
+      }
+      const response = await request(`/api/stories/${current.id}/import-cut`, { method: "POST", body: form });
+      const data = (await response.json()) as { story?: Story; attached?: string[]; missing?: string[]; error?: string };
+      if (!response.ok || !data.story) throw new Error(data.error || "Could not import the new cut.");
+      const seconds = cut.reduce((sum, segment) => sum + segment.duration, 0);
+      const without = cut.length - (data.attached?.length ?? 0);
+      const note = [
+        `Imported ${name} as a new ${cut.length}-segment cut (${seconds} s) of #${current.code}, saved as this copy's prompt set.`,
+        `${data.attached?.length ?? 0} of ${cut.length} segments have their picture.`,
+        without > 0
+          ? `${without} start from the reference image (or storyboard) until you give them one (the picture button on each prompt block)${data.missing?.length ? `; not found: ${data.missing.join(", ")}` : ""}.`
+          : "",
+        ...result.warnings,
+      ].filter(Boolean);
+      setImportChoice(null);
+      try {
+        window.sessionStorage.setItem(`h3-pending-import:${data.story.id}`, JSON.stringify({ prompts: {}, durations: {}, note: note.join(" "), review: false }));
+      } catch {
+        // Only the note is lost.
+      }
+      router.push(storyPath(data.story.id, "prompts"));
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Could not import the new cut.");
+    } finally {
+      setBusy(null);
     }
   }
 
@@ -4634,31 +4691,95 @@ The file stays in ComfyUI output: ${run.video.subfolder}\${run.video.filename}` 
             </div>
             {importChoice && (
               <div className="mb-4 rounded-xl border border-sky-400/40 bg-sky-400/10 px-4 py-3 text-xs text-sky-100">
-                <p>
-                  {importChoice.name}: {importChoice.result.changed} {importChoice.result.changed === 1 ? "segment" : "segments"} changed. Where
-                  should the changes go? Either way they open in Review & save first.
-                </p>
-                <div className="mt-2 flex flex-wrap gap-2">
-                  <button
-                    type="button"
-                    onClick={importIntoThisStory}
-                    className="rounded-full border border-accent bg-accent/20 px-3 py-1 text-foreground hover:bg-accent/30"
-                  >
-                    Update this story
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => void importIntoCopy()}
-                    disabled={busy !== null}
-                    title="Makes a copy of this story up to its prompts (pictures included) and opens the changes there. This story stays as it is."
-                    className="rounded-full border border-line px-3 py-1 text-foreground hover:border-accent disabled:opacity-50"
-                  >
-                    Import into a copy
-                  </button>
-                  <button type="button" onClick={() => setImportChoice(null)} className="px-2 text-muted underline underline-offset-2 hover:text-foreground">
-                    Cancel
-                  </button>
-                </div>
+                {importChoice.result.cut && (
+                  <div className="mb-3 border-b border-sky-400/30 pb-3">
+                    <p>
+                      {importChoice.name} has {importChoice.result.cut.length} segments (
+                      {importChoice.result.cut.reduce((sum, segment) => sum + segment.duration, 0)} s); this prompt set has {story.segments.length}.{" "}
+                      {importChoice.result.unknownIds.length} of them ({importChoice.result.unknownIds.join(", ")}) are not in this story, so
+                      updating it would skip them. <strong>Import as a new cut</strong> makes a copy of this story with exactly the file&apos;s
+                      segments (one frame each, joined by cuts), saved as its prompt set. This story stays as it is.
+                    </p>
+                    {(() => {
+                      const cut = importChoice.result.cut;
+                      const named = cut.filter((segment) => segment.imageFile);
+                      const matched = named.filter((segment) => cutPicture(segment));
+                      return (
+                        <div className="mt-2 flex flex-wrap items-center gap-2">
+                          <label
+                            className="cursor-pointer rounded-full border border-line px-3 py-1 text-foreground hover:border-accent"
+                            title="Pick the pictures the file names (its segments' image.file). They are matched by file name; a segment without one starts from the reference image or storyboard, and you can give it a picture later on its prompt block."
+                          >
+                            {cutPictures.length ? `${cutPictures.length} pictures picked` : "Pick the pictures (optional)"}
+                            <input
+                              type="file"
+                              accept="image/*"
+                              multiple
+                              className="hidden"
+                              onChange={(event) => {
+                                setCutPictures(Array.from(event.target.files || []));
+                                event.target.value = "";
+                              }}
+                            />
+                          </label>
+                          <span className={named.length && matched.length < named.length ? "text-amber-300" : "text-sky-200"}>
+                            {named.length
+                              ? `${matched.length} of ${named.length} named pictures matched${
+                                  matched.length < named.length && cutPictures.length
+                                    ? ` (missing: ${named.filter((segment) => !cutPicture(segment)).map((segment) => segment.imageFile).join(", ")})`
+                                    : ""
+                                }`
+                              : "The file names no pictures."}
+                          </span>
+                          <button
+                            type="button"
+                            onClick={() => void importAsNewCut()}
+                            disabled={busy !== null}
+                            className="rounded-full border border-accent bg-accent/20 px-3 py-1 text-foreground hover:bg-accent/30 disabled:opacity-50"
+                          >
+                            {busy === "import" ? "Importing…" : `Import as a new ${cut.length}-segment cut`}
+                          </button>
+                        </div>
+                      );
+                    })()}
+                  </div>
+                )}
+                {importChoice.result.changed > 0 && (
+                  <>
+                    <p>
+                      {importChoice.result.cut ? "Or update only the segments this story has: " : `${importChoice.name}: `}
+                      {importChoice.result.changed} {importChoice.result.changed === 1 ? "segment" : "segments"} changed. Where
+                      should the changes go? Either way they open in Review & save first.
+                    </p>
+                    <div className="mt-2 flex flex-wrap gap-2">
+                      <button
+                        type="button"
+                        onClick={importIntoThisStory}
+                        className={`rounded-full px-3 py-1 text-foreground ${
+                          importChoice.result.cut ? "border border-line hover:border-accent" : "border border-accent bg-accent/20 hover:bg-accent/30"
+                        }`}
+                      >
+                        Update this story
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => void importIntoCopy()}
+                        disabled={busy !== null}
+                        title="Makes a copy of this story up to its prompts (pictures included) and opens the changes there. This story stays as it is."
+                        className="rounded-full border border-line px-3 py-1 text-foreground hover:border-accent disabled:opacity-50"
+                      >
+                        Import into a copy
+                      </button>
+                    </div>
+                  </>
+                )}
+                <button
+                  type="button"
+                  onClick={() => setImportChoice(null)}
+                  className="mt-2 px-0 text-muted underline underline-offset-2 hover:text-foreground"
+                >
+                  Cancel
+                </button>
               </div>
             )}
             {importNote && (

@@ -108,6 +108,21 @@ export type PromptsImport = {
   warnings: string[];
   // Set when the file was exported from another story.
   otherStory: string | null;
+  // The whole file as its own cut, when it has segments this prompt set does not (a re-cut with more or other
+  // segments): Import as a new cut makes a copy of the story with exactly these segments.
+  cut: CutSegment[] | null;
+};
+
+// One segment of a file imported as a new cut: its prompt and length, the frame title and summary it gets, and the
+// picture the file names for it (file name, and a path on this PC when the file has one).
+export type CutSegment = {
+  id: string;
+  title: string;
+  summary: string;
+  duration: number;
+  prompt: string;
+  imageFile: string;
+  imagePath: string;
 };
 
 // AI tools often wrap the JSON in a ```json fence or add a line before it.
@@ -144,6 +159,7 @@ export function parsePromptsFile(text: string, story: Story): PromptsImport {
     missingIds: [],
     warnings: [],
     otherStory: null,
+    cut: null,
   };
   if (root.story && typeof root.story === "object" && root.story.id && root.story.id !== story.id) {
     result.otherStory = `#${root.story.code ?? "?"} ${root.story.title ?? ""}`.trim();
@@ -195,5 +211,37 @@ export function parsePromptsFile(text: string, story: Story): PromptsImport {
     else result.unchanged += 1;
   });
   result.missingIds = story.segments.filter((segment) => !seen.has(segment.id)).map((segment) => segment.id);
+  if (result.unknownIds.length > 0) result.cut = cutSegments(root.segments);
   return result;
+}
+
+// Every usable entry of the file, in its order, for Import as a new cut. Entries without an id or prompt, and repeated
+// ids, are left out (the warnings above already name them).
+function cutSegments(entries: unknown[]): CutSegment[] {
+  const seen = new Set<string>();
+  const cut: CutSegment[] = [];
+  entries.forEach((entry, index) => {
+    const item = entry as Partial<PromptsFile["segments"][number]> | null;
+    if (!item || typeof item !== "object" || typeof item.id !== "string" || !/^[A-Za-z0-9_-]{1,40}$/.test(item.id)) return;
+    if (seen.has(item.id) || typeof item.prompt !== "string" || !item.prompt.trim()) return;
+    seen.add(item.id);
+    const seconds = Number(item.duration);
+    const duration = Number.isFinite(seconds)
+      ? Math.min(MAX_SEGMENT_SECONDS, Math.max(MIN_SEGMENT_SECONDS, Math.round(seconds)))
+      : MIN_SEGMENT_SECONDS;
+    const title = typeof item.title === "string" && item.title.trim() ? item.title.trim() : `Segment ${index + 1}`;
+    // The prompt's own "summary:" line, else the title.
+    const summary = item.prompt.match(/^summary:\s*(.+)$/m)?.[1]?.trim() || title;
+    const image = item.image && typeof item.image === "object" ? item.image : null;
+    cut.push({
+      id: item.id,
+      title: title.slice(0, 200),
+      summary: summary.slice(0, 1000),
+      duration,
+      prompt: item.prompt,
+      imageFile: typeof image?.file === "string" ? image.file : "",
+      imagePath: typeof image?.path === "string" ? image.path : "",
+    });
+  });
+  return cut;
 }
