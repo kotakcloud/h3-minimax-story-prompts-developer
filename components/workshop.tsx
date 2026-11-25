@@ -68,6 +68,7 @@ import type {
   StoryAnalysis,
   StorySummary,
   Project,
+  ProductionFiles,
   VideoRun,
 } from "@/lib/types";
 import {
@@ -476,6 +477,8 @@ export function Workshop({
   const [publishOptions, setPublishOptions] = useState<PublishOptions | null>(null);
   const [publishing, setPublishing] = useState<string[]>([]);
   const [publishErrors, setPublishErrors] = useState<Record<string, string>>({});
+  const [preparingProduction, setPreparingProduction] = useState<string[]>([]);
+  const [productionErrors, setProductionErrors] = useState<Record<string, string>>({});
   const [showPublished, setShowPublished] = useState<string[]>([]);
   // The generation whose publish panel (intro, outro, fades for that publish only) is open.
   const [publishPanel, setPublishPanel] = useState<string | null>(null);
@@ -1198,6 +1201,45 @@ The file stays in ComfyUI output: ${run.video.subfolder}\${run.video.filename}` 
       setPublishErrors((errors) => ({ ...errors, [run.id]: err instanceof Error ? err.message : "Could not make the published version." }));
     } finally {
       setPublishing((list) => list.filter((id) => id !== run.id));
+    }
+  }
+
+  // Copies everything behind a finished generation into its backup folder; the card then shows where.
+  async function prepareProduction(run: VideoRun) {
+    const current = storyRef.current;
+    if (!current || preparingProduction.includes(run.id)) return;
+    setPreparingProduction((list) => [...list, run.id]);
+    setProductionErrors((errors) => ({ ...errors, [run.id]: "" }));
+    try {
+      const response = await request(`/api/stories/${current.id}/production-files`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ runId: run.id }),
+      });
+      const data = await response.json();
+      if (!response.ok) throw new Error(data.error || "Could not prepare the production files.");
+      const latest = storyRef.current;
+      if (latest) {
+        patchStory({ videos: latest.videos.map((item) => (item.id === run.id ? { ...item, production: data.production as ProductionFiles } : item)) });
+      }
+    } catch (err) {
+      setProductionErrors((errors) => ({ ...errors, [run.id]: err instanceof Error ? err.message : "Could not prepare the production files." }));
+    } finally {
+      setPreparingProduction((list) => list.filter((id) => id !== run.id));
+    }
+  }
+
+  async function openProductionFolder(run: VideoRun) {
+    const current = storyRef.current;
+    if (!current) return;
+    const response = await request(`/api/stories/${current.id}/production-files`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ runId: run.id, action: "open" }),
+    });
+    if (!response.ok) {
+      const data = await response.json().catch(() => ({}));
+      setProductionErrors((errors) => ({ ...errors, [run.id]: data.error || "Could not open the folder." }));
     }
   }
 
@@ -5869,6 +5911,54 @@ The file stays in ComfyUI output: ${run.video.subfolder}\${run.video.filename}` 
                                     <p className="mt-2 break-all text-xs text-muted">
                                       ComfyUI output: {run.video.subfolder}\{run.video.filename}
                                     </p>
+                                    {run.status === "done" && (
+                                      <div className="mt-2 flex flex-wrap items-center gap-2 text-xs text-muted">
+                                        <button
+                                          type="button"
+                                          disabled={preparingProduction.includes(run.id)}
+                                          onClick={() => void prepareProduction(run)}
+                                          title="Copy everything behind this generation into one backup folder: the video and its published version, the story and the exact prompt set, the reference image, the workflow ComfyUI ran, its segment files, the models it used and its log"
+                                          className="rounded-full border border-accent/60 px-2.5 py-0.5 text-accent hover:bg-accent/10 disabled:opacity-50"
+                                        >
+                                          {preparingProduction.includes(run.id)
+                                            ? "Preparing…"
+                                            : run.production
+                                              ? "Update production files"
+                                              : "Prepare production files"}
+                                        </button>
+                                        {run.production && (
+                                          <>
+                                            <span className="break-all font-mono text-foreground/90">{run.production.folder}</span>
+                                            <span>
+                                              {run.production.files} files · {(run.production.bytes / 1e6).toFixed(1)} MB · prepared{" "}
+                                              {new Date(run.production.preparedAt).toLocaleString()}
+                                            </span>
+                                            <button
+                                              type="button"
+                                              onClick={() => void openProductionFolder(run)}
+                                              className="rounded-full border border-line px-2.5 py-0.5 text-foreground hover:border-accent"
+                                            >
+                                              Open folder
+                                            </button>
+                                            <button
+                                              type="button"
+                                              onClick={() => void navigator.clipboard.writeText(run.production?.folder || "")}
+                                              className="rounded-full border border-line px-2.5 py-0.5 text-foreground hover:border-accent"
+                                            >
+                                              Copy path
+                                            </button>
+                                          </>
+                                        )}
+                                        {productionErrors[run.id] && <span className="text-red-300">{productionErrors[run.id]}</span>}
+                                      </div>
+                                    )}
+                                    {run.status === "done" && run.production && run.production.warnings.length > 0 && (
+                                      <ul className="mt-1 list-disc pl-5 text-xs text-amber-300">
+                                        {run.production.warnings.map((warning) => (
+                                          <li key={warning}>{warning}</li>
+                                        ))}
+                                      </ul>
+                                    )}
                                     {run.status === "done" &&
                                       (() => {
                                         const shape = runOrientation(run);

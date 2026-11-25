@@ -121,6 +121,15 @@ async function historyEntry(promptId: string): Promise<HistoryEntry | undefined>
   return history[promptId];
 }
 
+// The exact API workflow a job ran, while ComfyUI still has it in its history (lost when ComfyUI restarts).
+export async function historyWorkflow(promptId: string): Promise<Record<string, ApiNode> | null> {
+  const history = (await comfyJson(`${COMFYUI_URL}/history/${promptId}`).catch(() => ({}))) as Record<
+    string,
+    { prompt?: [number, string, Record<string, ApiNode>] }
+  >;
+  return history[promptId]?.prompt?.[2] || null;
+}
+
 function wasInterrupted(entry: HistoryEntry): boolean {
   return Boolean(entry.status?.messages?.some(([kind]) => kind === "execution_interrupted"));
 }

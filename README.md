@@ -197,6 +197,15 @@ now, because a run takes a single reference image.
   amber says when Settings changed since (only for one made with Settings' choices). Deleting the generation deletes
   its published version too. Not offered for square videos. Files: `data/published/<story id>/<generation id>.mp4`,
   its own files in `<generation id>-parts/` (deleted with the story).
+- **Prepare production files** (under every finished video): copies everything behind that generation into one backup
+  folder, `data/production/<code>-<title>/<date>_<dev|final>_<generation id>/`: `video/` (and `published/` if made),
+  `story/` (the story now, this generation's record, its exact prompt set as JSON and readable `prompts.md`, and
+  `<code>.h3video.json`, this generation as a video file that *Import video file* renders again), `reference/` (the
+  reference image and storyboard panels), `comfyui/` (the API workflow ComfyUI ran, the models it names, its other
+  outputs, the Easy-Media project's segment videos and context latents, and ComfyUI's log of the run) and a
+  `README.md`. The card then shows the folder with *Open folder* and *Copy path*; pressing *Update production files*
+  makes it again. Notes in amber say what could not be included (e.g. the project was rendered again later, or
+  ComfyUI restarted and lost the job's workflow, in which case the one embedded in the video is used).
 - **Join with another story's take** (the two-boxes button on a finished video): pick a story in the same project (it
   opens on the next story by code) and one of its finished takes (the one that runs to its last segment first, then
   the best rated, then the newest; the preview shows its end). *This story's take plays first* is ticked by default.

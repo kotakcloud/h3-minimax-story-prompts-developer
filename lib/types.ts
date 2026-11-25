@@ -201,6 +201,16 @@ export type VideoRun = {
   video: { filename: string; subfolder: string; type: string } | null;
   createdAt: string;
   finishedAt: string;
+  // Set when "Prepare production files" copied this generation's backup (lib/production-files.ts).
+  production?: ProductionFiles;
+};
+
+export type ProductionFiles = {
+  folder: string;
+  preparedAt: string;
+  files: number;
+  bytes: number;
+  warnings: string[];
 };
 
 // A side-by-side video of 2-4 generations (file in data/comparisons/<story id>/<id>.mp4). The labels are a
