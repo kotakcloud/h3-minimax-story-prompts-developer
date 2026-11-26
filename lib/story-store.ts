@@ -212,6 +212,14 @@ function asStory(value: unknown, fallbackId: string): Story {
             }),
           )
         : undefined,
+    segmentPicks:
+      raw.segmentPicks && typeof raw.segmentPicks === "object"
+        ? Object.fromEntries(
+            Object.entries(raw.segmentPicks as Record<string, unknown>).filter(
+              (entry): entry is [string, string] => typeof entry[1] === "string" && entry[1] !== "",
+            ),
+          )
+        : undefined,
     note: typeof raw.note === "string" ? raw.note : "",
     code: typeof raw.code === "string" ? raw.code : "",
     stepModels: (() => {
@@ -368,6 +376,7 @@ export async function duplicateStory(
     title: options.title?.trim().slice(0, 200) || `${source.title} (copy)`,
     titleEdited: options.title?.trim() ? true : source.titleEdited,
     videos: keeps("video") ? source.videos : [],
+    segmentPicks: keeps("video") ? source.segmentPicks : undefined,
     comparisons: [],
     joins: undefined,
     archived: false,
@@ -520,6 +529,8 @@ export async function deleteStory(id: string): Promise<boolean> {
     await rm(path.join(process.cwd(), "data", "comparisons", id), { recursive: true, force: true });
     // So are its joined videos (data/joins/<id>).
     await rm(path.join(process.cwd(), "data", "joins", id), { recursive: true, force: true });
+    // And its Segment studio clips (data/segment-clips/<id>).
+    await rm(path.join(process.cwd(), "data", "segment-clips", id), { recursive: true, force: true });
     // And its published versions (data/published/<id>).
     await rm(path.join(process.cwd(), "data", "published", id), { recursive: true, force: true });
     await rm(path.join(process.cwd(), "data", "story-costs", `${id}.json`), { force: true });

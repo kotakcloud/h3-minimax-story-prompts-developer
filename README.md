@@ -154,6 +154,24 @@ now, because a run takes a single reference image.
 - **Rating**: give each finished video 1-5 stars (click the same star again to clear) and a short note; **Best rated**
   sorts the list by stars. Rated videos collapse to a one-line summary (stars and note stay visible); the ▸ / ▾
   title button expands or collapses any card, and that choice is kept.
+- **Segment studio** (button next to *Import video file*; open/closed is remembered in this browser): one row per
+  segment of the current prompt set, the prompt on the left (spoken lines in yellow) and that segment's clip on the
+  right, so you can read a prompt while watching what it gave.
+  - **Takes**: every finished video that rendered the segment, newest first (*Take 3*, *Take 2*…; stars show; *old
+    prompt* = made from a prompt that has changed since). Click one to pick it; the pick is saved with the story
+    (`segmentPicks`). Without a pick the row shows the newest take made from the current prompt.
+  - **Clips** are cut from the take's MP4 (`/api/segments/clip`): the recorded segment lengths, scaled to the file's real
+    length and snapped to the nearest hard cut, so they line up even when H3 adds a few frames. Each clip is cut once
+    and kept in `data/segment-clips/<story id>/`.
+  - **Update with AI**: type what to change in that segment and press the button. The same AI update as *Update
+    prompts with a comment*, for this one segment: the changed lines show inline, **Accept (new prompt set)** saves them
+    (the earlier set stays), *Discard* drops them.
+  - **Re-run segment N**: renders only that segment again as a new take, with the workflow and quality of the shown take
+    (or *Ultra fast check*, picked at the top) and a new seed unless *Re-run with a new seed* is unticked. The Video
+    step's own settings stay as they are. The new take becomes the segment's pick and shows in its row when done.
+  - **Assemble picked takes**: one video from the shown take of every segment, in order (segments without a take are
+    left out after a confirm). It is listed under *Joined videos* as *Assembled · #code · N segments*, with the take
+    used for each segment.
 - **Compare**: press *Compare*, tick 2-4 finished videos (they become A, B, C, D in pick order), choose whose audio to
   keep and press *Create comparison*. ffmpeg stitches them side by side (2x2 for four), each under a header with its
   workflow, quality, prompt set, length, seed and LoRAs; shorter clips hold their last frame. Comparisons get their own

@@ -34,6 +34,7 @@ import type { StoryCost } from "@/lib/story-cost";
 import { nearestAspectRatio, panelPosition, selectedGrid } from "@/lib/grid";
 import { FAST_ENGINE_STEPS, ULTRA_STEPS, VIDEO_ENGINES, engineInfo, fastStorySize, isFastEngine } from "@/lib/engines";
 import { UpdateCommentDialog } from "@/components/update-comment-dialog";
+import { SegmentStudio, chosenTake, segmentTakes, takeLabel, type SegmentTake } from "@/components/segment-studio";
 import {
   isFastOrV2,
   otherOrientationRun,
@@ -85,7 +86,10 @@ import {
   storyRevisions,
 } from "@/lib/types";
 
-type Busy = "analyze" | "cast" | "imagePrompt" | "image" | "upload" | "translate" | "compare" | "breakdown" | "prompts" | "update" | "export" | "import" | "video" | "split" | null;
+type Busy = "analyze" | "cast" | "imagePrompt" | "image" | "upload" | "translate" | "compare" | "breakdown" | "prompts" | "update" | "export" | "import" | "video" | "split" | "assemble" | null;
+
+// Segment studio open on the Video step (remembered per browser).
+const SEGMENT_STUDIO_KEY = "h3-segment-studio-open";
 
 const VIDEO_POLL_MS = 5000;
 
@@ -175,6 +179,7 @@ const BUSY_LABELS: Record<NonNullable<Busy>, string> = {
   import: "Importing the new cut",
   video: "Sending video",
   split: "Splitting frame",
+  assemble: "Assembling segments",
 };
 
 // The hibernate ticks live in this browser tab only and never in the story, so a forgotten tick cannot hibernate
@@ -592,6 +597,24 @@ export function Workshop({
   const [autoStartRun, setAutoStartRun] = useState<{ id: string; mode: "play" | "pip" } | null>(null);
   // The Video step's Generate video box: open each time the page opens, except right after the Review & save re-run,
   // which leaves a note (the step change reloads this component) so it opens closed with the new take in view.
+  const [studioOpen, setStudioOpen] = useState(false);
+  useEffect(() => {
+    try {
+      setStudioOpen(window.localStorage.getItem(SEGMENT_STUDIO_KEY) === "1");
+    } catch {
+      // Closed by default.
+    }
+  }, []);
+  function toggleStudio() {
+    setStudioOpen((open) => {
+      try {
+        window.localStorage.setItem(SEGMENT_STUDIO_KEY, open ? "0" : "1");
+      } catch {
+        // Not remembered.
+      }
+      return !open;
+    });
+  }
   const [videoFormOpen, setVideoFormOpen] = useState(() => {
     try {
       return typeof window === "undefined" || window.sessionStorage.getItem(VIDEO_FORM_CLOSED_KEY) !== storyId;
@@ -2494,6 +2517,106 @@ The file stays in ComfyUI output: ${run.video.subfolder}\${run.video.filename}` 
       await saveRevision(segments, true, current.selectedImageId ? activePromptStyle(current) : undefined);
     } catch (err) {
       setError(err instanceof Error ? err.message : "Prompt update failed.");
+    } finally {
+      setBusy(null);
+    }
+  }
+
+  // Segment studio: the AI update for one segment (preview only; saved by studioApplyUpdate as a new prompt set).
+  async function studioPreviewUpdate(comment: string, segmentId: string): Promise<PromptSegment | null> {
+    const updated = await previewUpdate(comment, [segmentId]);
+    return updated.find((segment) => segment.id === segmentId) || updated[0] || null;
+  }
+
+  async function studioApplyUpdate(segment: PromptSegment) {
+    await applyUpdate([segment]);
+  }
+
+  // Segment studio: render only this segment again, as the shown take was made (workflow and quality) unless the
+  // Ultra fast check is chosen, with a new seed or the take's own. The Video step's settings stay as they are.
+  async function studioRerun(
+    number: number,
+    take: SegmentTake | null,
+    options: { newSeed: boolean; quality: "take" | "ultra" },
+  ): Promise<boolean> {
+    const current = storyRef.current || story;
+    if (!current) return false;
+    const base = take?.run;
+    const overrides: Partial<Story["videoSettings"]> = {
+      onlyFrom: number,
+      onlyFirst: number,
+      continueInto: undefined,
+      startFrom: undefined,
+      seed: options.newSeed ? Math.floor(Math.random() * 2 ** 48) : (base?.seed ?? current.videoSettings.seed),
+      ...(base?.engine ? { engine: base.engine } : {}),
+      devMode: options.quality === "ultra" ? true : (base?.devMode ?? current.videoSettings.devMode),
+      ultraFast: options.quality === "ultra" ? true : Boolean(base?.ultraFast),
+    };
+    const segmentId = current.segments[number - 1]?.id;
+    const ok = await runVideo(overrides);
+    // The new take becomes the segment's pick: shown (and assembled) as soon as it is done.
+    const queued = storyRef.current?.videos[0];
+    if (ok && segmentId && queued) pickSegmentTake(segmentId, queued.id);
+    return ok;
+  }
+
+  function pickSegmentTake(segmentId: string, runId: string) {
+    // Merged into the latest state, so picks made in quick succession all stay.
+    setStory((current) => (current ? { ...current, segmentPicks: { ...(current.segmentPicks || {}), [segmentId]: runId } } : current));
+  }
+
+  // Segment studio: one video from the picked take of every segment that has one (listed under Joined videos).
+  async function assembleSegments() {
+    const current = storyRef.current;
+    if (!current) return;
+    const takes = segmentTakes(current);
+    const parts = current.segments.flatMap((segment, position) => {
+      const take = chosenTake(current, segment.id, takes.get(segment.id) || []);
+      return take ? [{ number: position + 1, take }] : [];
+    });
+    if (!parts.length) return;
+    const missing = current.segments.length - parts.length;
+    if (
+      missing > 0 &&
+      !window.confirm(`${missing} segment${missing === 1 ? " has" : "s have"} no take yet and will be left out. Assemble the other ${parts.length}?`)
+    )
+      return;
+    const id = newId();
+    setBusy("assemble");
+    setError("");
+    try {
+      const response = await request("/api/segments/assemble", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          storyId: current.id,
+          id,
+          parts: parts.map(({ take }) => ({ runId: take.run.id, video: take.run.video, durations: take.run.durations, index: take.index })),
+        }),
+      });
+      const data = await response.json();
+      if (!response.ok) throw new Error(data.error || "Could not assemble the video.");
+      const joined: JoinedVideo = {
+        id,
+        kind: "assembled",
+        createdAt: new Date().toISOString(),
+        parts: parts.map(({ number, take }) => ({
+          storyId: current.id,
+          code: current.code,
+          title: current.title,
+          runId: take.run.id,
+          label: `segment ${number} · ${takeLabel(take)}`,
+        })),
+        duration: data.duration,
+        width: data.width,
+        height: data.height,
+        note: "",
+      };
+      const latest = storyRef.current || current;
+      skipSave.current = true;
+      setStory(await persist({ ...latest, joins: [joined, ...(latest.joins || [])] }));
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Could not assemble the video.");
     } finally {
       setBusy(null);
     }
@@ -5105,10 +5228,37 @@ The file stays in ComfyUI output: ${run.video.subfolder}\${run.video.filename}` 
                         segments · {totalVideoSeconds}s) and the selected reference image.
                       </p>
                     </div>
-                    <ImportVideoFile onError={setError} projectId={story.projectId} />
+                    <div className="flex flex-wrap items-center gap-2">
+                      {story.segments.length > 0 && (
+                        <button
+                          type="button"
+                          onClick={toggleStudio}
+                          aria-pressed={studioOpen}
+                          title="Each segment's prompt next to its clip: update it with AI, re-run just that segment, pick takes and assemble"
+                          className={`rounded-full border px-3 py-1.5 text-xs ${
+                            studioOpen ? "border-accent bg-accent/15 text-accent" : "border-line text-muted hover:text-foreground"
+                          }`}
+                        >
+                          {studioOpen ? "Close segment studio" : "Segment studio"}
+                        </button>
+                      )}
+                      <ImportVideoFile onError={setError} projectId={story.projectId} />
+                    </div>
                   </div>
 
                   <ImportedDetails story={story} />
+
+                  {studioOpen && story.segments.length > 0 && (
+                    <SegmentStudio
+                      story={story}
+                      busy={busy}
+                      onPreviewUpdate={studioPreviewUpdate}
+                      onApplyUpdate={studioApplyUpdate}
+                      onRerun={studioRerun}
+                      onPick={pickSegmentTake}
+                      onAssemble={assembleSegments}
+                    />
+                  )}
 
                   {/* Side by side only when both halves have room (narrow windows stack them). */}
                   <div className={`mb-6 grid gap-5 ${videoFormOpen ? "xl:grid-cols-[minmax(0,1fr)_minmax(0,1fr)]" : ""}`}>
@@ -6251,7 +6401,9 @@ The file stays in ComfyUI output: ${run.video.subfolder}\${run.video.filename}` 
                           <li key={joined.id} className="rounded-2xl border border-line bg-card p-4">
                             <div className="mb-2 flex flex-wrap items-center justify-between gap-2 text-xs text-muted">
                               <span className="font-medium text-foreground">
-                                {joined.parts.map((part) => `#${part.code}`).join(joined.bridge ? " → bridge → " : " → ")}
+                                {joined.kind === "assembled"
+                                  ? `Assembled · #${story.code} · ${joined.parts.length} segment${joined.parts.length === 1 ? "" : "s"}`
+                                  : joined.parts.map((part) => `#${part.code}`).join(joined.bridge ? " → bridge → " : " → ")}
                                 {joined.bridge && (
                                   <span
                                     className={`ml-2 font-normal ${
@@ -6286,7 +6438,11 @@ The file stays in ComfyUI output: ${run.video.subfolder}\${run.video.filename}` 
                                 {new Date(joined.createdAt).toLocaleString()} · {Math.round(joined.duration)} s · {joined.width}×{joined.height}
                                 <a
                                   href={`/api/joins/file?${new URLSearchParams({ storyId: story.id, id: joined.id })}`}
-                                  download={`${joined.parts.map((part) => part.code).join("-")}-joined.mp4`}
+                                  download={
+                                    joined.kind === "assembled"
+                                      ? `${story.code}-assembled.mp4`
+                                      : `${joined.parts.map((part) => part.code).join("-")}-joined.mp4`
+                                  }
                                   title="Download the joined video"
                                   className="ml-2 inline-flex h-6 w-6 items-center justify-center rounded-full text-muted hover:text-foreground"
                                 >
@@ -6318,8 +6474,14 @@ The file stays in ComfyUI output: ${run.video.subfolder}\${run.video.filename}` 
                             <ol className="mt-3 space-y-1 text-xs">
                               {joined.parts.map((part, index) => (
                                 <li key={`${part.runId}-${index}`} className="text-foreground/90">
-                                  <span className="font-medium text-accent">{index + 1}.</span> #{part.code} {part.title}{" "}
-                                  <span className="text-muted">· {part.label}</span>
+                                  <span className="font-medium text-accent">{index + 1}.</span>{" "}
+                                  {joined.kind === "assembled" ? (
+                                    <span className="text-muted">{part.label}</span>
+                                  ) : (
+                                    <>
+                                      #{part.code} {part.title} <span className="text-muted">· {part.label}</span>
+                                    </>
+                                  )}
                                 </li>
                               ))}
                             </ol>

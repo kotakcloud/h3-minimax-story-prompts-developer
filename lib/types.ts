@@ -231,6 +231,9 @@ export type Comparison = {
 export type JoinedVideo = {
   id: string;
   createdAt: string;
+  // "assembled": made in the Segment studio from the take picked for each segment of this story (one part per
+  // segment, label "segment N · …").
+  kind?: "assembled";
   parts: { storyId: string; code: string; title: string; runId: string; label: string }[];
   // A generated bridge between the two takes (ComfyUI, first/last-frame H3): the joined file is made once it is
   // rendered (duration stays 0 until then).
@@ -408,6 +411,8 @@ export type Story = {
   // A picture chosen for one prompt block (Prompts step): segment id → the uploaded image. The video then starts that
   // segment from it instead of its storyboard panel or the reference image (ref2va workflows only).
   segmentImages?: Record<string, { filename: string; subfolder: string; type: string; originalName?: string }>;
+  // Segment studio (Video step): segment id → the take (VideoRun id) picked for it, used by Assemble.
+  segmentPicks?: Record<string, string>;
   // A free note, written in the story list.
   note: string;
   // Extra instructions sent with Break into frames ("do this, don't do that").

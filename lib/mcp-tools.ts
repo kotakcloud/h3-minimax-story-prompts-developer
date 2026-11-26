@@ -842,6 +842,12 @@ Comparisons, joins, bridges
   POST /api/bridges            {from, to, seconds, prompt?, seed?, steps?, quality?, endPin?, id}
   GET  /api/bridges/status?promptId=…  ·  POST /api/bridges/assemble {storyId, id, from, to, bridge, pinnedHead, pinnedTail}
 
+Segment studio (one segment of a take as a clip; one video from a take picked per segment)
+  GET  /api/segments/clip?storyId=&runId=&index=&durations=8,13,7&filename=&subfolder=&type=   the clip (cut once, cached)
+  POST /api/segments/assemble  {storyId, id, parts:[{runId, video, durations, index}]} -> {duration, width, height}
+                               (file: GET /api/joins/file?storyId=&id=; add it to story.joins with kind "assembled")
+  story.segmentPicks           segment id -> picked take (VideoRun id), set with PATCH /api/stories/<id>
+
 Published versions (intro + video + outro, set in Settings)
   GET/PATCH /api/branding      intros, outros and options / {fadeIn:{on,seconds}, fadeOut:{on,seconds}, outroLoops:{landscape,portrait}}
   PUT  /api/branding?slot=intro-landscape|outro-landscape|intro-portrait|outro-portrait&name=  (video as the body)
