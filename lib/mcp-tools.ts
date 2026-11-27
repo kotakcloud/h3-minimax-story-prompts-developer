@@ -847,6 +847,7 @@ Segment studio (one segment of a take as a clip; one video from a take picked pe
   POST /api/segments/assemble  {storyId, id, parts:[{runId, video, durations, index}]} -> {duration, width, height}
                                (file: GET /api/joins/file?storyId=&id=; add it to story.joins with kind "assembled")
   story.segmentPicks           segment id -> picked take (VideoRun id), set with PATCH /api/stories/<id>
+  story.noReference            segment ids rendered with no picture (continue from the previous segment's last frames), PATCH /api/stories/<id>
 
 Voice samples (one per character, given to every segment of new ref2va videos when videoSettings.useVoiceSamples)
   POST /api/voices  JSON {storyId, characterId: "S2", separate, source, clip:{runId, video, durations, index}, ranges:[{start,end}]}

@@ -26,8 +26,9 @@ export type StoryImage = { filename: string; subfolder: string; type: string; or
 export type PromptsFileImage = { file: string; kind: string; path: string | null };
 
 // The picture a segment's video starts from, as /api/video picks it: the segment's own picture, else its storyboard
-// panel ("one panel per segment"), else the selected reference image.
+// panel ("one panel per segment"), else the selected reference image. null for a segment set to no reference image.
 export function segmentPicture(story: Story, segment: PromptSegment): { image: StoryImage; kind: string } | null {
+  if (story.noReference?.includes(segment.id)) return null;
   const chosen = story.segmentImages?.[segment.id];
   if (chosen) return { image: chosen, kind: `own picture${chosen.originalName ? ` (uploaded as ${chosen.originalName})` : ""}` };
   const reference = story.referenceImages.find((item) => item.id === story.selectedImageId);

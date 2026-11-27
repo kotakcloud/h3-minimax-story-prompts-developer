@@ -547,6 +547,17 @@ new shot from that picture, not a continuation of the other render (motion and v
 segment 1 a prompt that starts from that moment. Pick a take that runs to the previous story's last segment; one that
 covered only some segments ends wherever that range ended.
 
+The crossed-out picture button, **No reference image**, gives that segment no picture at all (`noReference`: a list of
+segment ids, saved right away; click again to bring the picture back; choosing a picture also turns it off). The
+thumbnail becomes a dashed blue box. A continuing segment then starts only from the previous segment's last frames
+(Easy-Media's context_swap copies the previous segment's latent tail), so whatever moved stays where it ended: if
+segment 1 walks Kalu from left to right, segment 2 starts with Kalu on the right instead of being pulled back towards
+the picture's layout. The cost: nothing re-anchors faces and clothes, so they can drift a little over long runs. On
+segment 1 or after a cut there is nothing to continue from, and H3 works from the text alone (the box says "text
+only"). Take the `<Picture N>` mentions out of that segment's prompt (Segment studio's Update with AI can do it), since
+there is no picture for them to point at. Same workflows as an own picture; the long take refuses it. The prompts
+export lists no picture for it.
+
 ### Notes on prompt blocks
 
 Each prompt block has a note button (a page icon) for internal notes. It opens a note box above the prompt; the note

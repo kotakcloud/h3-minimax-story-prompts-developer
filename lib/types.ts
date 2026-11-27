@@ -427,6 +427,9 @@ export type Story = {
   // A picture chosen for one prompt block (Prompts step): segment id → the uploaded image. The video then starts that
   // segment from it instead of its storyboard panel or the reference image (ref2va workflows only).
   segmentImages?: Record<string, { filename: string; subfolder: string; type: string; originalName?: string }>;
+  // Segments whose video gets no picture at all (Prompts step, ref2va workflows only): a continuing segment then starts
+  // from the previous segment's last frames, so a character that moved stays where it ended. Wins over segmentImages.
+  noReference?: string[];
   // Segment studio (Video step): segment id → the take (VideoRun id) picked for it, used by Assemble.
   segmentPicks?: Record<string, string>;
   // Voice samples: character id (S1, S2…) → its sample, used when videoSettings.useVoiceSamples is on.

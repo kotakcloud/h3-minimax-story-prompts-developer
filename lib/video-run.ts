@@ -22,7 +22,7 @@ export function renderRange(settings: Story["videoSettings"], count: number) {
   return { from, to };
 }
 
-type OtherSegment = { duration: number; prompt: string; join?: "cut" | "continuous"; image: Picture };
+type OtherSegment = { duration: number; prompt: string; join?: "cut" | "continuous"; image?: Picture; noImage?: true };
 
 export type StoryVoice = { subject: number; name: string; file: Picture };
 
@@ -100,7 +100,9 @@ export async function planVideo(
         duration: segment.duration,
         prompt: segment.prompt,
         ...(join ? { join } : {}),
-        image: { filename: picture.filename, subfolder: picture.subfolder, type: picture.type },
+        ...(other.noReference?.includes(segment.id)
+          ? { noImage: true as const }
+          : { image: { filename: picture.filename, subfolder: picture.subfolder, type: picture.type } }),
       };
     });
     const firstIndex = picked.length ? other.segments.indexOf(picked[0]) + 1 : 1;
@@ -128,7 +130,12 @@ export async function planVideo(
           // After another story's last segments, this story's first one continues the take.
           join: index === 0 && beforeSegments.length ? "continuous" : (segment.join ?? frame?.join),
           panel: segment.panel ?? frame?.panel,
-          ...(current.segmentImages?.[segment.id] ? { image: current.segmentImages[segment.id] } : {}),
+          // No reference image: the segment continues from the previous one's last frames only.
+          ...(current.noReference?.includes(segment.id)
+            ? { noImage: true }
+            : current.segmentImages?.[segment.id]
+              ? { image: current.segmentImages[segment.id] }
+              : {}),
         };
       }),
       ...intoSegments,

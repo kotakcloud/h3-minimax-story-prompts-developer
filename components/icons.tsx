@@ -132,6 +132,13 @@ export const Icons = {
       <path d="m20 16-5-5-8 8" />
     </Svg>
   ),
+  noImage: (
+    <Svg>
+      <rect x="4" y="5" width="16" height="14" rx="2" />
+      <circle cx="9" cy="10" r="1.5" />
+      <path d="M3 3l18 18" />
+    </Svg>
+  ),
   grid: (
     <Svg>
       <rect x="4" y="4" width="16" height="16" rx="2" />

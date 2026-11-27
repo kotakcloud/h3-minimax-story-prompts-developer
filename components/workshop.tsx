@@ -2120,6 +2120,16 @@ The file stays in ComfyUI output: ${run.video.subfolder}\${run.video.filename}` 
     });
   }
 
+  // No reference image for one prompt block (saved right away): its video gets no picture, so a continuing segment
+  // starts only from the previous segment's last frames. Choosing a picture for the block turns it off again.
+  function setNoReference(segmentId: string, on: boolean) {
+    const current = storyRef.current;
+    if (!current) return;
+    const list = (current.noReference || []).filter((id) => id !== segmentId);
+    patchStory({ noReference: on ? [...list, segmentId] : list });
+  }
+  const withoutNoReference = (story: Story, segmentId: string) => (story.noReference || []).filter((id) => id !== segmentId);
+
   // A picture for one prompt block: uploaded like a reference image and saved with the story right away; the video
   // starts that segment from it. null goes back to its panel or the reference image.
   async function setSegmentImage(segment: PromptSegment, file: File | null, number: number) {
@@ -2149,6 +2159,7 @@ The file stays in ComfyUI output: ${run.video.subfolder}\${run.video.filename}` 
       const uploaded = data.image as { filename: string; subfolder: string; type: string };
       patchStory({
         segmentImages: { ...((storyRef.current || current).segmentImages || {}), [segment.id]: { ...uploaded, originalName: file.name } },
+        noReference: withoutNoReference(storyRef.current || current, segment.id),
       });
     } catch (err) {
       setError(err instanceof Error ? err.message : "Upload failed.");
@@ -2179,6 +2190,7 @@ The file stays in ComfyUI output: ${run.video.subfolder}\${run.video.filename}` 
           ...(latest.segmentImages || {}),
           [segmentId]: { ...image, originalName: `last frame of #${take.story.code} ${take.story.title}` },
         },
+        noReference: withoutNoReference(latest, segmentId),
       });
       setTakePicker(null);
     } catch (err) {
@@ -2829,7 +2841,10 @@ ${text}`)) return;
                   // The picture each segment's video gets: its own storyboard panel ("one panel per segment"), else the
                   // selected reference image (as runVideo and /api/video pick it).
                   const refImage = story.referenceImages.find((item) => item.id === story.selectedImageId);
-                  const segmentPicture = (segment: PromptSegment): { src: string; slide: number; label: string; own?: boolean } | null => {
+                  const segmentPicture = (
+                    segment: PromptSegment,
+                  ): { src: string; slide: number; label: string; own?: boolean; none?: boolean } | null => {
+                    if (story.noReference?.includes(segment.id)) return { src: "", slide: 0, label: "No reference image", none: true };
                     const chosen = story.segmentImages?.[segment.id];
                     if (chosen) {
                       return {
@@ -2882,7 +2897,24 @@ ${text}`)) return;
                             const busyHere = segmentImageBusy === segment.id;
                             return (
                               <div className="flex shrink-0 items-center gap-1">
-                                {picture && (
+                                {picture?.none && (
+                                  <div
+                                    title={
+                                      index === 0 || (segment.join ?? frameFor(story.frames, segment.id)?.join) === "cut"
+                                        ? "No reference image: this segment starts a new shot, so H3 works from the text alone (no picture, nothing to continue from)."
+                                        : "No reference image: this segment starts from the previous segment's last frames only, so whatever moved stays where it ended. Faces can drift a little over long runs without the picture. Take <Picture N> mentions out of this prompt (Update with AI can)."
+                                    }
+                                    className="flex h-20 w-24 flex-col items-center justify-center gap-1 rounded-md border-2 border-dashed border-sky-400/70 px-1 text-center text-[10px] leading-tight text-sky-200"
+                                  >
+                                    {Icons.noImage}
+                                    <span>
+                                      {index === 0 || (segment.join ?? frameFor(story.frames, segment.id)?.join) === "cut"
+                                        ? "No picture · text only"
+                                        : "No picture · continues last frame"}
+                                    </span>
+                                  </div>
+                                )}
+                                {picture && !picture.none && (
                                   <button
                                     type="button"
                                     onClick={() =>
@@ -2937,6 +2969,21 @@ ${text}`)) return;
                                     className="inline-flex h-7 w-7 items-center justify-center rounded-full border border-line text-muted hover:border-accent hover:text-foreground"
                                   >
                                     {Icons.film}
+                                  </IconButton>
+                                  <IconButton
+                                    label={
+                                      picture?.none
+                                        ? "Use a reference image again for this segment (saved right away)"
+                                        : "No reference image for this segment: it starts from the previous segment's last frames only, e.g. a character that walked left to right stays on the right (ref2va workflows; saved right away)"
+                                    }
+                                    onClick={() => setNoReference(segment.id, !picture?.none)}
+                                    className={`inline-flex h-7 w-7 items-center justify-center rounded-full border ${
+                                      picture?.none
+                                        ? "border-sky-400/70 bg-sky-500/20 text-sky-200 hover:bg-sky-500/10"
+                                        : "border-line text-muted hover:border-sky-400/70 hover:text-sky-200"
+                                    }`}
+                                  >
+                                    {Icons.noImage}
                                   </IconButton>
                                   {picture?.own && (
                                     <IconButton

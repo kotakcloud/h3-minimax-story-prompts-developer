@@ -12,7 +12,7 @@ export async function POST(request: Request) {
   try {
     const body = (await request.json()) as {
       storyId?: string;
-      segments?: { duration?: number; prompt?: string; join?: string; panel?: number; image?: { filename?: string; subfolder?: string; type?: string } }[];
+      segments?: { duration?: number; prompt?: string; join?: string; panel?: number; noImage?: boolean; image?: { filename?: string; subfolder?: string; type?: string } }[];
       image?: { filename?: string; subfolder?: string; type?: string };
       devMode?: boolean;
       ultra?: boolean;
@@ -52,7 +52,7 @@ export async function POST(request: Request) {
           duration: Number(segment.duration),
           prompt: segment.prompt?.trim() || "",
           ...(segment.join === "cut" || segment.join === "continuous" ? { join: segment.join } : {}),
-          ...(own ? { image: own } : {}),
+          ...(segment.noImage === true ? { noImage: true } : own ? { image: own } : {}),
         } as StorySegment;
       })
       .filter((segment) => segment.prompt && segment.duration >= 4 && segment.duration <= 15);
@@ -104,6 +104,12 @@ export async function POST(request: Request) {
     if (!grid && body.engine !== "story-v2" && !isFastEngine(body.engine) && segments.some((segment) => segment.image)) {
       return NextResponse.json(
         { error: "Pictures chosen for single prompts need a ref2va workflow (Veda Turbo, Singularity Veda, Sage SLA or Story V2), not the long take." },
+        { status: 400 },
+      );
+    }
+    if (body.engine !== "story-v2" && !isFastEngine(body.engine) && segments.some((segment) => segment.noImage)) {
+      return NextResponse.json(
+        { error: "Segments without a reference image need a ref2va workflow (Veda Turbo, Singularity Veda, Sage SLA or Story V2), not the long take." },
         { status: 400 },
       );
     }

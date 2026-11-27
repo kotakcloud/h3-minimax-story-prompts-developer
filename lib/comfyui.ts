@@ -392,8 +392,10 @@ const STORY_V2 = {
 } as const;
 
 // A segment of a ref2va story. join "cut" starts a fresh shot (continuity "shot"); image gives the
-// segment its own reference (a storyboard panel) instead of the story's shared picture.
-export type StorySegment = { duration: number; prompt: string; join?: "cut" | "continuous"; image?: ComfyImage };
+// segment its own reference (a storyboard panel) instead of the story's shared picture. noImage gives it no picture at
+// all: a continuing segment then starts only from the previous segment's last frames (context_swap carries its latent
+// tail), so a character that moved stays where it ended; on a cut or the first segment it is text only.
+export type StorySegment = { duration: number; prompt: string; join?: "cut" | "continuous"; image?: ComfyImage; noImage?: boolean };
 
 // A character's voice sample (audio in ComfyUI's input folder) given to H3 on every segment as a voice-timbre
 // reference, so cut segments keep one voice per character. `subject` is the S-number the prompts use (S2 → 2).
@@ -515,9 +517,13 @@ export function storyV2TrackData(
   const trackData = JSON.parse(template) as TrackData;
   const pathOf = (item: ComfyImage) => [...item.subfolder.split(/[\\/]+/).filter(Boolean), item.filename].join("/");
   let start = 0;
+  // The shared picture is defined on the first segment that uses it; later ones point back to it (a copy).
+  let sharedDefined = false;
   const entries = segments.map((segment, index) => {
     const frames = Math.max(1, Math.round(segment.duration * FPS));
     const own = segment.image;
+    const sharedCopy = sharedDefined;
+    if (!segment.noImage && !own) sharedDefined = true;
     const entry = {
       id: randomUUID(),
       start_frame: start,
@@ -529,7 +535,9 @@ export function storyV2TrackData(
         // Segments continue the same take unless their join is a cut (storyboard grids).
         continuity_mode: index === 0 || segment.join === "cut" ? "shot" : "context_swap",
         ref_image_size: refImageSize,
-        images: [
+        images: segment.noImage
+          ? []
+          : [
           own
             ? {
                 id: randomUUID(),
@@ -543,9 +551,9 @@ export function storyV2TrackData(
                 file_path: pathOf(image),
                 file_name: image.filename,
                 shared_reference: true,
-                ...(index > 0 ? { shared_reference_copy: true } : {}),
+                ...(sharedCopy ? { shared_reference_copy: true } : {}),
               },
-        ],
+            ],
         muted: false,
         volume_db: 0,
         user_prompt: withVoiceLines(segment.prompt, voices),

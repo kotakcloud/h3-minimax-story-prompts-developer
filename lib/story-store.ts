@@ -212,6 +212,9 @@ function asStory(value: unknown, fallbackId: string): Story {
             }),
           )
         : undefined,
+    noReference: Array.isArray(raw.noReference)
+      ? [...new Set((raw.noReference as unknown[]).filter((id): id is string => typeof id === "string" && id !== ""))]
+      : undefined,
     voiceSamples:
       raw.voiceSamples && typeof raw.voiceSamples === "object"
         ? Object.fromEntries(
@@ -418,7 +421,7 @@ export async function duplicateStory(
   }
   if (!keeps("frames")) Object.assign(copy, { frames: blank.frames, framesApproved: true });
   if (!keeps("prompts")) {
-    Object.assign(copy, { segments: blank.segments, promptRevisions: [], activeRevisionId: "", promptsReviewed: true, reviewedPrompts: undefined, promptNotes: undefined, promptNoteHistory: undefined, segmentImages: undefined });
+    Object.assign(copy, { segments: blank.segments, promptRevisions: [], activeRevisionId: "", promptsReviewed: true, reviewedPrompts: undefined, promptNotes: undefined, promptNoteHistory: undefined, segmentImages: undefined, noReference: undefined });
   }
   if (options.stepModels) copy.stepModels = options.stepModels;
   // The copy opens on the step after the last one it kept (where the work continues).
