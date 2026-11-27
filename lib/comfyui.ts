@@ -395,6 +395,93 @@ const STORY_V2 = {
 // segment its own reference (a storyboard panel) instead of the story's shared picture.
 export type StorySegment = { duration: number; prompt: string; join?: "cut" | "continuous"; image?: ComfyImage };
 
+// A character's voice sample (audio in ComfyUI's input folder) given to H3 on every segment as a voice-timbre
+// reference, so cut segments keep one voice per character. `subject` is the S-number the prompts use (S2 → 2).
+export type VoiceRef = { subject: number; name: string; file: ComfyImage };
+
+// The prompt with its <Audio k> lines: who each voice sample belongs to (subject definitions) and that only the timbre
+// is used (retention analysis). <Audio k> follows the order of the voice tracks.
+export function withVoiceLines(prompt: string, voices: VoiceRef[]): string {
+  if (!voices.length) return prompt;
+  const definitions = voices
+    .map(
+      (voice, index) =>
+        `<Audio ${index + 1}> is the voice-timbre reference for ${voice.name} (S${voice.subject}): whenever ${voice.name} speaks, the voice follows <Audio ${index + 1}>'s timbre, pitch and accent exactly, without copying its words or signal.`,
+    )
+    .join("\n");
+  const retention = voices
+    .map((voice, index) => `<Audio ${index + 1}> (voice-timbre reference for S${voice.subject}): reference - only the voice timbre is used, the signal is not copied.`)
+    .join("\n");
+  let out = prompt.includes("\n\nsummary:") ? prompt.replace("\n\nsummary:", `\n${definitions}\n\nsummary:`) : `${definitions}\n\n${prompt}`;
+  if (out.includes("\n\ndetailed_description:")) out = out.replace("\n\ndetailed_description:", `\n${retention}\n\ndetailed_description:`);
+  return out;
+}
+
+// The Mel-Band RoFormer vocal model ComfyUI offers (ComfyUI-MelBandRoFormer), or null when the nodes are missing.
+async function melBandModel(): Promise<string | null> {
+  try {
+    const info = (await comfyJson(`${COMFYUI_URL}/object_info/MelBandRoFormerModelLoader`)) as Record<
+      string,
+      { input?: { required?: { model_name?: [string[]] } } }
+    >;
+    const options = info.MelBandRoFormerModelLoader?.input?.required?.model_name?.[0] || [];
+    const vocal = options.filter((name) => /melband/i.test(name));
+    return vocal.find((name) => /fp16/i.test(name)) || vocal[0] || null;
+  } catch {
+    return null;
+  }
+}
+
+// Only the voice of an audio file in ComfyUI's input folder (music and effects removed with Mel-Band RoFormer),
+// saved to ComfyUI's output folder. Runs at the front of ComfyUI's queue; null when the nodes are missing. Throws when
+// ComfyUI is still busy after `waitMs` (the job is then taken out of the queue).
+export async function separateVocals(input: ComfyImage, outputPrefix: string, waitMs = 240_000): Promise<ComfyImage | null> {
+  const model = await melBandModel();
+  if (!model) return null;
+  const workflow: Record<string, ApiNode> = {
+    "1": { class_type: "LoadAudio", inputs: { audio: [input.subfolder, input.filename].filter(Boolean).join("/") } },
+    "2": { class_type: "MelBandRoFormerModelLoader", inputs: { model_name: model } },
+    "3": { class_type: "MelBandRoFormerSampler", inputs: { model: ["2", 0], audio: ["1", 0] } },
+    "4": { class_type: "SaveAudio", inputs: { audio: ["3", 0], filename_prefix: outputPrefix } },
+  };
+  const queued = (await comfyJson(`${COMFYUI_URL}/prompt`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ prompt: workflow, client_id: randomUUID(), front: true }),
+  })) as { prompt_id?: string; node_errors?: Record<string, unknown> };
+  if (!queued.prompt_id || (queued.node_errors && Object.keys(queued.node_errors).length > 0)) {
+    throw new Error(`ComfyUI rejected the vocal separation: ${JSON.stringify(queued.node_errors || {}).slice(0, 300)}`);
+  }
+  const promptId = queued.prompt_id;
+  const until = Date.now() + waitMs;
+  while (Date.now() < until) {
+    const state = await promptState(promptId);
+    if (state.status === "done") {
+      return state.files.find((file) => /\.(flac|wav|mp3|ogg)$/i.test(file.filename)) || null;
+    }
+    if (state.status === "error" || state.status === "cancelled") throw new Error(`Vocal separation failed: ${state.error || state.status}`);
+    await new Promise((resolve) => setTimeout(resolve, 1500));
+  }
+  await comfyJson(`${COMFYUI_URL}/queue`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ delete: [promptId] }),
+  }).catch(() => undefined);
+  throw new Error("ComfyUI is busy (a video is rendering), so the music could not be removed now. Try again when it is free, or untick Remove music.");
+}
+
+// An audio file in ComfyUI's input folder (voice samples), in a subfolder.
+export async function uploadInputAudio(file: Blob, subfolder: string, filename: string): Promise<ComfyImage> {
+  const form = new FormData();
+  form.append("image", file, filename);
+  form.append("type", "input");
+  form.append("subfolder", subfolder);
+  form.append("overwrite", "true");
+  const uploaded = (await comfyJson(`${COMFYUI_URL}/upload/image`, { method: "POST", body: form })) as { name?: string; subfolder?: string };
+  if (!uploaded.name) throw new Error("ComfyUI did not accept the audio file.");
+  return { filename: uploaded.name, subfolder: uploaded.subfolder ?? subfolder, type: "input" };
+}
+
 export type StoryV2Options = {
   segments: StorySegment[];
   image: ComfyImage;
@@ -412,6 +499,8 @@ export type StoryV2Options = {
   loras?: LoraChoice[];
   sampler?: string;
   scheduler?: string;
+  // Voice samples given to every segment (ref2va workflows).
+  voices?: VoiceRef[];
 };
 
 type TrackData = { tracks: { type: string; segments: unknown[] }[]; total_length: number; frame_rate: number };
@@ -421,6 +510,7 @@ export function storyV2TrackData(
   segments: StoryV2Options["segments"],
   image: ComfyImage,
   refImageSize = "match",
+  voices: VoiceRef[] = [],
 ): string {
   const trackData = JSON.parse(template) as TrackData;
   const pathOf = (item: ComfyImage) => [...item.subfolder.split(/[\\/]+/).filter(Boolean), item.filename].join("/");
@@ -458,7 +548,7 @@ export function storyV2TrackData(
         ],
         muted: false,
         volume_db: 0,
-        user_prompt: segment.prompt,
+        user_prompt: withVoiceLines(segment.prompt, voices),
       },
     };
     start += frames;
@@ -469,6 +559,37 @@ export function storyV2TrackData(
   }
   for (const track of trackData.tracks) {
     track.segments = track.type === "task" ? entries : [];
+  }
+  // One audio track per voice sample, its only clip a shared reference: every task gets it as <Audio k> (Easy-Media
+  // uses the first 15 s), and it is a reference only, not mixed into the video's sound.
+  for (const voice of voices) {
+    trackData.tracks.push({
+      id: randomUUID(),
+      name: `Voice ${voice.name}`,
+      type: "audio",
+      color: "var(--primary)",
+      muted: false,
+      solo: false,
+      volume_db: 0,
+      locked: false,
+      audio_locked: false,
+      segments: [
+        {
+          id: randomUUID(),
+          start_frame: 0,
+          end_frame: Math.min(start, 10 * FPS),
+          content: {
+            media_type: "audio",
+            source_type: voice.file.type === "output" ? "output" : "input",
+            file_path: pathOf(voice.file),
+            file_name: voice.file.filename,
+            shared_reference: true,
+            muted: false,
+            volume_db: 0,
+          },
+        },
+      ],
+    } as TrackData["tracks"][number]);
   }
   trackData.total_length = start;
   trackData.frame_rate = FPS;
@@ -484,6 +605,7 @@ export async function buildStoryV2(options: StoryV2Options): Promise<{ workflow:
     options.segments,
     options.image,
     options.refImageSize || "match",
+    options.voices || [],
   );
   editor["resolution.aspect_ratio"] = options.aspectRatio;
 
@@ -557,6 +679,8 @@ export type FastStoryOptions = {
   loras?: LoraChoice[];
   sampler?: string;
   scheduler?: string;
+  // Voice samples given to every segment.
+  voices?: VoiceRef[];
 };
 
 export async function buildFastStory(
@@ -575,6 +699,7 @@ export async function buildFastStory(
     options.segments,
     options.image,
     options.refImageSize || refImageSize,
+    options.voices || [],
   );
 
   const longest = Math.max(...options.segments.map((segment) => segment.duration));

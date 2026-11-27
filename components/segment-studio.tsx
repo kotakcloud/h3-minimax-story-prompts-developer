@@ -3,6 +3,7 @@
 import { Fragment, useMemo, useState } from "react";
 import { VideoPlayer } from "@/components/video-player";
 import { engineInfo } from "@/lib/engines";
+import { parseDialogue } from "@/lib/dialogue";
 import { diffLines } from "@/lib/line-diff";
 import { segmentTitle } from "@/lib/segment-ids";
 import { storyRevisions, type PromptSegment, type Story, type VideoRun } from "@/lib/types";
@@ -17,6 +18,8 @@ export type SegmentTake = {
   // Number of the prompt set the take was made from (1-based), and whether that prompt is still the current one.
   setNumber: number;
   samePrompt: boolean;
+  // The prompt this take rendered for the segment.
+  prompt: string;
 };
 
 const SPOKEN = /<d>[\s\S]*?<\/d>/g;
@@ -82,6 +85,7 @@ export function segmentTakes(story: Story): Map<string, SegmentTake[]> {
         index: before + offset,
         setNumber: revisionIndex >= 0 ? revisionIndex + 1 : revisions.length,
         samePrompt: current.get(segment.id) === segment.prompt,
+        prompt: segment.prompt,
       });
       map.set(segment.id, list);
     }
@@ -120,6 +124,8 @@ export function SegmentStudio({
   onRerun,
   onPick,
   onAssemble,
+  onVoiceFromLine,
+  voiceWorking = null,
 }: {
   story: Story;
   busy: string | null;
@@ -128,6 +134,10 @@ export function SegmentStudio({
   onRerun: (segmentNumber: number, take: SegmentTake | null, options: { newSeed: boolean; quality: RerunQuality }) => Promise<boolean>;
   onPick: (segmentId: string, runId: string) => void;
   onAssemble: () => Promise<void>;
+  // A spoken line of a take (seconds from the clip's start) as that character's voice sample.
+  onVoiceFromLine?: (take: SegmentTake, characterId: string, start: number, end: number, text: string) => Promise<void>;
+  // Character id a voice sample is being made for.
+  voiceWorking?: string | null;
 }) {
   const takes = useMemo(() => segmentTakes(story), [story]);
   const [comments, setComments] = useState<Record<string, string>>({});
@@ -357,6 +367,31 @@ export function SegmentStudio({
                     </div>
                   )}
                   {take && <p className="text-[11px] text-muted">{takeLabel(take)}</p>}
+                  {take && onVoiceFromLine && (
+                    <div className="flex flex-wrap gap-1.5">
+                      {parseDialogue(take.prompt)
+                        .filter((line) => line.speakers.length === 1 && line.start !== undefined && line.end !== undefined && line.end > line.start)
+                        .map((line, index) => {
+                          const id = line.speakers[0].toUpperCase();
+                          const character = story.characters.find((item) => item.id.toUpperCase() === id);
+                          if (!character) return null;
+                          const has = Boolean(story.voiceSamples?.[character.id]);
+                          return (
+                            <button
+                              key={index}
+                              type="button"
+                              disabled={voiceWorking !== null}
+                              onClick={() => void onVoiceFromLine(take, character.id, line.start!, line.end!, line.text)}
+                              title={`Use this line of the shown take as ${character.name}'s voice sample${has ? " (replaces the current one)" : ""}: ${line.text}`}
+                              className="max-w-full truncate rounded-full border border-line px-2.5 py-0.5 text-[11px] text-muted hover:border-accent hover:text-accent disabled:opacity-40"
+                            >
+                              {voiceWorking === character.id ? "Making…" : `🎙 ${character.name} ${line.start!.toFixed(1)}–${line.end!.toFixed(1)}s`}
+                              {has ? " ✓" : ""}
+                            </button>
+                          );
+                        })}
+                    </div>
+                  )}
                 </div>
               </div>
             </li>

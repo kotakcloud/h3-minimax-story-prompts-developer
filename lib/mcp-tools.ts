@@ -848,6 +848,11 @@ Segment studio (one segment of a take as a clip; one video from a take picked pe
                                (file: GET /api/joins/file?storyId=&id=; add it to story.joins with kind "assembled")
   story.segmentPicks           segment id -> picked take (VideoRun id), set with PATCH /api/stories/<id>
 
+Voice samples (one per character, given to every segment of new ref2va videos when videoSettings.useVoiceSamples)
+  POST /api/voices  JSON {storyId, characterId: "S2", separate, source, clip:{runId, video, durations, index}, ranges:[{start,end}]}
+                    or {…, take:{video}, ranges} · multipart storyId, characterId, separate ("1"), file   -> {sample}
+                    then PATCH story.voiceSamples[characterId] = sample (and videoSettings.useVoiceSamples = true)
+
 Published versions (intro + video + outro, set in Settings)
   GET/PATCH /api/branding      intros, outros and options / {fadeIn:{on,seconds}, fadeOut:{on,seconds}, outroLoops:{landscape,portrait}}
   PUT  /api/branding?slot=intro-landscape|outro-landscape|intro-portrait|outro-portrait&name=  (video as the body)

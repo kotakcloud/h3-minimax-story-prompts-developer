@@ -35,6 +35,7 @@ import { nearestAspectRatio, panelPosition, selectedGrid } from "@/lib/grid";
 import { FAST_ENGINE_STEPS, ULTRA_STEPS, VIDEO_ENGINES, engineInfo, fastStorySize, isFastEngine } from "@/lib/engines";
 import { UpdateCommentDialog } from "@/components/update-comment-dialog";
 import { SegmentStudio, chosenTake, segmentTakes, takeLabel, type SegmentTake } from "@/components/segment-studio";
+import { VoiceSamples } from "@/components/voice-samples";
 import {
   isFastOrV2,
   otherOrientationRun,
@@ -71,6 +72,7 @@ import type {
   Project,
   ProductionFiles,
   VideoRun,
+  VoiceSample,
 } from "@/lib/types";
 import {
   IMAGE_ASPECT_RATIOS,
@@ -300,6 +302,7 @@ function runLabelLines(run: VideoRun, story: Story, letter: string): string[] {
     run.loras?.length
       ? `LoRA: ${run.loras.map((lora) => `${lora.name.replace(/^minimax-h3[\\/]/i, "").replace(/\.safetensors$/i, "")} ${lora.strength}`).join(", ")}`
       : "no LoRA",
+    ...(run.voices?.length ? [`voices: ${run.voices.join(", ")}`] : []),
   ];
 }
 
@@ -598,6 +601,9 @@ export function Workshop({
   // The Video step's Generate video box: open each time the page opens, except right after the Review & save re-run,
   // which leaves a note (the step change reloads this component) so it opens closed with the new take in view.
   const [studioOpen, setStudioOpen] = useState(false);
+  // Voice samples: the character a sample is being made for, and whether to remove the music first.
+  const [voiceWorking, setVoiceWorking] = useState<string | null>(null);
+  const [voiceSeparate, setVoiceSeparate] = useState(true);
   useEffect(() => {
     try {
       setStudioOpen(window.localStorage.getItem(SEGMENT_STUDIO_KEY) === "1");
@@ -2563,6 +2569,68 @@ The file stays in ComfyUI output: ${run.video.subfolder}\${run.video.filename}` 
   function pickSegmentTake(segmentId: string, runId: string) {
     // Merged into the latest state, so picks made in quick succession all stay.
     setStory((current) => (current ? { ...current, segmentPicks: { ...(current.segmentPicks || {}), [segmentId]: runId } } : current));
+  }
+
+  // Voice samples: the first one switches "Use in new videos" on, removing the last one switches it off.
+  function setVoiceSample(characterId: string, sample: VoiceSample | null) {
+    setStory((current) => {
+      if (!current) return current;
+      const before = Object.keys(current.voiceSamples || {}).length;
+      const samples = { ...(current.voiceSamples || {}) };
+      if (sample) samples[characterId] = sample;
+      else delete samples[characterId];
+      const count = Object.keys(samples).length;
+      const useVoiceSamples = count === 0 ? false : before === 0 ? true : current.videoSettings.useVoiceSamples;
+      return { ...current, voiceSamples: count ? samples : undefined, videoSettings: { ...current.videoSettings, useVoiceSamples } };
+    });
+  }
+
+  async function makeVoiceSample(characterId: string, init: RequestInit) {
+    setVoiceWorking(characterId);
+    setError("");
+    try {
+      const response = await request("/api/voices", init);
+      const data = await response.json();
+      if (!response.ok) throw new Error(data.error || "Could not make the voice sample.");
+      setVoiceSample(characterId, data.sample as VoiceSample);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Could not make the voice sample.");
+    } finally {
+      setVoiceWorking(null);
+    }
+  }
+
+  async function voiceFromUpload(characterId: string, file: File) {
+    const current = storyRef.current;
+    if (!current) return;
+    const form = new FormData();
+    form.append("storyId", current.id);
+    form.append("characterId", characterId);
+    form.append("separate", voiceSeparate ? "1" : "0");
+    form.append("file", file);
+    await makeVoiceSample(characterId, { method: "POST", body: form });
+  }
+
+  // A spoken line of a take (its prompt's timing, padded a little) as that character's voice sample.
+  async function voiceFromLine(take: SegmentTake, characterId: string, start: number, end: number, text: string) {
+    const current = storyRef.current;
+    if (!current || !take.run.video) return;
+    const name = current.characters.find((character) => character.id === characterId)?.name || characterId;
+    if (current.voiceSamples?.[characterId] && !window.confirm(`Replace ${name}'s voice sample with this line?
+
+${text}`)) return;
+    await makeVoiceSample(characterId, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        storyId: current.id,
+        characterId,
+        separate: voiceSeparate,
+        source: `take of ${new Date(take.run.createdAt).toLocaleString()} (seed ${take.run.seed}): ${text}`.slice(0, 160),
+        clip: { runId: take.run.id, video: take.run.video, durations: take.run.durations, index: take.index },
+        ranges: [{ start: Math.max(0, start - 0.15), end: end + 0.35 }],
+      }),
+    });
   }
 
   // Segment studio: one video from the picked take of every segment that has one (listed under Joined videos).
@@ -5257,6 +5325,20 @@ The file stays in ComfyUI output: ${run.video.subfolder}\${run.video.filename}` 
                       onRerun={studioRerun}
                       onPick={pickSegmentTake}
                       onAssemble={assembleSegments}
+                      onVoiceFromLine={voiceFromLine}
+                      voiceWorking={voiceWorking}
+                    />
+                  )}
+
+                  {story.characters.length > 0 && (
+                    <VoiceSamples
+                      story={story}
+                      separate={voiceSeparate}
+                      onSeparate={setVoiceSeparate}
+                      onUpload={voiceFromUpload}
+                      onRemove={(characterId) => setVoiceSample(characterId, null)}
+                      onToggle={(on) => updateVideoSettings({ useVoiceSamples: on })}
+                      working={voiceWorking}
                     />
                   )}
 
@@ -5936,6 +6018,10 @@ The file stays in ComfyUI output: ${run.video.subfolder}\${run.video.filename}` 
                                   : "none",
                               ],
                               [
+                                "Voices",
+                                run.voices?.length ? `voice samples: ${run.voices.join(", ")}` : "none (H3 picks the voices)",
+                              ],
+                              [
                                 "Started",
                                 [
                                   run.runningSince
@@ -6113,6 +6199,7 @@ The file stays in ComfyUI output: ${run.video.subfolder}\${run.video.filename}` 
                                       revisionIndex >= 0 ? `set ${revisionIndex + 1}` : "",
                                       durations.length ? `${durations.length} seg · ${durations.reduce((a, b) => a + b, 0)} s` : "",
                                       run.loras?.length ? `${run.loras.length} LoRA${run.loras.length > 1 ? "s" : ""}` : "",
+                                      run.voices?.length ? `${run.voices.length} voice${run.voices.length > 1 ? "s" : ""}` : "",
                                       `seed ${run.seed}`,
                                       run.sampler ? `sampler ${run.sampler}` : "",
                                       run.scheduler ? `scheduler ${run.scheduler}` : "",

@@ -172,6 +172,23 @@ now, because a run takes a single reference image.
   - **Assemble picked takes**: one video from the shown take of every segment, in order (segments without a take are
     left out after a confirm). It is listed under *Joined videos* as *Assembled · #code · N segments*, with the take
     used for each segment.
+  - **🎙 buttons** under each clip: one per spoken line of the shown take (speaker and seconds from its prompt). Click
+    one to make that line the speaker's voice sample (see below).
+- **Voice samples** (card on the Video step): every segment is rendered on its own, so H3 invents each character's
+  voice again in every cut (a ghost measured 136–516 Hz across one story). A few seconds of each character's voice,
+  given to every segment as a voice-timbre reference, keeps one voice per character (same ghost: 231–278 Hz).
+  - **Make one** with 🎙 in the Segment studio (the line's seconds, padded a little) or **Upload** a recording (its
+    first 15 s). *Remove the music* (on by default) runs Mel-Band RoFormer in ComfyUI first, at the front of the queue;
+    if a video is rendering it waits up to 4 minutes, then gives up with a message. The sample is loudness-matched,
+    mono, at most 15 s, and stored in ComfyUI's input folder `h3-voices/<story id>/`; the card plays it and says where
+    it came from. Listen to it: prompt timings are a guide, so a line can catch a word of the next speaker.
+  - **Use in new videos** (the first sample ticks it, removing the last unticks it): ref2va workflows only (Veda
+    Turbo, Singularity Veda, Sage SLA, Story V2). Each character with a sample gets an audio track whose only clip is a
+    shared reference (`shared_reference: true`, Easy-Media), and every segment's prompt gets `<Audio k> is the
+    voice-timbre reference for <name> (Sk)` lines at render time (the saved prompts do not change). The sample's words
+    and sound are not copied into the video. The take's details say which voices it used.
+  - Shouted lines and laughs still come out higher than the sample; write their delivery as "booming, low, never
+    shrill" if that matters.
 - **Compare**: press *Compare*, tick 2-4 finished videos (they become A, B, C, D in pick order), choose whose audio to
   keep and press *Create comparison*. ffmpeg stitches them side by side (2x2 for four), each under a header with its
   workflow, quality, prompt set, length, seed and LoRAs; shorter clips hold their last frame. Comparisons get their own

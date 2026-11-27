@@ -1,5 +1,5 @@
 import { NextResponse } from "next/server";
-import { listH3Loras, listSamplers, listSchedulers, queueFastStory, queueLongTake, queueStoryV2, type LoraChoice, type StorySegment } from "@/lib/comfyui";
+import { listH3Loras, listSamplers, listSchedulers, queueFastStory, queueLongTake, queueStoryV2, type LoraChoice, type StorySegment, type VoiceRef } from "@/lib/comfyui";
 import { FAST_ENGINE_TAG, isFastEngine } from "@/lib/engines";
 import { IMAGE_ASPECT_RATIOS } from "@/lib/types";
 
@@ -29,6 +29,8 @@ export async function POST(request: Request) {
       // First-pass sampler instead of the workflow's own (a name ComfyUI lists).
       sampler?: string;
       scheduler?: string;
+      // Voice samples per character (ref2va workflows): audio files in ComfyUI's input folder.
+      voices?: { subject?: number; name?: string; file?: { filename?: string; subfolder?: string; type?: string } }[];
     };
 
     const storyId = /^[a-zA-Z0-9_-]+$/.test(body.storyId || "") ? String(body.storyId) : "";
@@ -88,6 +90,15 @@ export async function POST(request: Request) {
     if (scheduler && !(await listSchedulers()).includes(scheduler)) {
       return NextResponse.json({ error: `ComfyUI has no scheduler named ${scheduler.slice(0, 80)}.` }, { status: 400 });
     }
+    const voices: VoiceRef[] = (Array.isArray(body.voices) ? body.voices : []).slice(0, 6).flatMap((voice) => {
+      const file = safeImage(voice?.file);
+      const subject = Math.round(Number(voice?.subject) || 0);
+      const name = String(voice?.name || "").replace(/[\r\n<>]/g, " ").trim().slice(0, 80);
+      return file && subject >= 1 && name ? [{ subject, name, file: { ...file, type: file.type === "output" ? "output" : "input" } }] : [];
+    });
+    if (voices.length && body.engine !== "story-v2" && !isFastEngine(body.engine)) {
+      return NextResponse.json({ error: "Voice samples need a ref2va workflow (Veda Turbo, Singularity Veda, Sage SLA or Story V2), not the long take." }, { status: 400 });
+    }
     // Storyboard grids need "max" so each panel keeps its detail (render test, docs/RESEARCH_grid_reference_image.md).
     const refImageSize = grid ? ("max" as const) : undefined;
     if (!grid && body.engine !== "story-v2" && !isFastEngine(body.engine) && segments.some((segment) => segment.image)) {
@@ -118,6 +129,7 @@ export async function POST(request: Request) {
         loras,
         sampler: sampler || undefined,
         scheduler: scheduler || undefined,
+        voices,
       });
       return NextResponse.json(queued);
     }
@@ -141,6 +153,7 @@ export async function POST(request: Request) {
         loras,
         sampler: sampler || undefined,
         scheduler: scheduler || undefined,
+        voices,
       });
       return NextResponse.json(queued);
     }

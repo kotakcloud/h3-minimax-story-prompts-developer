@@ -141,6 +141,20 @@ export type VideoSettings = {
   // New videos start playing when they are done (on this story's page), or play in picture in picture.
   autoPlay: boolean;
   autoPlayPip: boolean;
+  // Give H3 the story's voice samples (story.voiceSamples) on every segment, so each character keeps one voice
+  // across cut segments (ref2va workflows).
+  useVoiceSamples?: boolean;
+};
+
+// A character's voice sample: a short clean recording of the voice (up to 15 s are used) in ComfyUI's input folder.
+export type VoiceSample = {
+  filename: string;
+  subfolder: string;
+  type: string;
+  seconds: number;
+  createdAt: string;
+  // Where it came from, for people: "upload: x.wav" or "take #10070 · segment 4 · 30.8–35.1 s".
+  source: string;
 };
 
 export type VideoRunStatus = "queued" | "running" | "done" | "error" | "cancelled";
@@ -175,6 +189,8 @@ export type VideoRun = {
   gridFeed?: "whole" | "panels";
   // Enhancement LoRAs used, and how many of the prompt set's segments were rendered.
   loras?: { name: string; strength: number }[];
+  // Characters whose voice samples were given to H3 (names, in <Audio k> order).
+  voices?: string[];
   // Set when the run used another first-pass sampler than the workflow's own.
   sampler?: string;
   // Set when the run used another first-pass scheduler than the workflow's own.
@@ -413,6 +429,8 @@ export type Story = {
   segmentImages?: Record<string, { filename: string; subfolder: string; type: string; originalName?: string }>;
   // Segment studio (Video step): segment id → the take (VideoRun id) picked for it, used by Assemble.
   segmentPicks?: Record<string, string>;
+  // Voice samples: character id (S1, S2…) → its sample, used when videoSettings.useVoiceSamples is on.
+  voiceSamples?: Record<string, VoiceSample>;
   // A free note, written in the story list.
   note: string;
   // Extra instructions sent with Break into frames ("do this, don't do that").

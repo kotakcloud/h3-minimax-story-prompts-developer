@@ -212,6 +212,29 @@ function asStory(value: unknown, fallbackId: string): Story {
             }),
           )
         : undefined,
+    voiceSamples:
+      raw.voiceSamples && typeof raw.voiceSamples === "object"
+        ? Object.fromEntries(
+            Object.entries(raw.voiceSamples as Record<string, unknown>).flatMap(([id, value]) => {
+              const item = value as Record<string, unknown> | null;
+              return item && typeof item.filename === "string" && typeof item.subfolder === "string"
+                ? [
+                    [
+                      id,
+                      {
+                        filename: item.filename,
+                        subfolder: item.subfolder,
+                        type: typeof item.type === "string" ? item.type : "input",
+                        seconds: Number(item.seconds) || 0,
+                        createdAt: typeof item.createdAt === "string" ? item.createdAt : "",
+                        source: typeof item.source === "string" ? item.source : "",
+                      },
+                    ] as const,
+                  ]
+                : [];
+            }),
+          )
+        : undefined,
     segmentPicks:
       raw.segmentPicks && typeof raw.segmentPicks === "object"
         ? Object.fromEntries(

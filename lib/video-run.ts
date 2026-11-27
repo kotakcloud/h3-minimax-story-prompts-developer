@@ -23,6 +23,21 @@ export function renderRange(settings: Story["videoSettings"], count: number) {
 }
 
 type OtherSegment = { duration: number; prompt: string; join?: "cut" | "continuous"; image: Picture };
+
+export type StoryVoice = { subject: number; name: string; file: Picture };
+
+// The story's voice samples as the video request wants them: one per character that has one, by S-number.
+export function storyVoices(story: Story): StoryVoice[] {
+  return story.characters
+    .flatMap((character) => {
+      const sample = story.voiceSamples?.[character.id];
+      const subject = Number(/^S(\d+)$/i.exec(character.id)?.[1] || 0);
+      return sample && subject >= 1
+        ? [{ subject, name: character.name, file: { filename: sample.filename, subfolder: sample.subfolder, type: sample.type } }]
+        : [];
+    })
+    .sort((a, b) => a.subject - b.subject);
+}
 type OtherPart = { story: Story; entries: OtherSegment[]; firstIndex: number };
 
 export type VideoPlan = {
@@ -33,6 +48,8 @@ export type VideoPlan = {
   range: { from: number; to: number };
   image: ReferenceImage;
   loras: { name: string; strength: number }[];
+  // The voice samples sent (one per character that has one), in <Audio k> order.
+  voices: StoryVoice[];
   renderSegments: PromptSegment[];
   beforeSegments: OtherSegment[];
   intoSegments: OtherSegment[];
@@ -96,6 +113,7 @@ export async function planVideo(
   const intoSegments = intoPart?.entries || [];
   const beforeSegments = beforePart?.entries || [];
   const loras = (settings.loras || []).filter((lora) => lora.enabled).map((lora) => ({ name: lora.name, strength: lora.strength }));
+  const voices = settings.useVoiceSamples && isFastOrV2(settings.engine) ? storyVoices(current) : [];
   // Storyboard grid: the video takes the panel's aspect ratio, not the grid's.
   const videoAspect = aspectRatio || image.grid?.panelAspectRatio || image.aspectRatio;
   const body = {
@@ -130,8 +148,9 @@ export async function planVideo(
     steps: settings.v2Steps,
     devMegapixels: settings.v2DevMegapixels,
     devSteps: settings.v2DevSteps,
+    ...(voices.length ? { voices } : {}),
   };
-  return { body, settings, ultra, range, image, loras, renderSegments, beforeSegments, intoSegments, beforePart, intoPart, aspectRatio: videoAspect };
+  return { body, settings, ultra, range, image, loras, voices, renderSegments, beforeSegments, intoSegments, beforePart, intoPart, aspectRatio: videoAspect };
 }
 
 // The VideoRun kept on the story (newest first in story.videos) for a render /api/video accepted.
@@ -140,7 +159,7 @@ export function videoRunRecord(
   current: Story,
   data: { promptId: string; project: string; size?: { width?: unknown; height?: unknown }; steps?: unknown },
 ): VideoRun {
-  const { settings, ultra, range, image, loras, renderSegments, beforeSegments, intoSegments, beforePart, intoPart } = plan;
+  const { settings, ultra, range, image, loras, voices, renderSegments, beforeSegments, intoSegments, beforePart, intoPart } = plan;
   const v2 = settings.engine === "story-v2";
   // Long take: the workflow's fixed DEV / FINAL resolution and steps.
   const longTake = settings.devMode ? { megapixels: 0.47, steps: 10 } : { megapixels: 0.8, steps: 16 };
@@ -192,6 +211,7 @@ export function videoRunRecord(
       : {}),
     ...(range.from > 1 ? { firstSegment: range.from } : {}),
     ...(loras.length ? { loras } : {}),
+    ...(voices.length ? { voices: voices.map((voice) => voice.name) } : {}),
     revisionId: current.activeRevisionId,
     promptStyle: activePromptStyle(current),
     durations: [
