@@ -36,9 +36,11 @@ import { FAST_ENGINE_STEPS, ULTRA_STEPS, VIDEO_ENGINES, engineInfo, fastStorySiz
 import { UpdateCommentDialog } from "@/components/update-comment-dialog";
 import { SegmentStudio, chosenTake, segmentTakes, takeLabel, type SegmentTake } from "@/components/segment-studio";
 import { VoiceSamples } from "@/components/voice-samples";
+import { RerenderDialog } from "@/components/rerender-dialog";
 import {
   isFastOrV2,
   otherOrientationRun,
+  planRerender,
   planVideo,
   renderRange,
   runOrientation,
@@ -531,6 +533,8 @@ export function Workshop({
     };
   }, [projectKey]);
   // Picking another story's take: for a prompt block's picture (its last frame), or to join with one of this story's takes.
+  // Re-render segments: the take whose dialog is open.
+  const [rerenderRunId, setRerenderRunId] = useState<string | null>(null);
   const [takePicker, setTakePicker] = useState<
     { mode: "last-frame"; segmentId: string } | { mode: "join"; runId: string } | null
   >(null);
@@ -1379,7 +1383,7 @@ The file stays in ComfyUI output: ${run.video.subfolder}\${run.video.filename}` 
       const response = await request("/api/video/cancel", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ promptId: run.promptId }),
+        body: JSON.stringify({ promptIds: run.promptIds || [run.promptId] }),
       });
       const data = await response.json();
       if (!response.ok) throw new Error(data.error || "Could not stop the video.");
@@ -1479,6 +1483,40 @@ The file stays in ComfyUI output: ${run.video.subfolder}\${run.video.filename}` 
     )
       return;
     await runVideo(plan.overrides, { source: plan.source, aspectRatio: plan.aspectRatio });
+  }
+
+  // Re-renders some segments of a finished take (and the ones continuing from them); the others are reused from it.
+  async function rerenderTake(run: VideoRun, numbers: number[], newSeed: boolean) {
+    const current = storyRef.current || story;
+    if (!current) return;
+    setBusy("video");
+    setError("");
+    try {
+      const seed = newSeed ? Math.floor(Math.random() * 1e15) : run.seed;
+      const { plan, rerendered } = await planRerender(current, run, numbers, seed, async (ref) => {
+        const otherResponse = await request(`/api/stories/${ref.storyId}`);
+        const otherData = await otherResponse.json();
+        if (!otherResponse.ok || !otherData.story) throw new Error(`Could not load #${ref.code}.`);
+        return otherData.story as Story;
+      });
+      const response = await request("/api/video", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(plan.body),
+      });
+      const data = await response.json();
+      if (!response.ok) throw new Error(data.error || "Could not start the re-render.");
+      const next: VideoRun = { ...videoRunRecord(plan, current, data), basedOn: { runId: run.id }, rerendered };
+      const latest = storyRef.current || current;
+      skipSave.current = true;
+      setStory(await persist({ ...latest, videos: [next, ...latest.videos], step: "video" }));
+      window.dispatchEvent(new Event("h3-video-queued"));
+      setRerenderRunId(null);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Could not start the re-render.");
+    } finally {
+      setBusy(null);
+    }
   }
 
   function updateVideoSettings(next: Partial<Story["videoSettings"]>) {
@@ -5822,6 +5860,17 @@ ${text}`)) return;
                           />
                           Play a sound when done
                         </label>
+                        <label
+                          className="flex items-center gap-2"
+                          title="Each take (Veda Turbo, Singularity Veda, Sage SLA, Story V2) renders into a folder of its own, so later you can re-render only some of its segments and reuse the rest (Re-render segments on the take). About 50 MB per DEV take, 110 MB per FULL take of ~75 s; deleting the take deletes its folder."
+                        >
+                          <input
+                            type="checkbox"
+                            checked={settings.keepTakeSegments !== false}
+                            onChange={(event) => updateVideoSettings({ keepTakeSegments: event.target.checked })}
+                          />
+                          Keep each take&apos;s segments
+                        </label>
                         <label className="flex items-center gap-2" title="When a new video is done, the Video step opens and it plays (keep this story open)">
                           <input
                             type="checkbox"
@@ -6047,6 +6096,19 @@ ${text}`)) return;
                                   run.imageFilename || "not recorded"
                                 ),
                               ],
+                              ...(run.basedOn
+                                ? [
+                                    [
+                                      "Re-render",
+                                      (() => {
+                                        const base = story.videos.find((item) => item.id === run.basedOn?.runId);
+                                        return `segment${(run.rerendered?.length || 0) > 1 ? "s" : ""} ${(run.rerendered || []).join(", ")} rendered anew; the others reused from the take of ${
+                                          base ? new Date(base.createdAt).toLocaleString() : "an earlier take (deleted)"
+                                        }`;
+                                      })(),
+                                    ] as [string, string],
+                                  ]
+                                : []),
                               ["Seed", String(run.seed)],
                               ["Sampler", run.sampler ? `${run.sampler} (first pass)` : "the workflow's own (euler)"],
                               ["Scheduler", run.scheduler ? `${run.scheduler} (first pass)` : "the workflow's own (beta)"],
@@ -6054,6 +6116,7 @@ ${text}`)) return;
                                 "ComfyUI",
                                 <span key="comfy" className="break-all font-mono">
                                   {run.project} · {run.promptId.slice(0, 8)}
+                                  {run.keptSegments ? " · segments kept (re-renderable)" : ""}
                                 </span>,
                               ],
                               [
@@ -6164,6 +6227,22 @@ ${text}`)) return;
                                         </>
                                       );
                                     })()}
+                                    {run.status === "done" &&
+                                      run.video &&
+                                      isFastOrV2(run.engine) &&
+                                      !run.continuedInto &&
+                                      !run.startedFrom &&
+                                      !(run.firstSegment && run.firstSegment > 1) && (
+                                        <button
+                                          type="button"
+                                          disabled={busy === "video"}
+                                          onClick={() => setRerenderRunId(run.id)}
+                                          title="Render only some segments of this take again (changed prompts, a bad shot) and reuse the others as they are: much faster than the whole video"
+                                          className="ml-2 rounded-full border border-accent/60 px-2.5 py-0.5 text-accent hover:bg-accent/10 disabled:opacity-50"
+                                        >
+                                          Re-render segments…
+                                        </button>
+                                      )}
                                     {run.status === "done" && run.video && (
                                       <IconButton
                                         label="Join with another story's take: one video of the two played one after the other"
@@ -6723,6 +6802,18 @@ ${text}`)) return;
           onClose={() => setGridPicker(null)}
         />
       )}
+      {rerenderRunId && story && (() => {
+        const run = story.videos.find((item) => item.id === rerenderRunId);
+        return run ? (
+          <RerenderDialog
+            story={story}
+            run={run}
+            busy={busy === "video"}
+            onClose={() => setRerenderRunId(null)}
+            onStart={(numbers, newSeed) => void rerenderTake(run, numbers, newSeed)}
+          />
+        ) : null;
+      })()}
       {takePicker && story && (
         <TakePicker
           currentStoryId={story.id}

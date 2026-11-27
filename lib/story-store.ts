@@ -3,6 +3,7 @@ import path from "node:path";
 import { randomUUID } from "node:crypto";
 import type { JoinedVideo, PromptRevision, StepModels, Story, StoryStep, StorySummary, StoryType, VideoRun } from "./types";
 import { RECOMMENDED_MODEL } from "./models";
+import { removeKeptProjects } from "./take-projects";
 import {
   DEFAULT_IMAGE_SETTINGS,
   DEFAULT_PROJECT_ID,
@@ -512,11 +513,22 @@ export async function updateStory(id: string, patch: Partial<Story>): Promise<St
   for (const key of Object.keys(next) as (keyof Story)[]) {
     if (next[key] === undefined) delete next[key];
   }
-  return writeStory({
+  const written = await writeStory({
     ...next,
     id: current.id,
     createdAt: current.createdAt,
   });
+  // Deleted takes that had a project folder of their own: the folder goes too.
+  const kept = new Set((next.videos || []).map((run) => run.id));
+  await removeUnusedKeptProjects(current.videos.filter((run) => run.keptSegments && !kept.has(run.id)).map((run) => run.project));
+  return written;
+}
+
+// Removes kept-take project folders no take of any story uses any more (a duplicated story shares its takes).
+async function removeUnusedKeptProjects(projects: string[]): Promise<void> {
+  if (!projects.length) return;
+  const used = new Set((await readAllStories()).flatMap((story) => story.videos.map((run) => run.project)));
+  await removeKeptProjects(projects.filter((project) => !used.has(project))).catch(() => undefined);
 }
 
 // Archiving keeps updatedAt, so an unarchived story returns to its old place in the list.
@@ -550,7 +562,10 @@ export async function setProject(id: string, projectId: string): Promise<Story |
 
 export async function deleteStory(id: string): Promise<boolean> {
   try {
+    const before = await readStory(id);
     await unlink(storyFile(id));
+    // Its takes' own project folders (kept takes), unless a duplicate of the story still uses them.
+    await removeUnusedKeptProjects((before?.videos || []).filter((run) => run.keptSegments).map((run) => run.project));
     // Its comparison videos (data/comparisons/<id>) belong to it alone; ComfyUI's files are left alone.
     await rm(path.join(process.cwd(), "data", "comparisons", id), { recursive: true, force: true });
     // So are its joined videos (data/joins/<id>).

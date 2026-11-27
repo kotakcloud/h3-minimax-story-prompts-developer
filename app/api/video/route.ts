@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import { listH3Loras, listSamplers, listSchedulers, queueFastStory, queueLongTake, queueStoryV2, type LoraChoice, type StorySegment, type VoiceRef } from "@/lib/comfyui";
+import { copyTakeProject, hasContextLatent, keptProjectName, takeProjectProblem } from "@/lib/take-projects";
 import { FAST_ENGINE_TAG, isFastEngine } from "@/lib/engines";
 import { IMAGE_ASPECT_RATIOS } from "@/lib/types";
 
@@ -31,6 +32,17 @@ export async function POST(request: Request) {
       scheduler?: string;
       // Voice samples per character (ref2va workflows): audio files in ComfyUI's input folder.
       voices?: { subject?: number; name?: string; file?: { filename?: string; subfolder?: string; type?: string } }[];
+      // Render into a project folder of this take's own, so its segments can be re-rendered later (ref2va workflows).
+      keepSegments?: boolean;
+      // Re-render only these ranges (1-based start, count) of an earlier take; every other segment is reused from it.
+      rerender?: {
+        project?: string;
+        segmentCount?: number;
+        createdAt?: string;
+        runningSince?: string;
+        finishedAt?: string;
+        ranges?: { start?: number; count?: number }[];
+      };
     };
 
     const storyId = /^[a-zA-Z0-9_-]+$/.test(body.storyId || "") ? String(body.storyId) : "";
@@ -120,9 +132,54 @@ export async function POST(request: Request) {
       );
     }
 
+    // Where the take renders: its own project folder (kept takes and re-renders), and for a re-render one job per range
+    // of segments, queued one after the other into that folder.
+    const isRef2va = body.engine === "story-v2" || isFastEngine(body.engine);
+    let ownProject = "";
+    let jobs: { start?: number; count?: number }[] = [{}];
+    if (body.rerender) {
+      if (!isRef2va) return NextResponse.json({ error: "Re-rendering single segments needs a ref2va workflow." }, { status: 400 });
+      const base = body.rerender;
+      const ranges = (Array.isArray(base.ranges) ? base.ranges : [])
+        .map((range) => ({ start: Math.round(Number(range.start) || 0), count: Math.round(Number(range.count) || 0) }))
+        .sort((a, b) => a.start - b.start);
+      const valid =
+        ranges.length > 0 &&
+        ranges.every((range, index) => range.start >= 1 && range.count >= 1 && range.start + range.count - 1 <= segments.length && (index === 0 || range.start > ranges[index - 1].start + ranges[index - 1].count - 1));
+      if (!valid) return NextResponse.json({ error: "Choose segments of this story to re-render." }, { status: 400 });
+      if (typeof base.project !== "string" || Number(base.segmentCount) !== segments.length) {
+        return NextResponse.json({ error: "The take does not have this story's segments (its count changed since)." }, { status: 400 });
+      }
+      const problem = await takeProjectProblem({
+        project: base.project,
+        segmentCount: segments.length,
+        createdAt: String(base.createdAt || ""),
+        runningSince: base.runningSince ? String(base.runningSince) : undefined,
+        finishedAt: base.finishedAt ? String(base.finishedAt) : undefined,
+      });
+      if (problem) return NextResponse.json({ error: problem }, { status: 409 });
+      for (const range of ranges) {
+        if (range.start > 1 && segments[range.start - 1].join === "continuous" && !(await hasContextLatent(base.project, range.start - 2))) {
+          return NextResponse.json(
+            { error: `Segment ${range.start} continues from segment ${range.start - 1}, whose ending is not stored in the take. Re-render from segment ${range.start - 1}.` },
+            { status: 409 },
+          );
+        }
+      }
+      ownProject = keptProjectName(base.project);
+      await copyTakeProject(base.project, ownProject);
+      jobs = ranges;
+    }
+
     // Veda Turbo / Sage SLA: single pass with the workflow's own steps; DEV switches the canvas.
     if (isFastEngine(body.engine)) {
-      const queued = await queueFastStory({
+      const projectBase = `h3s_${storyId.slice(0, 8)}_${FAST_ENGINE_TAG[body.engine]}`;
+      const devish = body.devMode !== false || body.ultra === true;
+      if (!ownProject && body.keepSegments === true) ownProject = keptProjectName(devish ? `${projectBase}_${body.ultra === true ? "ultra" : "dev"}` : projectBase);
+      const promptIds: string[] = [];
+      let queued: Awaited<ReturnType<typeof queueFastStory>> | null = null;
+      for (const job of jobs) {
+        queued = await queueFastStory({
         engine: body.engine,
         segments,
         image: comfyImage,
@@ -130,21 +187,29 @@ export async function POST(request: Request) {
         ultra: body.ultra === true,
         seed: Math.max(0, Math.floor(Number(body.seed) || 0)),
         aspectRatio,
-        projectBase: `h3s_${storyId.slice(0, 8)}_${FAST_ENGINE_TAG[body.engine]}`,
+        projectBase,
         refImageSize,
         loras,
         sampler: sampler || undefined,
         scheduler: scheduler || undefined,
         voices,
-      });
-      return NextResponse.json(queued);
+        project: ownProject ? { name: ownProject, start: job.start, count: job.count } : undefined,
+        });
+        promptIds.push(queued.promptId);
+      }
+      return NextResponse.json({ ...queued, promptIds, kept: Boolean(ownProject) });
     }
 
     if (body.engine === "story-v2") {
       // Megapixels move in 0.1 steps (Easy-Media rounds anything finer).
       const mp = (value: unknown) => Math.round(clampNumber(value, 0.1, 2, 0.3) * 10) / 10;
       const steps = (value: unknown) => Math.round(clampNumber(value, 4, 60, 10));
-      const queued = await queueStoryV2({
+      const projectBase = `h3s_${storyId.slice(0, 8)}_v2`;
+      if (!ownProject && body.keepSegments === true) ownProject = keptProjectName(body.devMode !== false ? `${projectBase}_dev` : projectBase);
+      const promptIds: string[] = [];
+      let queued: Awaited<ReturnType<typeof queueStoryV2>> | null = null;
+      for (const job of jobs) {
+        queued = await queueStoryV2({
         segments,
         image: comfyImage,
         devMode: body.devMode !== false,
@@ -154,14 +219,17 @@ export async function POST(request: Request) {
         devMegapixels: mp(body.devMegapixels),
         devSteps: steps(body.devSteps),
         aspectRatio,
-        projectBase: `h3s_${storyId.slice(0, 8)}_v2`,
+        projectBase,
         refImageSize,
         loras,
         sampler: sampler || undefined,
         scheduler: scheduler || undefined,
         voices,
-      });
-      return NextResponse.json(queued);
+        project: ownProject ? { name: ownProject, start: job.start, count: job.count } : undefined,
+        });
+        promptIds.push(queued.promptId);
+      }
+      return NextResponse.json({ ...queued, promptIds, kept: Boolean(ownProject) });
     }
 
     const { promptId, project } = await queueLongTake({

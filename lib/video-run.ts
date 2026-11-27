@@ -156,15 +156,104 @@ export async function planVideo(
     devMegapixels: settings.v2DevMegapixels,
     devSteps: settings.v2DevSteps,
     ...(voices.length ? { voices } : {}),
+    // Each take in a folder of its own (ref2va workflows), so its segments can be re-rendered later.
+    ...(settings.keepTakeSegments !== false && isFastOrV2(settings.engine) ? { keepSegments: true } : {}),
   };
   return { body, settings, ultra, range, image, loras, voices, renderSegments, beforeSegments, intoSegments, beforePart, intoPart, aspectRatio: videoAspect };
+}
+
+// The ranges a re-render of some segments needs (1-based, sorted): each chosen segment and every segment after it that
+// continues from it (join "continuous" starts from the previous segment's ending, so it must follow a new ending too).
+// Ranges that touch are one range (one ComfyUI job).
+export function rerenderRanges(story: Story, numbers: number[]): { start: number; count: number }[] {
+  const count = story.segments.length;
+  const joins = story.segments.map((segment) => segment.join ?? frameFor(story.frames, segment.id)?.join);
+  const marked = new Set<number>();
+  for (const number of numbers) {
+    if (!(number >= 1 && number <= count)) continue;
+    let next = number;
+    marked.add(next);
+    while (next < count && joins[next] === "continuous") {
+      next += 1;
+      marked.add(next);
+    }
+  }
+  const ranges: { start: number; count: number }[] = [];
+  for (const number of [...marked].sort((a, b) => a - b)) {
+    const last = ranges[ranges.length - 1];
+    if (last && last.start + last.count === number) last.count += 1;
+    else ranges.push({ start: number, count: 1 });
+  }
+  return ranges;
+}
+
+// Why a take cannot be re-rendered segment by segment, or null when it can (the server also checks its folder).
+export function rerenderProblem(story: Story, run: VideoRun): string | null {
+  if (run.status !== "done" || !run.video) return "Only a finished take can be re-rendered.";
+  if (!isFastOrV2(run.engine)) return "Only ref2va takes (Veda Turbo, Singularity Veda, Sage SLA, Story V2) can be re-rendered segment by segment.";
+  if (run.continuedInto || run.startedFrom || (run.firstSegment && run.firstSegment > 1)) return "Only a take of the whole story (no test range, no other story) can be re-rendered segment by segment.";
+  if (run.segmentCount !== story.segments.length) return "The story has a different number of segments than this take.";
+  const changed = story.segments.findIndex((segment, index) => run.durations && run.durations[index] !== segment.duration);
+  if (changed >= 0) return `Segment ${changed + 1} is now ${story.segments[changed].duration} s long, not ${run.durations?.[changed]} s as in this take.`;
+  return null;
+}
+
+// A re-render of some segments of a finished take: the story's current prompts and pictures for those segments (and
+// the ones that continue from them), the take's workflow, quality, canvas, sampler and scheduler, and seed; every other
+// segment is reused from the take (the server copies its project folder and renders only the ranges).
+export async function planRerender(
+  current: Story,
+  base: VideoRun,
+  numbers: number[],
+  seed: number,
+  loadStory: (ref: StoryRef) => Promise<Story>,
+): Promise<{ plan: VideoPlan; ranges: { start: number; count: number }[]; rerendered: number[] }> {
+  const problem = rerenderProblem(current, base);
+  if (problem) throw new Error(problem);
+  const ranges = rerenderRanges(current, numbers);
+  if (!ranges.length) throw new Error("Choose the segments to re-render.");
+  const v2 = base.engine === "story-v2";
+  const overrides: Partial<Story["videoSettings"]> = {
+    engine: base.engine,
+    devMode: base.devMode,
+    ultraFast: Boolean(base.ultraFast),
+    seed,
+    onlyFrom: 0,
+    onlyFirst: 0,
+    continueInto: undefined,
+    startFrom: undefined,
+    sampler: base.sampler || "",
+    scheduler: base.scheduler || "",
+    ...(v2 && base.megapixels && base.steps
+      ? { v2Megapixels: base.megapixels, v2DevMegapixels: base.megapixels, v2Steps: base.steps, v2DevSteps: base.steps }
+      : {}),
+  };
+  const plan = await planVideo(current, overrides, loadStory, base.aspectRatio);
+  delete (plan.body as { keepSegments?: boolean }).keepSegments;
+  plan.body.rerender = {
+    project: base.project,
+    segmentCount: base.segmentCount,
+    createdAt: base.createdAt,
+    runningSince: base.runningSince,
+    finishedAt: base.finishedAt,
+    ranges,
+  };
+  const rerendered = ranges.flatMap((range) => Array.from({ length: range.count }, (_, index) => range.start + index));
+  return { plan, ranges, rerendered };
 }
 
 // The VideoRun kept on the story (newest first in story.videos) for a render /api/video accepted.
 export function videoRunRecord(
   plan: VideoPlan,
   current: Story,
-  data: { promptId: string; project: string; size?: { width?: unknown; height?: unknown }; steps?: unknown },
+  data: {
+    promptId: string;
+    project: string;
+    size?: { width?: unknown; height?: unknown };
+    steps?: unknown;
+    promptIds?: unknown;
+    kept?: unknown;
+  },
 ): VideoRun {
   const { settings, ultra, range, image, loras, voices, renderSegments, beforeSegments, intoSegments, beforePart, intoPart } = plan;
   const v2 = settings.engine === "story-v2";
@@ -184,7 +273,9 @@ export function videoRunRecord(
   return {
     id: newId(),
     promptId: data.promptId,
+    ...(Array.isArray(data.promptIds) && data.promptIds.length > 1 ? { promptIds: data.promptIds.map(String) } : {}),
     project: data.project,
+    ...(data.kept === true ? { keptSegments: true } : {}),
     devMode: settings.devMode,
     ...(ultra ? { ultraFast: true } : {}),
     ...(settings.notifySound ? { notifySound: true } : {}),
@@ -317,6 +408,7 @@ export function videoStatusQuery(run: VideoRun): string {
     // Segment files count from when this run started running: a run queued behind another in the same
     // project folder must not count the earlier run's clips as its own.
     startedAt: run.runningSince || run.createdAt,
+    ...(run.promptIds && run.promptIds.length > 1 ? { earlier: run.promptIds.slice(0, -1).join(",") } : {}),
   }).toString();
 }
 

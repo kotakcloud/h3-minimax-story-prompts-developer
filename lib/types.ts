@@ -144,6 +144,9 @@ export type VideoSettings = {
   // Give H3 the story's voice samples (story.voiceSamples) on every segment, so each character keeps one voice
   // across cut segments (ref2va workflows).
   useVoiceSamples?: boolean;
+  // Each take renders into a project folder of its own (ref2va workflows), so some of its segments can be re-rendered
+  // later and the rest reused (Re-render segments). Unset = on.
+  keepTakeSegments?: boolean;
 };
 
 // A character's voice sample: a short clean recording of the voice (up to 15 s are used) in ComfyUI's input folder.
@@ -219,6 +222,14 @@ export type VideoRun = {
   finishedAt: string;
   // Set when "Prepare production files" copied this generation's backup (lib/production-files.ts).
   production?: ProductionFiles;
+  // Every ComfyUI job of the take when there was more than one (a re-render: one per range of segments); promptId is
+  // the last of them.
+  promptIds?: string[];
+  // Rendered into a project folder of its own (project), which keeps its segments for later re-renders.
+  keptSegments?: boolean;
+  // A re-render: the take it was made from, and the segments rendered anew (1-based); the others are that take's.
+  basedOn?: { runId: string };
+  rerendered?: number[];
 };
 
 export type ProductionFiles = {

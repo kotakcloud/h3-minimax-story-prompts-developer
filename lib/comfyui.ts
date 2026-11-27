@@ -484,6 +484,10 @@ export async function uploadInputAudio(file: Blob, subfolder: string, filename: 
   return { filename: uploaded.name, subfolder: uploaded.subfolder ?? subfolder, type: "input" };
 }
 
+// A take's own project folder (kept takes), and for a re-render only segments start..start+count-1 of it (1-based;
+// the others keep their active generation and the combine node joins them all).
+export type ProjectTarget = { name: string; start?: number; count?: number };
+
 export type StoryV2Options = {
   segments: StorySegment[];
   image: ComfyImage;
@@ -503,6 +507,8 @@ export type StoryV2Options = {
   scheduler?: string;
   // Voice samples given to every segment (ref2va workflows).
   voices?: VoiceRef[];
+  // The Easy-Media project folder and which segments to render in it (default: the workflow's own folder, all).
+  project?: ProjectTarget;
 };
 
 type TrackData = { tracks: { type: string; segments: unknown[] }[]; total_length: number; frame_rate: number };
@@ -624,16 +630,16 @@ export async function buildStoryV2(options: StoryV2Options): Promise<{ workflow:
   workflow[STORY_V2.devMegapixels].inputs.value = options.devMegapixels;
   workflow[STORY_V2.steps].inputs.value = options.steps;
   workflow[STORY_V2.devSteps].inputs.value = options.devSteps;
-  workflow[STORY_V2.projectName].inputs.value = fullProject;
-  workflow[STORY_V2.devProjectName].inputs.value = devProject;
+  workflow[STORY_V2.projectName].inputs.value = options.project?.name || fullProject;
+  workflow[STORY_V2.devProjectName].inputs.value = options.project?.name || devProject;
 
   const project = workflow[STORY_V2.project].inputs;
   project.project_save = "override";
-  project.segment_start_number = options.startSegment || 1;
-  project.segment_count = -1;
+  project.segment_start_number = options.project?.start || options.startSegment || 1;
+  project.segment_count = options.project?.count || -1;
   project.seed = options.seed;
 
-  const active = options.devMode ? devProject : fullProject;
+  const active = options.project?.name || (options.devMode ? devProject : fullProject);
   workflow[STORY_V2.combine].inputs.project_data = JSON.stringify({ project_name: active, clips: [], auto_combine: true });
   return { workflow, project: active };
 }
@@ -689,6 +695,8 @@ export type FastStoryOptions = {
   scheduler?: string;
   // Voice samples given to every segment.
   voices?: VoiceRef[];
+  // The Easy-Media project folder and which segments to render in it (default: the workflow's own folder, all).
+  project?: ProjectTarget;
 };
 
 export async function buildFastStory(
@@ -731,16 +739,16 @@ export async function buildFastStory(
   const fullProject = options.projectBase;
   const devProject = `${options.projectBase}_${options.ultra ? "ultra" : "dev"}`;
   workflow[STORY_FAST.devMode].inputs.value = devMode;
-  workflow[STORY_FAST.projectName].inputs.value = fullProject;
-  workflow[STORY_FAST.devProjectName].inputs.value = devProject;
+  workflow[STORY_FAST.projectName].inputs.value = options.project?.name || fullProject;
+  workflow[STORY_FAST.devProjectName].inputs.value = options.project?.name || devProject;
 
   const project = workflow[STORY_FAST.project].inputs;
   project.project_save = "override";
-  project.segment_start_number = 1;
-  project.segment_count = -1;
+  project.segment_start_number = options.project?.start || 1;
+  project.segment_count = options.project?.count || -1;
   project.seed = options.seed;
 
-  const activeProject = devMode ? devProject : fullProject;
+  const activeProject = options.project?.name || (devMode ? devProject : fullProject);
   workflow[STORY_FAST.combine].inputs.project_data = JSON.stringify({
     project_name: activeProject,
     clips: [],
@@ -790,7 +798,23 @@ export async function longTakeStatus(
   project: string,
   segmentCount: number,
   startedAt: number,
+  // Re-renders: the jobs queued before promptId into the same folder (one per range of segments). The take fails when
+  // one of them failed, and is running while one of them runs.
+  earlier: string[] = [],
 ): Promise<LongTakeStatus> {
+  for (const [index, id] of earlier.entries()) {
+    const before = await historyEntry(id);
+    if (before?.status?.status_str === "error") {
+      if (wasInterrupted(before)) return { status: "cancelled", queuePosition: 0, segmentsDone: 0, video: null, error: "" };
+      return { status: "error", queuePosition: 0, segmentsDone: 0, video: null, error: `Part ${index + 1}: ${executionError(before)}` };
+    }
+    if (!before?.status?.completed) {
+      const queue = (await comfyJson(`${COMFYUI_URL}/queue`)) as { queue_running?: [number, string][] };
+      if ((queue.queue_running || []).some((item) => item[1] === id)) {
+        return { status: "running", queuePosition: 0, segmentsDone: 0, video: null, error: "" };
+      }
+    }
+  }
   const entry = await historyEntry(promptId);
   if (entry?.status?.status_str === "error") {
     if (wasInterrupted(entry)) {

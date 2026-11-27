@@ -23,7 +23,7 @@ import {
   type StoryStep,
   type VideoRun,
 } from "@/lib/types";
-import { planVideo, videoRunChanges, videoRunRecord, videoStatusQuery, type VideoStatus } from "@/lib/video-run";
+import { planRerender, planVideo, videoRunChanges, videoRunRecord, videoStatusQuery, type VideoStatus } from "@/lib/video-run";
 import { nearestAspectRatio } from "@/lib/grid";
 import fs from "node:fs";
 import path from "node:path";
@@ -443,6 +443,35 @@ export function h3Tools(api: Api): McpTool[] {
     };
   }
 
+  // Re-renders some segments of a finished take (and the ones continuing from them), reusing every other segment.
+  async function rerenderSegments(args: Record<string, unknown>) {
+    const story = await getStory(str(args, "id", true));
+    const runId = str(args, "runId", true);
+    const base = story.videos.find((run) => run.id === runId);
+    if (!base) throw new Error(`No take ${runId} on this story.`);
+    const numbers = str(args, "segments", true)
+      .split(",")
+      .flatMap((part) => {
+        const [from, to] = part.trim().split("-").map((value) => Math.round(Number(value)));
+        if (!from) return [];
+        const last = to || from;
+        return Array.from({ length: Math.max(0, last - from + 1) }, (_, index) => from + index);
+      });
+    const seed = typeof args.seed === "number" ? args.seed : Math.floor(Math.random() * 1e15);
+    const { plan, ranges, rerendered } = await planRerender(story, base, numbers, seed, async (ref) => getStory(ref.storyId));
+    const data = (await api("/api/video", { body: plan.body, storyId: story.id, step: "video" })) as Parameters<typeof videoRunRecord>[2];
+    const run: VideoRun = { ...videoRunRecord(plan, story, data), basedOn: { runId: base.id }, rerendered };
+    const latest = await getStory(story.id);
+    await save(latest, { videos: [run, ...latest.videos], step: "video" }, "video");
+    return {
+      ...runSummary(run),
+      basedOn: base.id,
+      rerendered,
+      jobs: ranges.map((range) => (range.count > 1 ? `${range.start}-${range.start + range.count - 1}` : String(range.start))),
+      next: "Follow it with h3_video_status (wait) until done: the take is the whole video, with these segments new.",
+    };
+  }
+
   // Reads ComfyUI's state for the story's queued / running takes (or one take) and saves it, like the open page's poll.
   async function refreshRuns(id: string, runId: string) {
     let story = await getStory(id);
@@ -493,7 +522,7 @@ export function h3Tools(api: Api): McpTool[] {
     const story = await getStory(id);
     const run = story.videos.find((item) => item.id === runId);
     if (!run) throw new Error(`No take ${runId} on this story.`);
-    const data = (await api("/api/video/cancel", { body: { promptId: run.promptId } })) as { result?: string };
+    const data = (await api("/api/video/cancel", { body: { promptIds: run.promptIds || [run.promptId] } })) as { result?: string };
     if (data.result === "not-found") return { note: "ComfyUI no longer has this job (it may have just finished); check h3_video_status." };
     const latest = await getStory(id);
     await save(latest, {
@@ -744,6 +773,25 @@ export function h3Tools(api: Api): McpTool[] {
       run: startVideo,
     },
     {
+      name: "h3_rerender_segments",
+      description: [
+        "Re-renders only some segments of a finished take (ref2va workflows) and reuses all the others, giving a new take of the whole video. Uses the story's current prompts and pictures for those segments and the take's workflow, quality and canvas.",
+        "segments: e.g. \"6\" or \"2,6-7\". A segment whose next one continues from it (join continuous) takes that one along. seed: default a new random seed.",
+        "Needs the take's segments still stored: takes made with keepTakeSegments (default) keep their own; older takes only while no later render replaced them.",
+      ].join("\n"),
+      inputSchema: {
+        type: "object",
+        properties: {
+          id: { type: "string" },
+          runId: { type: "string", description: "The take to start from." },
+          segments: { type: "string" },
+          seed: { type: "number" },
+        },
+        required: ["id", "runId", "segments"],
+      },
+      run: rerenderSegments,
+    },
+    {
       name: "h3_video_status",
       description:
         "Checks the story's queued / running takes in ComfyUI (or one take with runId) and saves their progress on the story, like the open Video step does. wait: keep checking every 10 s for up to this many seconds (max 1800) until they finish. A finished take gives its video file: url (open in a browser) and path on disk.",
@@ -832,7 +880,9 @@ VideoRun on story.videos like the page (lib/video-run.ts). The raw endpoints:
                                 engine: veda-turbo | singularity-veda | sage-sla | story-v2 | long-take
   GET  /api/video/status?promptId=…&…   progress / result of a render
   GET  /api/video/active                renders queued or running
-  POST /api/video/cancel       {promptId}
+  POST /api/video/cancel       {promptId} or {promptIds} (every job of a re-render)
+  POST /api/video {…plan body, rerender: {project, segmentCount, createdAt, runningSince, finishedAt, ranges:[{start,count}]}}
+                               re-render ranges of a take (use h3_rerender_segments); {…, keepSegments: true} = own folder
   POST /api/video/last-frame   {storyId, video}
   GET  /api/loras · GET /api/samplers
 

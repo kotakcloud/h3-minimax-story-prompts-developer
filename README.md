@@ -174,6 +174,28 @@ now, because a run takes a single reference image.
     used for each segment.
   - **🎙 buttons** under each clip: one per spoken line of the shown take (speaker and seconds from its prompt). Click
     one to make that line the speaker's voice sample (see below).
+- **Re-render segments…** (button on a finished take, ref2va workflows): renders only the ticked segments again and
+  reuses every other segment of that take as it is, so fixing one shot of a 78 s FULL video renders ~8 s instead of
+  78 s. The result is a new take of the whole video ("Re-render" row in its details: which segments are new, which take
+  the rest came from).
+  - The dialog ticks the segments whose prompt changed since the take; tick or untick any. A segment whose next one
+    continues from it (join *continuous*) takes that one along (shown as *also: continues from N*), since that one starts
+    from its ending. *New seed* is ticked by default (the same seed and prompt give much the same shot).
+  - Uses the current prompts and pictures for the re-rendered segments, and the take's workflow, DEV/FULL quality,
+    canvas, sampler and scheduler. The story must still have the take's segment count and lengths.
+  - How: Easy-Media keeps every segment of a take in its project folder (video, the latent it ends on, `project.json`
+    naming each segment's active generation). The server copies the take's folder to a new one
+    (`<project>_k<6 hex>`) and queues one job per range with `segment_start_number` / `segment_count`; a segment that
+    continues from the one before starts from that one's stored latent. Easy-Media's combine node then joins the active
+    generation of every segment into the whole video. Several ranges (e.g. 2–4 and 6–8) are one take with several
+    ComfyUI jobs in a row (`promptIds`; *Stop* stops them all).
+  - **Keep each take's segments** (Video settings, on by default): each take renders into a folder of its own, so it
+    stays re-renderable after later renders. About 50 MB per DEV take and 110 MB per FULL take of ~75 s; deleting a take
+    deletes its folder (unless a duplicated story still uses that take). Takes from before this, or with it off, share
+    one folder per workflow: they can be re-rendered only while no later render replaced their segments (the server
+    checks and says so).
+  - Needs `COMFYUI_OUTPUT_DIR` (the server copies folders). MCP: `h3_rerender_segments {id, runId, segments: "6" or
+    "2,6-7", seed?}`.
 - **Voice samples** (card on the Video step): every segment is rendered on its own, so H3 invents each character's
   voice again in every cut (a ghost measured 136–516 Hz across one story). A few seconds of each character's voice,
   given to every segment as a voice-timbre reference, keeps one voice per character (same ghost: 231–278 Hz).

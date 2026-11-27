@@ -26,7 +26,7 @@ export async function GET() {
     const candidates = stories.flatMap((story) =>
       story.videos
         .filter((run) => (run.status === "queued" || run.status === "running") && run.promptId && run.project)
-        .filter((run) => queue.running.includes(run.promptId) || queue.pending.includes(run.promptId))
+        .filter((run) => (run.promptIds || [run.promptId]).some((id) => queue.running.includes(id) || queue.pending.includes(id)))
         .map((run) => ({ story, run })),
     );
     const videos = await Promise.all(
@@ -36,6 +36,7 @@ export async function GET() {
           run.project,
           run.segmentCount,
           Date.parse(run.runningSince || run.createdAt) || 0,
+          (run.promptIds || []).slice(0, -1),
         ).catch(() => null);
         if (!live || (live.status !== "queued" && live.status !== "running")) return null;
         return {
@@ -55,7 +56,7 @@ export async function GET() {
     const active = videos
       .filter((item): item is ActiveVideo => item !== null)
       .sort((a, b) => (a.status === b.status ? a.queuePosition - b.queuePosition : a.status === "running" ? -1 : 1));
-    const ours = new Set(candidates.map(({ run }) => run.promptId));
+    const ours = new Set(candidates.flatMap(({ run }) => run.promptIds || [run.promptId]));
     const otherJobs = [...queue.running, ...queue.pending].filter((id) => !ours.has(id)).length;
     return Response.json({ videos: active, otherJobs });
   } catch (error) {
