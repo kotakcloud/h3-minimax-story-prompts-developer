@@ -123,7 +123,20 @@ export function takeName(run: VideoRun): string {
 }
 
 // The report to give an AI tool (Claude Code, Codex…): what to fix around which second, segment by segment.
-export function reviewReport(story: Story, runId: string, options: { includeFixed?: boolean; fileSeconds?: number; bounds?: number[] } = {}): string {
+// 0-based index of a story segment inside the take's Easy-Media project (video_<index>_1.mp4).
+function fileIndex(run: VideoRun, segment: number): number {
+  return segment - (run.firstSegment || 1) + (run.startedFrom?.segments || 0);
+}
+
+export const CHECK_SCRIPT = "C:\\myfiles\\projects\\my\\ai-handoffs\\tools\\check_segment.py";
+export const EMBEDDED_PYTHON = "C:\\myfiles\\VNCCS_Easy-Install\\ComfyUI-Easy-Install\\python_embeded\\python.exe";
+
+// projectDir: the take's Easy-Media folder on disk (server only); without it the report names it under ComfyUI's output.
+export function reviewReport(
+  story: Story,
+  runId: string,
+  options: { includeFixed?: boolean; fileSeconds?: number; bounds?: number[]; projectDir?: string } = {},
+): string {
   const run = story.videos.find((r) => r.id === runId);
   const all = (story.reviewNotes || []).filter((n) => n.runId === runId).sort((a, b) => a.time - b.time);
   const notes = options.includeFixed ? all : all.filter((n) => !n.fixed);
@@ -137,11 +150,28 @@ export function reviewReport(story: Story, runId: string, options: { includeFixe
     const title = story.frames[segment - 1]?.title;
     return `segment ${segment}${range}${title ? ` "${title}"` : ""}`;
   };
+  // Where a time falls inside its segment, for checking the segment's own file.
+  const inSegment = (time: number, segment: number | null) => {
+    if (segment === null) return "";
+    const start = starts[segment - first];
+    return start === undefined ? "" : ` (${(time - start).toFixed(1)} s into the segment)`;
+  };
+  const revision = run ? story.promptRevisions.find((r) => r.id === run.revisionId) : undefined;
+  const folder = run ? options.projectDir || `<ComfyUI output>\\easy_media\\projects\\${run.project}` : "";
+  const when = (iso?: string) => (iso ? new Date(iso).toLocaleString() : "?");
   const lines: string[] = [
     `# Video review: #${story.code || story.id} "${story.title}"`,
     "",
     `- Story: H3 Story Prompt Workshop, id ${story.id} (http://localhost:38217/stories/${story.id}/video)`,
-    run ? `- Take: ${takeName(run)} · ${run.segmentCount} segments · take id ${run.id}` : `- Take: ${runId}`,
+    run
+      ? `- Take: take id ${run.id} · ${run.ultraFast ? "ULTRA FAST" : run.devMode ? "DEV" : "FULL"} · seed ${run.seed}${run.aspectRatio ? ` · ${run.aspectRatio.split(" ")[0]}` : ""} · ${run.segmentCount} segments · started ${when(run.createdAt)}, finished ${when(run.finishedAt)}`
+      : `- Take: ${runId}`,
+    ...(run
+      ? [
+          `- Prompts that rendered this take: prompt set ${run.revisionId}${run.revisionId === story.activeRevisionId ? " (the active set)" : " (NOT the active set: h3_get_story shows a newer one; start from the text below)"}`,
+          `- Segment files: ${folder}\\video_<n>_1.mp4 (n = segment − 1; check these, not the joined video)`,
+        ]
+      : []),
     `- Reviewed: ${new Date().toLocaleString()} · ${notes.length} issue${notes.length === 1 ? "" : "s"} to fix${fixedCount ? ` · ${fixedCount} already fixed${options.includeFixed ? " (listed, marked FIXED)" : " (not listed)"}` : ""}`,
     "",
     "## What to fix (time in this take · segment · problem · owner's note)",
@@ -151,7 +181,7 @@ export function reviewReport(story: Story, runId: string, options: { includeFixe
   notes.forEach((n, i) => {
     const checks = n.checks.map((c) => `${c} ${checkLabel(c)}`).join("; ");
     lines.push(
-      `${i + 1}. **${clock(n.time)}** · ${segmentText(n.segment)} · ${checks || "issue"}${n.note ? ` — "${n.note}"` : ""}${n.fixed ? " · FIXED" : ""}`,
+      `${i + 1}. **${clock(n.time)}**${inSegment(n.time, n.segment)} · ${segmentText(n.segment)} · ${checks || "issue"}${n.note ? ` — "${n.note}"` : ""}${n.fixed ? " · FIXED" : ""}`,
     );
   });
   const segments = [...new Set(notes.filter((n) => !n.fixed && n.segment !== null).map((n) => n.segment as number))].sort((a, b) => a - b);
@@ -161,10 +191,23 @@ export function reviewReport(story: Story, runId: string, options: { includeFixe
       `## Segments to fix: ${segments.join(", ")}`,
       "",
       "How to fix:",
-      `1. Read the prompts of those segments (h3_get_story) and change only them. Use the fix table in ${CHECKLIST_PATH} (section 3) for each check id above; keep everything the owner did not mark.`,
-      "2. Save the changes as a new prompt set (keep the old one), then re-render only those segments on this take (h3_rerender_segments with this take id, 2–4 seeds for hard cases).",
-      "3. Check each new segment against the notes (frames around the times above; Whisper for dialogue) before telling the owner which take to watch.",
+      `1. Start from the prompts below (the set that rendered this take) and change only these segments. Use the fix table in ${CHECKLIST_PATH} (section 3) for each check id above; keep everything the owner did not mark. Describe what should be there; never write "no person / no steam" (negatives tend to cause it).`,
+      `2. Save the changes as a new prompt set (keep the old one), then re-render all these segments on this take with ONE seed (h3_rerender_segments with this take id). Follow it with h3_video_status, always passing its runId and wait. A segment followed by one with join "continuous" re-renders that one too.`,
+      `3. Check each new segment against the notes: \`"${EMBEDDED_PYTHON}" ${CHECK_SCRIPT} --story ${story.id} --take <new take id> --segment <n> --times <seconds into the segment>\` gives frames, the Whisper transcript and the loudness of each line.`,
+      "4. Re-render only the segments that still fail, on the new take with the next seed (up to 3 more seeds). Then tell the owner which take to watch and what is still not right.",
     );
+    if (run) {
+      lines.push("", "## Prompts of these segments as rendered in this take", "");
+      for (const segment of segments) {
+        const prompt = revision?.segments[segment - 1];
+        lines.push(
+          `### Segment ${segment} · file video_${fileIndex(run, segment)}_1.mp4${prompt ? ` · ${prompt.duration} s${prompt.join ? ` · join ${prompt.join}` : ""}` : ""}`,
+          "",
+          prompt ? "```text\n" + prompt.prompt.trim() + "\n```" : "(prompt set not found on the story)",
+          "",
+        );
+      }
+    }
   }
   return lines.join("\n");
 }

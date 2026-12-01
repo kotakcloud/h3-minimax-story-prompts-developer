@@ -12,6 +12,7 @@ import { str } from "@/lib/mcp";
 import { stepModel } from "@/lib/models";
 import { shortTakes, shortsInput, type ShortCut } from "@/lib/shorts";
 import { reviewReport, reviewTakes } from "@/lib/review";
+import { projectDir } from "@/lib/take-projects";
 import {
   activePromptStyle,
   aiTitle,
@@ -463,7 +464,7 @@ export function h3Tools(api: Api): McpTool[] {
     return {
       ...runSummary(run),
       story: { id: story.id, code: story.code, title: story.title, url: `http://localhost:38217/stories/${story.id}/video` },
-      next: "Follow it with h3_video_status (wait: up to 600 s per call) until status is done.",
+      next: `Follow it with h3_video_status {id, runId: "${run.id}", wait: up to 1800} until status is done.`,
     };
   }
 
@@ -492,7 +493,7 @@ export function h3Tools(api: Api): McpTool[] {
       basedOn: base.id,
       rerendered,
       jobs: ranges.map((range) => (range.count > 1 ? `${range.start}-${range.start + range.count - 1}` : String(range.start))),
-      next: "Follow it with h3_video_status (wait) until done: the take is the whole video, with these segments new.",
+      next: `Follow it with h3_video_status {id, runId: "${run.id}", wait} until done: the take is the whole video, with these segments new. Its segment files are video_<segment - 1>_1.mp4 in ComfyUI output/easy_media/projects/${run.project}.`,
     };
   }
 
@@ -533,7 +534,16 @@ export function h3Tools(api: Api): McpTool[] {
       const runs = await refreshRuns(id, runId);
       const active = runs.some((run) => run.status === "queued" || run.status === "running");
       if (!active || Date.now() >= until) {
-        if (runs.length === 0) return { runs, note: "No take is queued or running on this story; pass runId to read a finished one, or h3_get_story with fields [\"videos\"]." };
+        if (runs.length === 0) {
+          // Without runId only active takes are checked: show the newest take too, so a job that just ended (or was
+          // saved over) is not mistaken for nothing.
+          const newest = (await getStory(id)).videos[0];
+          return {
+            runs,
+            ...(newest ? { newestTake: runSummary(newest) } : {}),
+            note: "No take is queued or running on this story. newestTake is the latest take; pass runId to follow a specific one (recommended).",
+          };
+        }
         return { runs, ...(active ? { note: "Still rendering: call again (wait) to keep following it." } : {}) };
       }
       await new Promise((resolve) => setTimeout(resolve, Math.min(10_000, Math.max(1000, until - Date.now()))));
@@ -898,9 +908,16 @@ export function h3Tools(api: Api): McpTool[] {
         const bounds = ((await api(`/api/segments/bounds?storyId=${encodeURIComponent(story.id)}&runId=${encodeURIComponent(runId)}`).catch(
           () => ({ bounds: [] }),
         )) as { bounds?: number[] }).bounds;
+        const project = story.videos.find((t) => t.id === runId)?.project || "";
+        let folder: string | undefined;
+        try {
+          folder = project ? projectDir(project) : undefined;
+        } catch {
+          folder = undefined;
+        }
         return {
           runId,
-          report: reviewReport(story, runId, { includeFixed: args.includeFixed === true, bounds }),
+          report: reviewReport(story, runId, { includeFixed: args.includeFixed === true, bounds, projectDir: folder }),
           notes: notes.filter((n) => n.runId === runId),
           otherTakesWithNotes: takes.filter((t) => t.id !== runId && openBy(t.id) > 0).map((t) => ({ runId: t.id, open: openBy(t.id) })),
         };
