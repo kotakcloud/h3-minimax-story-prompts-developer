@@ -10,6 +10,7 @@ import { selectedGrid } from "@/lib/grid";
 import type { McpTool } from "@/lib/mcp";
 import { str } from "@/lib/mcp";
 import { stepModel } from "@/lib/models";
+import { shortsInput } from "@/lib/shorts";
 import {
   activePromptStyle,
   aiTitle,
@@ -142,7 +143,29 @@ export function h3Tools(api: Api): McpTool[] {
     if (step === "analyze") {
       const data = (await call("/api/analyze", { gist: story.gist, model: story.aiModel }, "gist")) as { analysis: Story["analysis"] };
       const saved = await save(story, { analysis: data.analysis, useOriginalGist: false }, "gist");
-      return { ...stepSummary(saved), analysis: saved.analysis };
+      const shorts = saved.analysis?.shorts;
+      return {
+        ...stepSummary(saved),
+        analysis: saved.analysis,
+        ...(shorts && shorts.count < 2
+          ? { shortsWarning: `Only ${shorts.count} possible YouTube Short(s): run h3_run_step shorts and tell the owner how to get 3+.` }
+          : {}),
+      };
+    }
+    if (step === "shorts") {
+      const input = shortsInput(story);
+      const data = (await call("/api/shorts", { ...input, model: story.aiModel }, story.step)) as { shortsCheck: Story["shortsCheck"] };
+      const saved = await save(story, { shortsCheck: data.shortsCheck }, story.step);
+      const check = saved.shortsCheck;
+      return {
+        id: saved.id,
+        code: saved.code,
+        shortsCheck: check,
+        verdict: !check ? "" : check.count === 0 ? "no Shorts" : check.count === 1 ? "only 1 Short" : `${check.count} Shorts`,
+        next: check && check.count < 3
+          ? "Show the owner the candidates, issues and suggestions (and shortsGist if any) before going on."
+          : "Good Shorts potential: mention the candidates and their cut points to the owner.",
+      };
     }
     if (step === "cast") {
       const data = (await call(
@@ -659,7 +682,8 @@ export function h3Tools(api: Api): McpTool[] {
       name: "h3_run_step",
       description: [
         "Runs one AI step on a story and saves the result into it, like the buttons on the story page:",
-        "- analyze: story analysis (beats, corrected gist) — Gist step.",
+        "- analyze: story analysis (beats, corrected gist, quick estimate of how many YouTube Shorts it can give) — Gist step.",
+        "- shorts: Shorts check — how many moments can be published alone as YouTube Shorts / Reels (cut points by segment once prompts exist, hook, payoff, score 1-10; 7+ counts), what limits it, suggestions and a Shorts-ready gist when fewer than 3. The channel needs Shorts views for monetisation: run it after analyze and after prompts, and warn the owner when it finds 0 or 1.",
         "- cast: characters + location (comment = what to change) — Cast step; regular stories.",
         "- image_prompt: Z-Image Turbo prompt, negative, layout, aspect ratio — Image step.",
         "- frames: break into frames (comment = extra instructions; else the story's frameInstructions).",
@@ -672,7 +696,7 @@ export function h3Tools(api: Api): McpTool[] {
         type: "object",
         properties: {
           id: { type: "string" },
-          step: { type: "string", enum: ["analyze", "cast", "image_prompt", "frames", "frames_from_grid", "prompts", "translate"] },
+          step: { type: "string", enum: ["analyze", "shorts", "cast", "image_prompt", "frames", "frames_from_grid", "prompts", "translate"] },
           comment: { type: "string" },
           language: { type: "string", description: "translate only, e.g. Gujarati." },
           allowTextOnly: { type: "boolean", description: "prompts only." },
@@ -856,6 +880,7 @@ Stories & projects
 
 AI text steps (stateless: they return results, the caller saves them; h3_run_step does both)
   POST /api/analyze            {gist, model}
+  POST /api/shorts             {text, source, unit, model}  Shorts check (build the body with lib/shorts shortsInput; h3_run_step shorts does it and saves)
   POST /api/cast               {gist, model, comment, previous:{characters,location}, analysis}
   POST /api/image-prompt       {gist, title, characters, location, analysis, model, noCast}
   POST /api/breakdown          {gist, characters, location, layout, analysis, instructions, model}

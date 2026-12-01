@@ -360,6 +360,27 @@ kept. Settings (models, image and video settings) are always copied. Copied vide
 original (removing a video from a story never deletes its file); comparisons are never copied. The copy's AI cost starts
 with what the kept steps cost in the original (counted per step from 5 Nov 2026).
 
+### Shorts potential (monetisation)
+
+YouTube monetisation needs 10 M Shorts views in 90 days (20 M for new channels from February 2027) as the alternative to
+4,000 watch hours, so every story should give **3 or more** strong Shorts / Reels, not one long video only.
+
+- **Badge** under the story title on every step: *Shorts: not checked* (grey), *No Shorts* (red), *1 Short only*
+  (amber), *2 Shorts* (blue), *3+ Shorts* (green); "(estimate)" when it comes from the analysis, "· old" when the check
+  was made on the gist before the prompts existed. Click it to open the **Shorts potential** panel.
+- **Warning** under the header (every step) when the story gives 0 or 1 Short, with *How to get more*; *Hide* keeps it
+  hidden for this story until the next check or analysis.
+- **Analyse** (Cast step) now also returns a quick estimate in the same AI call: how many moments could stand alone as
+  a Short, which ones, and one tip. Shown as the *Shorts* line of the story analysis.
+- **Check Shorts** (in the panel; one AI call, `prompts/shorts-check-system.md`, a few cents) lists every candidate:
+  score 1–10 (7+ counts), the segments and time range to cut (exact once prompts exist; beats before that), the hook in
+  the first 1–2 s, the payoff, stands alone / loops, why, and the smallest fix. Then what limits Shorts, suggestions, and
+  a **Shorts-ready version of the story** when it finds fewer than 3 (*Copy* or *Use as the gist*). A candidate mostly
+  inside a better one is the same Short cut differently: shown greyed and not counted. Saved as `story.shortsCheck`.
+- The AI's scores vary a little between runs; treat 1 vs 2 as "too few", aim for 3+.
+- MCP: `h3_run_step` step `analyze` returns `shortsWarning` when the estimate is under 2; step `shorts` runs and saves
+  the check. API: `POST /api/shorts` `{text, source, unit, model}` (body from `lib/shorts.ts` `shortsInput`).
+
 ### Story numbers
 
 Every story has a short number, #10001 and up, shown in the story list, the story header and the sidebar (hover it for

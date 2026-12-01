@@ -52,6 +52,8 @@ import type { Branding, PublishChoice, PublishedVideo, PublishOptions } from "@/
 import { PublishPanel } from "@/components/publish-panel";
 import { ErrorText } from "@/components/error-text";
 import { SectionRail } from "@/components/section-rail";
+import { ShortsBadge, ShortsPanel, ShortsWarning } from "@/components/shorts-panel";
+import { shortsInput } from "@/lib/shorts";
 import { TabStatus } from "@/lib/tab-status";
 import { buildExportPayload, buildMarkdownExport, downloadJson, downloadMarkdown } from "@/lib/export";
 import { movedIds } from "@/lib/prompt-diff";
@@ -90,7 +92,7 @@ import {
   storyRevisions,
 } from "@/lib/types";
 
-type Busy = "analyze" | "cast" | "imagePrompt" | "image" | "upload" | "translate" | "compare" | "breakdown" | "prompts" | "update" | "export" | "import" | "video" | "split" | "assemble" | null;
+type Busy = "analyze" | "shorts" | "cast" | "imagePrompt" | "image" | "upload" | "translate" | "compare" | "breakdown" | "prompts" | "update" | "export" | "import" | "video" | "split" | "assemble" | null;
 
 // Segment studio open on the Video step (remembered per browser).
 const SEGMENT_STUDIO_KEY = "h3-segment-studio-open";
@@ -170,6 +172,7 @@ async function cutPanels(
 
 const BUSY_LABELS: Record<NonNullable<Busy>, string> = {
   analyze: "Story analysis",
+  shorts: "Shorts check",
   cast: "Cast",
   imagePrompt: "Image prompt",
   image: "Reference image",
@@ -352,6 +355,7 @@ function costTooltip(cost: StoryCost): string {
 // The routes that ask an AI (each also answers "… with another AI tool": lib/other-ai.ts).
 const AI_PATHS = new Set([
   "/api/analyze",
+  "/api/shorts",
   "/api/cast",
   "/api/image-prompt",
   "/api/breakdown",
@@ -363,6 +367,11 @@ const AI_PATHS = new Set([
 ]);
 
 // The step whose work an AI API does, for the per-step AI cost.
+// Which Shorts result the Shorts warning was hidden for: a new check or analysis shows it again.
+function shortsKey(story: Story): string {
+  return story.shortsCheck?.at || `analysis:${story.analysis?.shorts?.count ?? "-"}`;
+}
+
 function apiStep(url: string): StoryStep | null {
   const path = url.split("?")[0];
   if (path === "/api/analyze") return "gist";
@@ -467,6 +476,17 @@ export function Workshop({
   const [projects, setProjects] = useState<Project[]>([]);
   const [defaultModels, setDefaultModels] = useState<string[]>([]);
   const [busy, setBusy] = useState<Busy>(null);
+  // Shorts potential panel (any step) and the hidden warning (per story, until the next check).
+  const [shortsOpen, setShortsOpen] = useState(false);
+  const [shortsHiddenKey, setShortsHiddenKey] = useState("");
+  useEffect(() => {
+    setShortsOpen(false);
+    try {
+      setShortsHiddenKey(localStorage.getItem(`h3-shorts-hidden-${storyId}`) || "");
+    } catch {
+      setShortsHiddenKey("");
+    }
+  }, [storyId]);
   const [error, setError] = useState("");
   const [copiedId, setCopiedId] = useState("");
   // Dialogue view: segments switched to their full prompt card (kept in memory only).
@@ -1002,6 +1022,32 @@ export function Workshop({
       await runAnalyze();
     } catch (err) {
       setError(err instanceof Error ? err.message : "Story analysis failed.");
+    } finally {
+      setBusy(null);
+    }
+  }
+
+  // Shorts check: how many YouTube Shorts the story can give, with cut points and how to get more (saved on the story).
+  async function runShortsCheck() {
+    const current = storyRef.current || story;
+    if (!current) return;
+    setBusy("shorts");
+    setError("");
+    try {
+      const input = shortsInput(current);
+      const response = await request("/api/shorts", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ ...input, model: current.aiModel }),
+      });
+      const data = await response.json();
+      if (!response.ok) throw new Error(data.error || "Shorts check failed.");
+      const latest = storyRef.current || current;
+      skipSave.current = true;
+      setStory(await persist({ ...latest, shortsCheck: data.shortsCheck }));
+      setShortsOpen(true);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Shorts check failed.");
     } finally {
       setBusy(null);
     }
@@ -3645,6 +3691,9 @@ ${text}`)) return;
               <p className="truncate text-xs text-accent/80" title="The AI model that writes this story's text (set in the sidebar)">
                 {storyModelsLabel(story, defaultModels)}
               </p>
+              <div className="mt-1">
+                <ShortsBadge story={story} onClick={() => setShortsOpen((open) => !open)} />
+              </div>
             </div>
             <div className="flex gap-2">
               <IconButton
@@ -3711,6 +3760,29 @@ ${text}`)) return;
         </div>
 
         {error && <ErrorText message={error} className="mb-4" />}
+
+        {!shortsOpen && shortsHiddenKey !== shortsKey(story) && (
+          <ShortsWarning
+            story={story}
+            onOpen={() => setShortsOpen(true)}
+            onDismiss={() => {
+              const key = shortsKey(story);
+              setShortsHiddenKey(key);
+              try {
+                localStorage.setItem(`h3-shorts-hidden-${story.id}`, key);
+              } catch {}
+            }}
+          />
+        )}
+        {shortsOpen && (
+          <ShortsPanel
+            story={story}
+            busy={busy === "shorts"}
+            onRun={() => void runShortsCheck()}
+            onUseGist={(gist) => patchStory({ gist })}
+            onClose={() => setShortsOpen(false)}
+          />
+        )}
 
         {hibernateAt !== null && (
           <div className="mb-4 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-amber-400/40 bg-amber-400/10 px-4 py-2 text-sm text-amber-300">
@@ -3826,6 +3898,14 @@ ${text}`)) return;
                 </p>
                 {story.analysis.sensitivity && (
                   <p className="mt-1 text-xs leading-5 text-amber-300">{story.analysis.sensitivity}</p>
+                )}
+                {story.analysis.shorts && (
+                  <p className={`mt-1 text-xs leading-5 ${story.analysis.shorts.count >= 2 ? "text-muted" : "text-amber-300"}`}>
+                    <span className="uppercase tracking-wider">Shorts · </span>
+                    {story.analysis.shorts.count === 0 ? "no moment stands alone as a Short" : `${story.analysis.shorts.count} possible: ${story.analysis.shorts.moments.join("; ")}`}
+                    {story.analysis.shorts.tip ? ` — Tip: ${story.analysis.shorts.tip}` : ""}{" "}
+                    <button type="button" onClick={() => setShortsOpen(true)} className="underline">details</button>
+                  </p>
                 )}
 
                 {!story.analysis.logicOk && story.analysis.suggestedGist && (

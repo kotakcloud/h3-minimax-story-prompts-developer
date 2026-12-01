@@ -38,6 +38,44 @@ export type StoryAnalysis = {
   tone: string;
   sensitivity: string;
   beats: StoryBeat[];
+  // Quick estimate written by the same Analyze call (older analyses have none): how many moments could stand alone as
+  // a YouTube Short / Reel. The Shorts check (story.shortsCheck) is the detailed version.
+  shorts?: { count: number; moments: string[]; tip: string };
+};
+
+// One moment of the story that could be published as its own Short (vertical, under a minute, makes sense alone).
+export type ShortsCandidate = {
+  title: string;
+  // 1-based segments (or beats, when the story has no segments yet) the Short is cut from, inclusive.
+  from: number;
+  to: number;
+  unit: "segment" | "beat";
+  seconds: number;
+  // What grabs the viewer in the first 1–2 seconds, and what pays off at the end.
+  hook: string;
+  payoff: string;
+  standalone: boolean;
+  loop: boolean;
+  // 1–10; 7 or more counts as Shorts-worthy.
+  score: number;
+  why: string;
+  // The smallest change that would make this moment a (better) Short; empty when none is needed.
+  fix: string;
+  // More than half of it is inside a better-scored candidate: the same Short cut differently, not counted again.
+  overlaps?: boolean;
+};
+
+// The Shorts check: an AI review of how many Shorts the story can give and how to get more. Saved on the story.
+export type ShortsCheck = {
+  at: string;
+  // What it read: the gist and beats only, or the written segments (exact cut points).
+  source: "gist" | "segments";
+  count: number;
+  candidates: ShortsCandidate[];
+  issues: string[];
+  suggestions: string[];
+  // The story rewritten so it gives 3+ Shorts; empty when it already does.
+  shortsGist: string;
 };
 
 export type StoryLocation = {
@@ -456,6 +494,8 @@ export type Story = {
   step: StoryStep;
   gist: string;
   analysis: StoryAnalysis | null;
+  // Latest Shorts check (lib/shorts.ts); missing until it is run.
+  shortsCheck?: ShortsCheck;
   useOriginalGist: boolean;
   characters: Character[];
   location: StoryLocation;

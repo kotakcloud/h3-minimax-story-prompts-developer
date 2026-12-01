@@ -34,7 +34,16 @@ function normalize(data: unknown): StoryAnalysis {
   if (beats.length === 0) {
     throw new Error("The analysis returned no beats.");
   }
+  const shortsRaw = raw.shorts && typeof raw.shorts === "object" ? (raw.shorts as Record<string, unknown>) : null;
+  const shorts = shortsRaw
+    ? {
+        count: Math.max(0, Math.round(Number(shortsRaw.count) || 0)),
+        moments: (Array.isArray(shortsRaw.moments) ? shortsRaw.moments : []).map((m) => asString(m)).filter(Boolean),
+        tip: asString(shortsRaw.tip),
+      }
+    : undefined;
   return {
+    ...(shorts ? { shorts } : {}),
     format: (STORY_FORMATS as readonly string[]).includes(format) ? format : "narrative",
     formatReason: asString(raw.formatReason),
     premise: asString(raw.premise),

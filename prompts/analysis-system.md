@@ -16,6 +16,11 @@ Schema:
   "narrator": false,
   "tone": "one sentence: acting style, mood and light",
   "sensitivity": "",
+  "shorts": {
+    "count": 1,
+    "moments": ["one line per moment that could be its own YouTube Short / Reel"],
+    "tip": "one sentence: the most useful change to get more Shorts out of this story, or empty"
+  },
   "beats": [
     {
       "id": "b1",
@@ -35,6 +40,11 @@ Rules:
 - narrator: true only if the format needs an off-screen voice (e.g. logic_twist, or a gist written as narration rather than dialogue).
 - Dialogue and narration stay verbatim from the (corrected) gist. Do not invent jokes or extra lines.
 - Beats: 3–6 beats. Pauses and silent reactions are real beats when the format needs them. "seconds" is a rough length; the whole piece should usually be 15–35 s.
+- shorts: the channel needs YouTube Shorts / Reels views, so count the moments of this story that could each be
+  published alone as a Short: understandable with no earlier context, a hook in the first 1-2 seconds (surprise,
+  question, funny line or image), one clear payoff at the end, about 15-45 s. Count only moments that meet all three;
+  0 is a valid answer. "moments": one short line each. "tip": the one change that would give more or better Shorts
+  (e.g. give a middle beat its own punchline, open on the conflict instead of the setup); empty if count is 3 or more.
 - sensitivity: empty if nothing sensitive; otherwise one sentence on how to stage it safely and still keep the joke (see STORY FORMATS).
 - The video model cannot draw readable text. Never plan thought bubbles, speech bubbles, captions, subtitles, title cards, signs or messages meant to be read. A character's thought becomes "inner_voice": the line is heard in that character's own voice while their lips stay closed and their face shows the feeling. Everything else is spoken, narrated or acted.
 - Write in English except dialogue, which stays in its original language.
