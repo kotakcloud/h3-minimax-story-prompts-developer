@@ -262,6 +262,7 @@ function asStory(value: unknown, fallbackId: string): Story {
     gist: typeof raw.gist === "string" ? raw.gist : "",
     analysis: raw.analysis && typeof raw.analysis === "object" ? (raw.analysis as Story["analysis"]) : null,
     ...(raw.shortsCheck && typeof raw.shortsCheck === "object" ? { shortsCheck: raw.shortsCheck as Story["shortsCheck"] } : {}),
+    ...(Array.isArray(raw.reviewNotes) ? { reviewNotes: raw.reviewNotes as Story["reviewNotes"] } : {}),
     useOriginalGist: raw.useOriginalGist === true,
     characters: Array.isArray(raw.characters) ? (raw.characters as Story["characters"]) : [],
     location:

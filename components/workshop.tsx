@@ -53,6 +53,7 @@ import { PublishPanel } from "@/components/publish-panel";
 import { ErrorText } from "@/components/error-text";
 import { SectionRail } from "@/components/section-rail";
 import { ShortsBadge, ShortsPanel, ShortsWarning } from "@/components/shorts-panel";
+import { VideoReview } from "@/components/video-review";
 import { shortsInput } from "@/lib/shorts";
 import { TabStatus } from "@/lib/tab-status";
 import { buildExportPayload, buildMarkdownExport, downloadJson, downloadMarkdown } from "@/lib/export";
@@ -625,6 +626,8 @@ export function Workshop({
   // The Video step's Generate video box: open each time the page opens, except right after the Review & save re-run,
   // which leaves a note (the step change reloads this component) so it opens closed with the new take in view.
   const [studioOpen, setStudioOpen] = useState(false);
+  // Video step › Review (watch a take, mark problems by time, report for an AI).
+  const [reviewOpen, setReviewOpen] = useState(false);
   // Voice samples: the character a sample is being made for, and whether to remove the music first.
   const [voiceWorking, setVoiceWorking] = useState<string | null>(null);
   const [voiceSeparate, setVoiceSeparate] = useState(true);
@@ -5475,11 +5478,26 @@ ${text}`)) return;
                           {studioOpen ? "Close segment studio" : "Segment studio"}
                         </button>
                       )}
+                      {story.videos.some((run) => run.status === "done" && run.video) && (
+                        <button
+                          type="button"
+                          onClick={() => setReviewOpen((open) => !open)}
+                          aria-pressed={reviewOpen}
+                          title="Watch a take, mark what is wrong at which second, and get a report to give an AI tool"
+                          className={`rounded-full border px-3 py-1.5 text-xs ${
+                            reviewOpen ? "border-accent bg-accent/15 text-accent" : "border-line text-muted hover:text-foreground"
+                          }`}
+                        >
+                          {reviewOpen ? "Close review" : `Review${(story.reviewNotes || []).some((n) => !n.fixed) ? ` (${(story.reviewNotes || []).filter((n) => !n.fixed).length} open)` : ""}`}
+                        </button>
+                      )}
                       <ImportVideoFile onError={setError} projectId={story.projectId} />
                     </div>
                   </div>
 
                   <ImportedDetails story={story} />
+
+                  {reviewOpen && <VideoReview story={story} onChange={(notes) => patchStory({ reviewNotes: notes })} />}
 
                   {studioOpen && story.segments.length > 0 && (
                     <SegmentStudio

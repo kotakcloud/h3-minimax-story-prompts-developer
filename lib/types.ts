@@ -43,6 +43,20 @@ export type StoryAnalysis = {
   shorts?: { count: number; moments: string[]; tip: string };
 };
 
+// One problem the owner marked while watching a take: the time, the segment it falls in, checklist ids
+// (AI-CHECKLIST-video-review.md: A1, B1, …) and a note.
+export type ReviewNote = {
+  id: string;
+  runId: string;
+  time: number;
+  // 1-based segment at that time; null when the take has no recorded segment lengths.
+  segment: number | null;
+  checks: string[];
+  note: string;
+  at: string;
+  fixed?: boolean;
+};
+
 // One moment of the story that could be published as its own Short (vertical, under a minute, makes sense alone).
 export type ShortsCandidate = {
   title: string;
@@ -496,6 +510,8 @@ export type Story = {
   analysis: StoryAnalysis | null;
   // Latest Shorts check (lib/shorts.ts); missing until it is run.
   shortsCheck?: ShortsCheck;
+  // The owner's review notes on takes (Video step › Review): what is wrong at which second (lib/review.ts).
+  reviewNotes?: ReviewNote[];
   useOriginalGist: boolean;
   characters: Character[];
   location: StoryLocation;

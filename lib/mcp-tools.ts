@@ -11,6 +11,7 @@ import type { McpTool } from "@/lib/mcp";
 import { str } from "@/lib/mcp";
 import { stepModel } from "@/lib/models";
 import { shortTakes, shortsInput, type ShortCut } from "@/lib/shorts";
+import { reviewReport, reviewTakes } from "@/lib/review";
 import {
   activePromptStyle,
   aiTitle,
@@ -870,6 +871,42 @@ export function h3Tools(api: Api): McpTool[] {
       },
     },
     {
+      name: "h3_review_report",
+      description: [
+        "The owner's video review of a take (Video step › Review): every problem they marked by time, with the segment it",
+        "falls in, checklist ids (A1, B1… of AI-CHECKLIST-video-review.md) and their note, as a report of what to fix around",
+        "which second plus the segments to re-render. runId: the take (default the take with the most open notes, else the",
+        "newest). Read this before fixing a story the owner reviewed; fix only what is listed.",
+      ].join(" "),
+      inputSchema: {
+        type: "object",
+        properties: {
+          id: { type: "string" },
+          runId: { type: "string" },
+          includeFixed: { type: "boolean", description: "Also list notes marked fixed." },
+        },
+        required: ["id"],
+      },
+      run: async (args) => {
+        const story = await getStory(str(args, "id", true));
+        const notes = story.reviewNotes || [];
+        const openBy = (runId: string) => notes.filter((n) => n.runId === runId && !n.fixed).length;
+        const takes = reviewTakes(story);
+        const runId =
+          str(args, "runId") || [...takes].sort((a, b) => openBy(b.id) - openBy(a.id))[0]?.id || "";
+        if (!runId) throw new Error("This story has no finished take to review.");
+        const bounds = ((await api(`/api/segments/bounds?storyId=${encodeURIComponent(story.id)}&runId=${encodeURIComponent(runId)}`).catch(
+          () => ({ bounds: [] }),
+        )) as { bounds?: number[] }).bounds;
+        return {
+          runId,
+          report: reviewReport(story, runId, { includeFixed: args.includeFixed === true, bounds }),
+          notes: notes.filter((n) => n.runId === runId),
+          otherTakesWithNotes: takes.filter((t) => t.id !== runId && openBy(t.id) > 0).map((t) => ({ runId: t.id, open: openBy(t.id) })),
+        };
+      },
+    },
+    {
       name: "h3_rate_video",
       description: "Gives a finished take 1-5 stars (0 clears) and/or a note, as on the Video step.",
       inputSchema: {
@@ -956,10 +993,12 @@ Comparisons, joins, bridges
   GET  /api/bridges/status?promptId=…  ·  POST /api/bridges/assemble {storyId, id, from, to, bridge, pinnedHead, pinnedTail}
 
 Segment studio (one segment of a take as a clip; one video from a take picked per segment)
+  GET  /api/segments/bounds?storyId=&runId=   a take's real segment start/end seconds (snapped to its cuts)
   GET  /api/segments/clip?storyId=&runId=&index=&durations=8,13,7&filename=&subfolder=&type=   the clip (cut once, cached)
   POST /api/segments/assemble  {storyId, id, parts:[{runId, video, durations, index}]} -> {duration, width, height}
                                (file: GET /api/joins/file?storyId=&id=; add it to story.joins with kind "assembled")
   story.segmentPicks           segment id -> picked take (VideoRun id), set with PATCH /api/stories/<id>
+  story.reviewNotes            the owner's review notes by take/time/segment/check ids (Video › Review); h3_review_report turns them into a fix list
   story.noReference            segment ids rendered with no picture (continue from the previous segment's last frames), PATCH /api/stories/<id>
 
 Voice samples (one per character, given to every segment of new ref2va videos when videoSettings.useVoiceSamples)

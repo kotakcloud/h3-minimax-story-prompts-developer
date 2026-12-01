@@ -360,6 +360,21 @@ kept. Settings (models, image and video settings) are always copied. Copied vide
 original (removing a video from a story never deletes its file); comparisons are never copied. The copy's AI cost starts
 with what the kept steps cost in the original (counted per step from 5 Nov 2026).
 
+### Review a take (report for an AI)
+
+**Review** (Video step, next to *Segment studio*; shows "(n open)" when there are open notes) opens a player for any
+finished take (pick it at the top; each lists its open notes). Pause where something is wrong, tick what it is (the
+check ids of `ai-handoffs\AI-CHECKLIST-video-review.md`: dialogue & voice, characters, bodies, props, action, camera &
+scene, other) and/or type a note, then **Add at 0:42.3** (Enter in the note box works too). The time and the segment are
+taken from the player: the segment comes from the take's real cut points (`GET /api/segments/bounds`), so a note
+just after a cut lands in the right segment. ±1 s / ±0.1 s buttons step through the video.
+
+The issues list (sorted by time): click a time to jump there, tick **fixed**, or ✕ to delete. **Report for AI** builds
+a Markdown fix list: story and take, every open issue as time · segment (its time range and title) · check ids · note,
+the segments to fix, and how (change only those prompts, new prompt set, re-render only those segments, check again).
+**Copy** or **Download .md** and give it to the AI tool; *include fixed* adds the fixed ones. Notes are saved on the story
+(`story.reviewNotes`); an AI tool reads the same report with MCP `h3_review_report {id, runId?}`.
+
 ### Shorts potential (monetisation)
 
 YouTube monetisation needs 10 M Shorts views in 90 days (20 M for new channels from February 2027) as the alternative to
