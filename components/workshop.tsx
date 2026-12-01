@@ -16,6 +16,7 @@ import { PromptDiffConfirm, PromptDiffLink } from "@/components/prompt-diff";
 import { closePictureInPicture, VideoPlayer } from "@/components/video-player";
 import { TakePicker, type PickedTake } from "@/components/take-picker";
 import { GridScenePicker } from "@/components/grid-scene-picker";
+import { aspectNumber } from "@/lib/scene-join";
 import { framesFromAnalysis } from "@/lib/beats";
 import { applyLineDurations, applyLineTexts, dialogueText, parseDialogue, timingComment, timingFixes, type LineDuration, type LineText } from "@/lib/dialogue";
 import { playDoneSound } from "@/lib/done-sound";
@@ -6892,6 +6893,11 @@ ${text}`)) return;
           initialId={story.selectedImageId || ""}
           title={`Pick from grid · segment ${gridPicker.number}. ${segmentTitle(story.frames, gridPicker.segmentId)}`}
           busy={segmentImageBusy === gridPicker.segmentId}
+          targetAspect={(() => {
+            // The video keeps the selected reference image's shape (a grid's panel shape).
+            const image = story.referenceImages.find((item) => item.id === story.selectedImageId);
+            return aspectNumber(image?.grid?.panelAspectRatio || image?.aspectRatio);
+          })()}
           onPick={(file) => {
             const segment = (storyRef.current || story).segments.find((item) => item.id === gridPicker.segmentId);
             if (!segment) return;

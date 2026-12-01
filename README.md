@@ -602,6 +602,13 @@ marked as a grid. The scenes show as numbered tiles in reading order; click one 
 saved as the segment's picture, named "scene N of …" (same as an upload: amber border, ↩ removes it). A sheet without
 lines between its scenes shows as one picture; the even 2×2, 2×3, 3×2, 3×3 and 4×4 splits cut it instead.
 
+For a segment that covers more than one scene, tick **Pick several scenes and join them into one picture** (remembered
+in the browser). Clicks then tick tiles (the badge shows the order), and the ticked scenes are joined in that order
+into ONE picture with thin white gutters: **Side by side** (same height), **Stacked** (same width), **Grid** (cells of
+the largest scene) or **Auto** (the layout whose shape is closest to the video's, from the selected reference image).
+A preview shows the result, its size and shape; a warning shows when it is much wider or taller than the video.
+**Use these N scenes** saves it like a single scene, named "scenes 3+4 of …". Longest side is capped at 4096 px.
+
 Why it matters: a whole multi-scene sheet as every segment's picture can put extra copies of a character into FULL
 renders, while DEV looks fine. Measured on #10041 (Veda Turbo, 1248×832): with the whole 7-scene sheet a second mother
 appeared from about 2 s; with only its first scene, same seed and prompts, there was one mother throughout.
