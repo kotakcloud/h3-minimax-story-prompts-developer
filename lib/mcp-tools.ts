@@ -10,7 +10,7 @@ import { selectedGrid } from "@/lib/grid";
 import type { McpTool } from "@/lib/mcp";
 import { str } from "@/lib/mcp";
 import { stepModel } from "@/lib/models";
-import { shortsInput } from "@/lib/shorts";
+import { shortTakes, shortsInput, type ShortCut } from "@/lib/shorts";
 import {
   activePromptStyle,
   aiTitle,
@@ -833,6 +833,43 @@ export function h3Tools(api: Api): McpTool[] {
       run: cancelVideo,
     },
     {
+      name: "h3_cut_short",
+      description: [
+        "Cuts a YouTube Short out of a finished take of the whole story: segments from..to (1-based, whole segments, e.g. a",
+        "candidate of h3_run_step shorts), PORTRAIT 1080x1920 by default also from a landscape take (mode blur = whole frame on a blurred background, the",
+        "default; crop = centre crop, can cut people at the sides), or landscape 1920x1080 only when the owner asks (mode landscape).",
+        "Short fade in/out, loudness -14 LUFS. runId: the take (default the newest finished full-story take).",
+        "Returns the file path (data/shorts/<story id>/) and its URL. Subtitles and end card are not added.",
+      ].join(" "),
+      inputSchema: {
+        type: "object",
+        properties: {
+          id: { type: "string" },
+          from: { type: "number" },
+          to: { type: "number" },
+          runId: { type: "string" },
+          mode: { type: "string", enum: ["crop", "blur", "landscape"], description: "Default blur (portrait, whole frame)." },
+        },
+        required: ["id", "from", "to"],
+      },
+      run: async (args) => {
+        const story = await getStory(str(args, "id", true));
+        const runId = str(args, "runId") || shortTakes(story)[0]?.id || "";
+        if (!runId) throw new Error("This story has no finished take of the whole story to cut from.");
+        const mode = str(args, "mode") || "blur";
+        const data = (await api("/api/shorts/cut", {
+          body: { storyId: story.id, runId, from: Number(args.from), to: Number(args.to), mode },
+          storyId: story.id,
+          step: "video",
+        })) as { cut: ShortCut };
+        return {
+          cut: data.cut,
+          path: path.join(process.cwd(), "data", "shorts", story.id, data.cut.name),
+          url: `/api/shorts/file?storyId=${encodeURIComponent(story.id)}&name=${encodeURIComponent(data.cut.name)}`,
+        };
+      },
+    },
+    {
       name: "h3_rate_video",
       description: "Gives a finished take 1-5 stars (0 clears) and/or a note, as on the Video step.",
       inputSchema: {
@@ -880,6 +917,7 @@ Stories & projects
 
 AI text steps (stateless: they return results, the caller saves them; h3_run_step does both)
   POST /api/analyze            {gist, model}
+  POST /api/shorts/cut         {storyId, runId, from, to, mode crop|blur|landscape} cut a Short (portrait 1080x1920 by default); GET ?storyId= lists them; GET /api/shorts/file?storyId=&name= serves one
   POST /api/shorts             {text, source, unit, model}  Shorts check (build the body with lib/shorts shortsInput; h3_run_step shorts does it and saves)
   POST /api/cast               {gist, model, comment, previous:{characters,location}, analysis}
   POST /api/image-prompt       {gist, title, characters, location, analysis, model, noCast}

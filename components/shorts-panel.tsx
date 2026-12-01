@@ -1,8 +1,19 @@
 "use client";
 
+import { useEffect, useState } from "react";
 import { copyText } from "@/lib/browser-safe";
-import { SHORTS_WORTHY_SCORE, candidateTimes, shortsSignal, type ShortsSignal } from "@/lib/shorts";
-import type { Story } from "@/lib/types";
+import {
+  SHORT_CUT_MODES,
+  SHORTS_WORTHY_SCORE,
+  candidateTimes,
+  shortTakes,
+  shortsSignal,
+  takeIsLandscape,
+  type ShortCut,
+  type ShortCutMode,
+  type ShortsSignal,
+} from "@/lib/shorts";
+import type { ShortsCandidate, Story } from "@/lib/types";
 
 const LEVEL_STYLE: Record<ShortsSignal["level"], string> = {
   none: "border-red-500/60 bg-red-500/15 text-red-300",
@@ -76,6 +87,8 @@ export function ShortsPanel({
   const check = story.shortsCheck;
   const quick = story.analysis?.shorts;
   const signal = shortsSignal(story);
+  const cutter = useShortCutter(story);
+  const canCut = check?.source === "segments" && cutter.takes.length > 0;
   return (
     <section className="mb-6 rounded-2xl border border-line bg-card p-5">
       <div className="mb-3 flex flex-wrap items-start justify-between gap-3">
@@ -131,6 +144,7 @@ export function ShortsPanel({
                   <th className="py-1 pr-2">Hook → payoff</th>
                   <th className="py-1 pr-2">Alone · loop</th>
                   <th className="py-1">Why / fix</th>
+                  {canCut && <th className="py-1 pl-2">Cut</th>}
                 </tr>
               </thead>
               <tbody>
@@ -149,12 +163,25 @@ export function ShortsPanel({
                       <td className="py-1.5 pr-2">{c.hook}{c.payoff ? <span className="text-muted"> → {c.payoff}</span> : null}</td>
                       <td className="py-1.5 pr-2 whitespace-nowrap">{c.standalone ? "✓" : "✗"} · {c.loop ? "✓" : "–"}</td>
                       <td className="py-1.5">{c.why}{c.fix ? <span className="block text-amber-300">Fix: {c.fix}</span> : null}</td>
+                      {canCut && (
+                        <td className="py-1.5 pl-2">
+                          <button
+                            type="button"
+                            onClick={() => void cutter.cut([c])}
+                            disabled={cutter.busy !== ""}
+                            className="rounded-full border border-line px-3 py-0.5 whitespace-nowrap disabled:opacity-50"
+                          >
+                            {cutter.busy === `${c.from}-${c.to}` ? "Cutting…" : "Cut"}
+                          </button>
+                        </td>
+                      )}
                     </tr>
                   );
                 })}
               </tbody>
             </table>
           </div>
+          {check.source === "segments" && <ShortCutter story={story} cutter={cutter} candidates={check.candidates} />}
           {check.issues.length > 0 && (
             <div>
               <p className="text-xs uppercase tracking-wider text-muted">What limits Shorts</p>
@@ -190,5 +217,131 @@ export function ShortsPanel({
         </div>
       )}
     </section>
+  );
+}
+
+// Cutting Shorts out of a take: the take, the framing (portrait by default, also from a landscape take), the cuts made.
+function useShortCutter(story: Story) {
+  const takes = shortTakes(story);
+  const [runId, setRunId] = useState("");
+  // Portrait by default; for a landscape take the whole frame on a blurred background (a centre crop can cut people).
+  const [mode, setMode] = useState<ShortCutMode>("blur");
+  const [cuts, setCuts] = useState<ShortCut[]>([]);
+  const [busy, setBusy] = useState("");
+  const [error, setError] = useState("");
+  const [reload, setReload] = useState(0);
+  const take = takes.find((t) => t.id === runId) || takes[0];
+  useEffect(() => {
+    let alive = true;
+    fetch(`/api/shorts/cut?storyId=${encodeURIComponent(story.id)}`, { cache: "no-store" })
+      .then((response) => (response.ok ? response.json() : { cuts: [] }))
+      .then((data: { cuts?: ShortCut[] }) => {
+        if (alive) setCuts(data.cuts || []);
+      })
+      .catch(() => {});
+    return () => {
+      alive = false;
+    };
+  }, [story.id, reload]);
+  const cut = async (list: ShortsCandidate[]) => {
+    if (!take) return;
+    setError("");
+    for (const c of list) {
+      setBusy(`${c.from}-${c.to}`);
+      try {
+        const response = await fetch("/api/shorts/cut", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ storyId: story.id, runId: take.id, from: c.from, to: c.to, mode }),
+        });
+        const data = await response.json();
+        if (!response.ok) throw new Error(data.error || "Could not cut the Short.");
+      } catch (err) {
+        setError(err instanceof Error ? err.message : "Could not cut the Short.");
+        break;
+      }
+    }
+    setBusy("");
+    setReload((n) => n + 1);
+  };
+  return { takes, take, setRunId, mode, setMode, cuts, busy, error, cut };
+}
+
+function ShortCutter({ story, cutter, candidates }: { story: Story; cutter: ReturnType<typeof useShortCutter>; candidates: ShortsCandidate[] }) {
+  const worthy = candidates.filter((c) => c.score >= SHORTS_WORTHY_SCORE && !c.overlaps);
+  if (cutter.takes.length === 0) {
+    return <p className="text-xs text-muted">Render the whole story once (a finished take with all its segments) to cut these Shorts here.</p>;
+  }
+  const fileUrl = (name: string) => `/api/shorts/file?storyId=${encodeURIComponent(story.id)}&name=${encodeURIComponent(name)}`;
+  const landscapeTake = cutter.take ? takeIsLandscape(cutter.take) : false;
+  return (
+    <div className="rounded-xl border border-line p-3">
+      <p className="text-xs uppercase tracking-wider text-muted">Cut the Shorts</p>
+      <div className="mt-2 flex flex-wrap items-center gap-2 text-xs">
+        <label className="flex items-center gap-1">
+          From take
+          <select
+            value={cutter.take?.id || ""}
+            onChange={(event) => cutter.setRunId(event.target.value)}
+            className="rounded-lg border border-line bg-background px-2 py-1"
+          >
+            {cutter.takes.map((t) => (
+              <option key={t.id} value={t.id}>
+                {new Date(t.finishedAt || t.createdAt).toLocaleString()} · {t.devMode ? "DEV" : "FULL"} · seed {t.seed}
+                {t.aspectRatio ? ` · ${t.aspectRatio.split(" ")[0]}` : ""}
+              </option>
+            ))}
+          </select>
+        </label>
+        <label className="flex items-center gap-1">
+          Framing
+          <select
+            value={landscapeTake || cutter.mode === "landscape" ? cutter.mode : "crop"}
+            onChange={(event) => cutter.setMode(event.target.value as ShortCutMode)}
+            className="rounded-lg border border-line bg-background px-2 py-1"
+          >
+            {SHORT_CUT_MODES.filter((m) => landscapeTake || m.id !== "blur").map((m) => (
+              <option key={m.id} value={m.id}>
+                {landscapeTake || m.id !== "crop" ? m.label : "Portrait 9:16"}
+              </option>
+            ))}
+          </select>
+        </label>
+        <button
+          type="button"
+          onClick={() => void cutter.cut(worthy)}
+          disabled={cutter.busy !== "" || worthy.length === 0}
+          className="rounded-full bg-foreground px-4 py-1 font-medium text-background disabled:opacity-50"
+        >
+          {cutter.busy ? `Cutting ${cutter.busy}…` : `Cut all Shorts-worthy (${worthy.length})`}
+        </button>
+      </div>
+      <p className="mt-1 text-[11px] text-muted">
+        Whole segments, 1080×1920 portrait (1920×1080 only with Landscape), short fade in/out, loudness −14 LUFS. Add
+        subtitles and the end card in your editor before posting.
+        {landscapeTake && cutter.mode === "crop" ? " Centre crop: check nobody important is cut at the side edges." : ""}
+      </p>
+      {cutter.error && <p className="mt-1 text-xs text-red-300">{cutter.error}</p>}
+      {cutter.cuts.length > 0 && (
+        <div className="mt-3 flex flex-wrap gap-3">
+          {cutter.cuts.map((c) => (
+            <div key={c.name} className="w-40 text-[11px]">
+              <video
+                src={fileUrl(c.name)}
+                controls
+                preload="metadata"
+                className={`${c.width > c.height ? "aspect-video" : "aspect-[9/16]"} w-40 rounded-lg border border-line bg-black object-contain`}
+              />
+              <p className="mt-1">
+                Segments {c.from === c.to ? c.from : `${c.from}–${c.to}`} · {c.seconds}s · {c.width > c.height ? "landscape" : "portrait"}
+              </p>
+              <a href={fileUrl(c.name)} download={`${story.code || story.id}-short-${c.from}-${c.to}.mp4`} className="text-accent underline">
+                Download
+              </a>
+            </div>
+          ))}
+        </div>
+      )}
+    </div>
   );
 }

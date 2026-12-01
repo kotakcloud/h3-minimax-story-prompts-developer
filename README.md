@@ -378,8 +378,17 @@ YouTube monetisation needs 10 M Shorts views in 90 days (20 M for new channels f
   a **Shorts-ready version of the story** when it finds fewer than 3 (*Copy* or *Use as the gist*). A candidate mostly
   inside a better one is the same Short cut differently: shown greyed and not counted. Saved as `story.shortsCheck`.
 - The AI's scores vary a little between runs; treat 1 vs 2 as "too few", aim for 3+.
+- **Cut the Shorts** (in the panel, once the check ran on written segments and the story has a finished take of all
+  its segments): pick the take, the framing and click **Cut** on a candidate or **Cut all Shorts-worthy**. Shorts are
+  **portrait 1080×1920 by default, also from a landscape take**: *whole frame on a blurred background* (default for
+  landscape takes, nobody is cut off) or *centre crop* (bigger, but people at the side edges get cut). *Landscape 16:9*
+  (1920×1080) only when you pick it. Whole segments (cut on the take's real segment boundaries), 0.25 s fade in, 0.4 s
+  fade out, loudness −14 LUFS. The cuts are listed with a player and **Download**; files in `data/shorts/<story id>/`.
+  Subtitles and an end card are not added: do that in your editor before posting.
 - MCP: `h3_run_step` step `analyze` returns `shortsWarning` when the estimate is under 2; step `shorts` runs and saves
-  the check. API: `POST /api/shorts` `{text, source, unit, model}` (body from `lib/shorts.ts` `shortsInput`).
+  the check; `h3_cut_short {id, from, to, runId?, mode?}` cuts one (default portrait). API: `POST /api/shorts`
+  `{text, source, unit, model}` (body from `lib/shorts.ts` `shortsInput`); `POST /api/shorts/cut`
+  `{storyId, runId, from, to, mode: blur|crop|landscape}`, `GET /api/shorts/cut?storyId=`, `GET /api/shorts/file?storyId=&name=`.
 
 ### Story numbers
 

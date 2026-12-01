@@ -1,5 +1,5 @@
 import { parseDialogue } from "./dialogue";
-import type { ShortsCandidate, ShortsCheck, Story } from "./types";
+import type { ShortsCandidate, ShortsCheck, Story, VideoRun } from "./types";
 import { effectiveGist } from "./types";
 
 // Shorts check: how many YouTube Shorts / Reels a story can give (the channel needs Shorts views for monetisation).
@@ -116,6 +116,50 @@ export function shortsSignal(story: Story): ShortsSignal | null {
   const stale = Boolean(check && check.source === "gist" && story.segments.length > 0);
   return { count, level, label, from: check ? "check" : "analysis", stale };
 }
+
+// Takes a Short can be cut from: finished, the whole story (all its segments, nothing from another story), newest first.
+export function shortTakes(story: Story): VideoRun[] {
+  return story.videos.filter(
+    (run) =>
+      run.status === "done" &&
+      Boolean(run.video) &&
+      (run.durations?.length ?? 0) === story.segments.length &&
+      run.segmentCount === story.segments.length &&
+      !run.firstSegment &&
+      !run.startedFrom &&
+      !run.continuedInto,
+  );
+}
+
+// "9:16 (Portrait…)" or a canvas size → is the take landscape (needs a crop or blurred background for a Short)?
+export function takeIsLandscape(run: VideoRun): boolean {
+  if (run.width && run.height) return run.width > run.height;
+  const match = /^(\d+(?:\.\d+)?):(\d+(?:\.\d+)?)/.exec(run.aspectRatio || "");
+  return match ? Number(match[1]) > Number(match[2]) : true;
+}
+
+// Shorts are portrait (1080x1920) by default, also from a landscape take: "blur" (default) = the whole frame on a
+// blurred copy of itself, "crop" = centre crop (can cut people at the sides). "landscape" (owner's choice) = 1920x1080 (a portrait take gets blurred side bars).
+export type ShortCutMode = "crop" | "blur" | "landscape";
+
+export const SHORT_CUT_MODES: { id: ShortCutMode; label: string }[] = [
+  { id: "crop", label: "Portrait 9:16 · centre crop" },
+  { id: "blur", label: "Portrait 9:16 · whole frame, blurred background" },
+  { id: "landscape", label: "Landscape 16:9" },
+];
+
+// A Short cut from a take (lib/shorts-cut.ts), listed from its JSON next to the MP4.
+export type ShortCut = {
+  name: string;
+  runId: string;
+  from: number;
+  to: number;
+  mode: ShortCutMode;
+  seconds: number;
+  width: number;
+  height: number;
+  at: string;
+};
 
 // Start and end time of a candidate inside the full video (segments only).
 export function candidateTimes(story: Story, c: ShortsCandidate): { start: number; end: number } | null {
