@@ -409,6 +409,8 @@ export function videoStatusQuery(run: VideoRun): string {
     // project folder must not count the earlier run's clips as its own.
     startedAt: run.runningSince || run.createdAt,
     ...(run.promptIds && run.promptIds.length > 1 ? { earlier: run.promptIds.slice(0, -1).join(",") } : {}),
+    // Re-renders: the segments rendered again; the others are reused from the base take and count as done.
+    ...(run.rerendered?.length ? { redo: run.rerendered.join(",") } : {}),
   }).toString();
 }
 

@@ -801,6 +801,8 @@ export async function longTakeStatus(
   // Re-renders: the jobs queued before promptId into the same folder (one per range of segments). The take fails when
   // one of them failed, and is running while one of them runs.
   earlier: string[] = [],
+  // Re-renders: the 1-based segments rendered again; the others are reused from the base take (already done).
+  redo: number[] = [],
 ): Promise<LongTakeStatus> {
   for (const [index, id] of earlier.entries()) {
     const before = await historyEntry(id);
@@ -811,7 +813,7 @@ export async function longTakeStatus(
     if (!before?.status?.completed) {
       const queue = (await comfyJson(`${COMFYUI_URL}/queue`)) as { queue_running?: [number, string][] };
       if ((queue.queue_running || []).some((item) => item[1] === id)) {
-        return { status: "running", queuePosition: 0, segmentsDone: 0, video: null, error: "" };
+        return { status: "running", queuePosition: 0, segmentsDone: await segmentsWritten(project, segmentCount, startedAt, redo), video: null, error: "" };
       }
     }
   }
@@ -861,18 +863,28 @@ export async function longTakeStatus(
     return { status: "queued", queuePosition: pendingIndex + 1, segmentsDone: 0, video: null, error: "" };
   }
 
-  // Segment files appear in the project folder one by one while the job runs.
-  let segmentsDone = 0;
+  return { status: "running", queuePosition: 0, segmentsDone: await segmentsWritten(project, segmentCount, startedAt, redo), video: null, error: "" };
+}
+
+// Segments of a running take that are done: segment files appear in the project folder one by one while a job runs
+// (written since the take started). A re-render (`redo` = segments rendered again) also counts the segments it reuses
+// from the base take, and counts on past them, since its jobs skip those segments.
+async function segmentsWritten(project: string, segmentCount: number, startedAt: number, redo: number[]): Promise<number> {
+  let done = 0;
   for (let index = 0; index < segmentCount; index += 1) {
+    if (redo.length && !redo.includes(index + 1)) {
+      done += 1;
+      continue;
+    }
     const response = await fetch(
       comfyViewUrl({ filename: `video_${index}_1.mp4`, subfolder: `easy_media/projects/${project}`, type: "output" }),
       { method: "HEAD" },
     ).catch(() => null);
     const modified = Date.parse(response?.headers.get("Last-Modified") || "");
-    if (!response?.ok || !(modified >= startedAt - 2000)) break;
-    segmentsDone += 1;
+    if (response?.ok && modified >= startedAt - 2000) done += 1;
+    else if (!redo.length) break;
   }
-  return { status: "running", queuePosition: 0, segmentsDone, video: null, error: "" };
+  return done;
 }
 
 // COMFYUI_OUTPUT_DIR (optional): ComfyUI's output folder on this machine. Read from there when possible: faster than
