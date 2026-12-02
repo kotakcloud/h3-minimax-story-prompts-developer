@@ -891,7 +891,10 @@ export function h3Tools(api: Api): McpTool[] {
         "narrator; h3_run_step prompts then runs narrator_out by itself, and a render whose prompts still have narrator",
         "lines is refused. translate {language, instructions?, runId?}: ALL lines into another language in ONE AI call",
         "(the whole narration as one text, each line within its time, tone and timing kept); the lines then need speak;",
-        "undo_translation puts the previous lines back. Voices:",
+        "undo_translation puts the previous lines back. review_report {runId?, includeFixed?}: the owner's review of a",
+        "MIXED video (Narration card, under the mix: problems by time with the narration line, section-N check ids and a",
+        "note) as a fix report: which line, what is wrong, how to fix it (save / speak force / mix again; N1-N2 are",
+        "video fixes); read it before fixing a narration the owner reviewed, and fix only what is listed. Voices:",
         "voices lists the library; add_voice {name, language, text?, sample:\"S3\"} or {…, runId, start, end} makes one from",
         "a voice sample or seconds of a take (text = what it says; Whisper writes it when missing). Ask the owner which",
         "narrator voice to use when the library has none or several.",
@@ -902,8 +905,9 @@ export function h3Tools(api: Api): McpTool[] {
           id: { type: "string" },
           action: {
             type: "string",
-            enum: ["get", "pull", "write", "save", "speak", "mix", "kit", "strip", "narrator_out", "script", "upload_line", "translate", "undo_translation", "voices", "add_voice"],
+            enum: ["get", "pull", "write", "save", "speak", "mix", "kit", "strip", "narrator_out", "script", "upload_line", "translate", "undo_translation", "review_report", "voices", "add_voice"],
           },
+          includeFixed: { type: "boolean", description: "review_report: also list notes marked fixed" },
           lineId: { type: "string" },
           path: { type: "string", description: "upload_line: absolute path of the line's audio file on this PC" },
           language: { type: "string" },
@@ -975,6 +979,14 @@ export function h3Tools(api: Api): McpTool[] {
           return call({ action: "kit", runId });
         }
         if (action === "strip" || action === "narrator_out") return call({ action });
+        if (action === "review_report") {
+          const data = (await call({
+            action,
+            ...(str(args, "runId") ? { runId: str(args, "runId") } : {}),
+            includeFixed: args.includeFixed === true,
+          })) as { runId: string; markdown: string; open: number; fixed: number };
+          return { runId: data.runId, open: data.open, fixed: data.fixed, report: data.markdown };
+        }
         if (action === "script") {
           const data = (await call({ action: "script", ...(str(args, "runId") ? { runId: str(args, "runId") } : {}) })) as {
             markdown: string;
@@ -1181,6 +1193,7 @@ Voice samples (one per character, given to every segment of new ref2va videos wh
 Narration (separate voice-over track; use h3_narration, which wraps these)
   GET  /api/stories/<id>/narration            {narration:{voiceId, engine, speed, duck, gain, lines, mixes}, voices, inPrompts, status}
   POST /api/stories/<id>/narration            {action: save|pull|write|speak|place|mix|strip, …} · multipart {lineId, file} = own recording
+                                              {action: review, reviewNotes} (owner's notes on a mix) · {action: review_report, runId?} -> {markdown}
   GET/POST/PATCH/DELETE /api/narration/voices narrator voice library (POST multipart file | JSON {story, sample} | {story, runId, start, end})
   GET  /api/narration/file?voice=… | ?story=…&line=… | ?story=…&mix=<runId>.mp4|.narration.wav|.srt (&download=1)
   Engines: IndicF5 (Indian languages) and Qwen3-TTS (English…), both in the my\\indic-tts service on :49430.

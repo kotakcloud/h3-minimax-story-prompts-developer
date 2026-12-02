@@ -255,6 +255,14 @@ now, because a run takes a single reference image.
     narration runs past the end. Downloads: the video, the narration alone (WAV, the result's full length, for an
     outside editor) and subtitles (SRT). Files: `data/narration/<story id>/` (`narration.json`, `lines/`, `mixes/`).
     For Publish, upload the mixed video as the main part.
+  - **Review the mix** (under the mixed video, like Video › Review): pause on a problem, tick what is wrong (checklist
+    section N: narrator voice in the video, lips move during narration, words unclear / name said wrong, talks over a
+    character line, off its shot, voice / pace / tone off, balance, ending, other) and/or type a note, then **Add at
+    0:14.2**. The note keeps the narration line playing there and its segment; the line plays under the player as you
+    scrub. Notes are per take's mix (a note made before the mix was redone says so), can be ticked *fixed*, and are
+    saved in `narration.json` (`reviewNotes`). **Report for AI** (Copy / Download .md, *include fixed*) tells an AI
+    which line to fix, its text, tone, where it plays and how long it may run, and how to fix each check (text and
+    speak again, `at`, duck / gain, or a video re-render for N1-N2). MCP: `h3_narration {action: "review_report", runId?}`.
   - **Files for an editor**: a folder `data/narration/<story id>/kits/<number>-take-<id>/` with the take, one WAV per
     line (`line01-seg1.wav`, …), `narration.srt` and `placement.json` (each line's start, and volume points that dip the
     take's sound). For OpenReel: drag the files into a project (its MCP cannot import local files), then an AI with
@@ -269,7 +277,7 @@ now, because a run takes a single reference image.
     {language, instructions?, runId?}` / `undo_translation`.
   - Each line also has a **Tone** box (how to say it); *Write with AI* fills it too. *Move narrator out of the prompts*
     (amber box, when the active set still has the narrator) = pull + strip in one, opening the Prompts step.
-  - MCP: `h3_narration {id, action: get|pull|write|save|speak|mix|kit|strip|narrator_out|script|upload_line|voices|add_voice}`.
+  - MCP: `h3_narration {id, action: get|pull|write|save|speak|mix|kit|strip|narrator_out|script|upload_line|translate|undo_translation|review_report|voices|add_voice}`.
 - **Compare**: press *Compare*, tick 2-4 finished videos (they become A, B, C, D in pick order), choose whose audio to
   keep and press *Create comparison*. ffmpeg stitches them side by side (2x2 for four), each under a header with its
   workflow, quality, prompt set, length, seed and LoRAs; shorter clips hold their last frame. Comparisons get their own

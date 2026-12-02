@@ -6,7 +6,9 @@ import path from "node:path";
 import { promisify } from "node:util";
 import { probe } from "./compare";
 import { parseDialogue } from "./dialogue";
+import { NARRATION_CHECKS, cleanReviewNotes, narrationCheckLabel, type NarrationReviewNote } from "./narration-review";
 import { narratorIds } from "./narration-text";
+import { clock, takeName } from "./review";
 import { segmentBounds, sourceFile } from "./segment-clips";
 import type { Story, VideoRun } from "./types";
 
@@ -109,6 +111,8 @@ export type StoryNarration = {
   // The lines as they were before the last "Translate all" (Undo translation puts them back; a line keeps its audio
   // while it is not spoken again, so undoing before speaking gets the old audio back too).
   beforeTranslation?: { language: string; lines: NarrationLine[]; at: string };
+  // The owner's review notes on the mixed videos (lib/narration-review.ts).
+  reviewNotes: NarrationReviewNote[];
   updatedAt: string;
 };
 
@@ -121,6 +125,7 @@ export const DEFAULT_NARRATION: StoryNarration = {
   gap: 0.25,
   lines: [],
   mixes: [],
+  reviewNotes: [],
   updatedAt: "",
 };
 
@@ -261,7 +266,7 @@ function cleanLine(raw: Partial<NarrationLine>, index: number): NarrationLine | 
 
 export async function readNarration(storyId: string): Promise<StoryNarration> {
   const saved = await readJson<Partial<StoryNarration>>(path.join(storyDir(storyId), "narration.json"), {});
-  return { ...DEFAULT_NARRATION, ...saved, lines: saved.lines || [], mixes: saved.mixes || [] };
+  return { ...DEFAULT_NARRATION, ...saved, lines: saved.lines || [], mixes: saved.mixes || [], reviewNotes: saved.reviewNotes || [] };
 }
 
 async function writeNarration(storyId: string, narration: StoryNarration): Promise<StoryNarration> {
@@ -306,6 +311,7 @@ export function saveNarration(storyId: string, patch: Partial<StoryNarration>): 
       }
       next.lines = lines;
     }
+    if (Array.isArray(patch.reviewNotes)) next.reviewNotes = cleanReviewNotes(patch.reviewNotes);
     // null clears it; a value is kept as given (only the translate route sets it).
     if (patch.beforeTranslation === null) delete next.beforeTranslation;
     else if (patch.beforeTranslation) next.beforeTranslation = patch.beforeTranslation;
@@ -759,4 +765,106 @@ export async function mixNarration(story: Story, runId: string): Promise<Narrati
   } finally {
     await rm(work, { recursive: true, force: true });
   }
+}
+
+// ---------- review of a mixed video ----------
+
+// The owner's narration review of one take's mix as a report for an AI tool: each problem by time, with the narration
+// line playing there (text, tone, where it plays, how long it may run), the check ids of section N, the note, and how
+// to fix each kind of problem with h3_narration.
+export async function narrationReviewReport(story: Story, runId: string, options: { includeFixed?: boolean } = {}) {
+  const narration = await readNarration(story.id);
+  const mix = narration.mixes.find((item) => item.runId === runId);
+  const take = story.videos.find((item) => item.id === runId);
+  const all = narration.reviewNotes.filter((note) => note.runId === runId).sort((a, b) => a.time - b.time);
+  const notes = options.includeFixed ? all : all.filter((note) => !note.fixed);
+  const fixedCount = all.filter((note) => note.fixed).length;
+  const timed = take?.durations?.length ? await timedLines(story, narration.lines, runId).catch(() => null) : null;
+  const timeOf = new Map((timed?.lines || []).map((line) => [line.id, line]));
+  const placedOf = new Map((mix?.placed || []).map((item) => [item.id, item]));
+  const lineOf = new Map(narration.lines.map((line) => [line.id, line]));
+  const voice = (await listVoices()).find((item) => item.id === narration.voiceId);
+  const dir = path.join(storyDir(story.id), "mixes");
+  const url = `http://localhost:38217/stories/${story.code || story.id}/video`;
+  const quote = (text: string) => `"${text.replace(/\s+/g, " ").trim()}"`;
+  const segmentTitle = (segment: number | null) => {
+    if (segment === null) return "segment ?";
+    const frame = story.frames.find((item) => item.id === story.segments[segment - 1]?.id) || story.frames[segment - 1];
+    return `segment ${segment}${frame?.title ? ` "${frame.title}"` : ""}`;
+  };
+  const out: string[] = [
+    `# Narration review: #${story.code || story.id} "${story.title}"`,
+    "",
+    `- Story: H3 Story Prompt Workshop, id ${story.id} (${url}, Narration card). Tool: h3_narration with id ${story.id}.`,
+    take ? `- Take: ${takeName(take)} · take id ${take.id}` : `- Take: ${runId}`,
+    mix
+      ? `- Mixed video: ${path.join(dir, mix.file)} (mixed ${new Date(mix.createdAt).toLocaleString()}, ${mix.duration.toFixed(1)} s${
+          mix.extended ? `, last frame held ${mix.extended.toFixed(1)} s` : ""
+        }); narration alone: ${path.join(dir, `${runId}.narration.wav`)}`
+      : "- Mixed video: none on this take any more (mix it again before checking).",
+    `- Narration settings: voice ${voice ? `"${voice.name}" (${voice.id})` : narration.voiceId || "(none)"} · engine ${narration.engine} · pace ${narration.speed} · duck ${narration.duck} dB · gain ${narration.gain} dB`,
+    `- Reviewed: ${new Date().toLocaleString()} · ${notes.filter((note) => !note.fixed).length} issue${notes.filter((note) => !note.fixed).length === 1 ? "" : "s"} to fix${
+      fixedCount ? ` · ${fixedCount} already fixed${options.includeFixed ? " (listed, marked FIXED)" : " (not listed)"}` : ""
+    }`,
+    "",
+    "## What to fix (time in the mixed video · segment · narration line · problem · owner's note)",
+    "",
+  ];
+  if (!notes.length) out.push("Nothing open: the owner found no problems in this mix.");
+  notes.forEach((note, index) => {
+    const line = note.lineId ? lineOf.get(note.lineId) : undefined;
+    const placed = note.lineId ? placedOf.get(note.lineId) : undefined;
+    const checks = note.checks.map((id) => `${id} ${narrationCheckLabel(id)}`).join("; ");
+    const older = mix && note.mixAt && note.mixAt !== mix.createdAt ? " · (marked on an older mix: check it is still there)" : "";
+    const where = line
+      ? `line ${line.id} ${quote(line.text)}${placed ? ` (plays ${clock(placed.start)}–${clock(placed.end)})` : ""}`
+      : "no narration line playing";
+    out.push(
+      `${index + 1}. **${clock(note.time)}** · ${segmentTitle(note.segment)} · ${where} · ${checks || "issue"}${note.note ? ` — "${note.note}"` : ""}${
+        note.fixed ? " · FIXED" : ""
+      }${older}`,
+    );
+  });
+  const open = notes.filter((note) => !note.fixed);
+  const lineIds = [...new Set(open.map((note) => note.lineId).filter((id): id is string => Boolean(id)))];
+  if (lineIds.length) {
+    out.push("", "## Narration lines to look at", "");
+    for (const id of lineIds) {
+      const line = lineOf.get(id);
+      if (!line) {
+        out.push(`### ${id}`, "", "(this line is gone from the narration: it was deleted or the lines were replaced)", "");
+        continue;
+      }
+      const time = timeOf.get(id);
+      const placed = placedOf.get(id);
+      const audio = line.audio ? `${line.audio.seconds.toFixed(1)} s (${line.audio.uploaded ? "recorded outside" : line.audio.engine})` : "none yet";
+      const plays = placed
+        ? ` · plays ${clock(placed.start)}–${clock(placed.end)}${placed.pushed > 0.05 ? `, ${placed.pushed.toFixed(1)} s late (waited for the line before)` : ""}`
+        : "";
+      out.push(
+        `### ${id} · ${segmentTitle(line.segment)} · ${line.at} s into the segment · ${line.language}`,
+        "",
+        `- Text: ${quote(line.text)}`,
+        `- Tone: ${line.tone || "(none)"}`,
+        `- Audio: ${audio}${plays}`,
+        ...(time ? [`- May run until ${clock(time.mustEndBy)} (${time.maxSeconds.toFixed(1)} s: until the next narration line, character line or the end)`] : []),
+        "",
+      );
+    }
+  }
+  const used = [...new Set(open.flatMap((note) => note.checks))];
+  if (open.length) {
+    out.push("## How to fix", "");
+    for (const check of NARRATION_CHECKS.filter((item) => used.includes(item.id))) out.push(`- **${check.id} ${check.label}:** ${check.fix}`);
+    if (open.some((note) => !note.checks.length)) out.push("- **Notes without a check:** read the owner's note and fix what it says.");
+    out.push(
+      "",
+      `Steps (h3_narration, id ${story.id}):`,
+      "1. Change only what is listed. Line text, tone or timing: `save {lines}` with the full list from `get` (keep every other line exactly as it is; a line keeps its id). Mix settings: `save {duck, gain}`.",
+      "2. Lines whose text or tone changed: `speak {ids: [...], force: true}`.",
+      `3. \`mix {runId: "${runId}"}\` (a re-rendered take has a new take id: mix that one), then check the new mix against each note (Whisper on the narration-alone WAV for the words; listen at each line's start and end for timing and balance).`,
+      "4. Tell the owner what changed and which mix to watch; they mark the notes fixed in the Narration card. Full checklist: C:\\myfiles\\projects\\my\\ai-handoffs\\AI-CHECKLIST-video-review.md, section N.",
+    );
+  }
+  return { markdown: out.join("\n"), open: open.length, fixed: fixedCount };
 }

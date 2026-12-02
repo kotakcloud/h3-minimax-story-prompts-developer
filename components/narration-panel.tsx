@@ -1,6 +1,8 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
+import { NarrationReview } from "@/components/narration-review";
+import type { NarrationReviewNote } from "@/lib/narration-review";
 import { takeName } from "@/lib/review";
 import type { Story } from "@/lib/types";
 
@@ -27,6 +29,7 @@ type Overview = {
     lines: Line[];
     mixes: Mix[];
     beforeTranslation?: { language: string; at: string };
+    reviewNotes: NarrationReviewNote[];
   };
   voices: Voice[];
   narratorIds: string[];
@@ -515,7 +518,19 @@ export function NarrationPanel({
                 </div>
                 {mix && (
                   <div className="space-y-1.5">
-                    <video key={mix.createdAt} controls preload="metadata" src={`${fileUrl({ story: story.id, mix: mix.file })}&v=${encodeURIComponent(mix.createdAt)}`} className="max-h-[22rem] rounded-xl" />
+                    <NarrationReview
+                      storyId={story.id}
+                      storyCode={story.code || ""}
+                      mix={mix}
+                      take={story.videos.find((run) => run.id === mix.runId)}
+                      src={`${fileUrl({ story: story.id, mix: mix.file })}&v=${encodeURIComponent(mix.createdAt)}`}
+                      lines={narration!.lines}
+                      notes={narration!.reviewNotes || []}
+                      onSave={async (reviewNotes) => {
+                        const result = await post({ action: "review", reviewNotes }, "review");
+                        if (!result) throw new Error("Could not save the review.");
+                      }}
+                    />
                     <p className="text-muted">
                       Take {takes.find((run) => run.id === mix.runId) ? takeName(takes.find((run) => run.id === mix.runId)!) : mix.runId.slice(0, 8)} ·{" "}
                       {mix.duration.toFixed(1)} s{mix.extended ? ` (last frame held ${mix.extended.toFixed(1)} s for the narration)` : ""} ·{" "}

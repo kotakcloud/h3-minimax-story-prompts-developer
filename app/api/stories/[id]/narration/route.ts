@@ -8,6 +8,7 @@ import {
   lineNeedsAudio,
   listVoices,
   mixNarration,
+  narrationReviewReport,
   narrationScript,
   placeLines,
   timedLines,
@@ -123,6 +124,9 @@ export async function GET(_request: Request, context: RouteContext) {
 //   place  { runId }                  where each line would play on a take (no files written)
 //   mix    { runId }                  the take with the narration mixed in
 //   kit    { runId }                  files for an outside editor (take, line WAVs, SRT, placement.json) -> {folder, …}
+//   review { reviewNotes }            the owner's notes on the mixed videos (whole list; lib/narration-review.ts)
+//   review_report { runId?, includeFixed? }   those notes as a fix report for an AI -> {runId, markdown, open, fixed}
+//                                     (default take: the mix with the most open notes)
 //   strip  { revisionId? }            a new active prompt set without the narrator's lines (H3 then renders none)
 //   narrator_out                      the active set's narrator lines -> the track (timing, tone), then strip
 //   script { runId? }                 the narration script (when, what, tone, max seconds, voice) as Markdown + JSON
@@ -234,6 +238,26 @@ export async function POST(request: Request, context: RouteContext) {
 
     if (action === "kit") {
       return NextResponse.json(await exportEditorKit(story, String(body.runId || "")));
+    }
+
+    // The owner's review notes on the mixed videos (the full list, as the page keeps it).
+    if (action === "review") {
+      if (!Array.isArray(body.reviewNotes)) return NextResponse.json({ error: "reviewNotes must be a list." }, { status: 400 });
+      await saveNarration(story.id, { reviewNotes: body.reviewNotes } as never);
+      return NextResponse.json(await overview(story));
+    }
+
+    if (action === "review_report") {
+      const runId =
+        String(body.runId || "") ||
+        [...current.mixes].sort(
+          (a, b) =>
+            current.reviewNotes.filter((note) => note.runId === b.runId && !note.fixed).length -
+            current.reviewNotes.filter((note) => note.runId === a.runId && !note.fixed).length,
+        )[0]?.runId ||
+        "";
+      if (!runId) return NextResponse.json({ error: "No mixed video to review yet: mix the narration onto a take first." }, { status: 400 });
+      return NextResponse.json({ runId, ...(await narrationReviewReport(story, runId, { includeFixed: body.includeFixed === true })) });
     }
 
     if (action === "script") {
