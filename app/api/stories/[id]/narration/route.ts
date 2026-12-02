@@ -1,5 +1,5 @@
 import { NextResponse } from "next/server";
-import { mkdtemp, rm, writeFile } from "node:fs/promises";
+import { mkdtemp, rm, stat, writeFile } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import { newId } from "@/lib/browser-safe";
@@ -8,6 +8,7 @@ import {
   lineNeedsAudio,
   listVoices,
   mixNarration,
+  narrationScript,
   placeLines,
   readNarration,
   saveNarration,
@@ -36,6 +37,31 @@ function sourceRevision(story: Story, revisionId?: string): PromptRevision | nul
   return [...revisions].reverse().find((revision) => narrationLines(revision.segments, ids).length) || active || null;
 }
 
+// A new active prompt set: `revisionId` (default the narration source set) without the narrator's lines.
+async function stripActive(story: Story, revisionId?: string) {
+  const revision = sourceRevision(story, revisionId);
+  const ids = narratorIds(story.characters);
+  if (!revision || !ids.length) return { error: "No narrator to take out (the story needs a voice-only narrator character with lines)." };
+  const stripped = stripNarratorSegments(revision.segments, ids);
+  if (!stripped.removed) return { error: "That prompt set has no narrator lines." };
+  const next: PromptRevision = {
+    id: newId(),
+    createdAt: new Date().toISOString(),
+    segments: stripped.segments,
+    ...(revision.promptStyle ? { promptStyle: revision.promptStyle } : {}),
+    ...(revision.language ? { language: revision.language } : {}),
+    variant: "no narrator",
+  };
+  const saved = await updateStory(story.id, {
+    segments: stripped.segments,
+    promptRevisions: [...storyRevisions(story), next],
+    activeRevisionId: next.id,
+    promptsReviewed: false,
+    baseUpdatedAt: story.updatedAt,
+  } as Partial<Story>);
+  return { revisionId: next.id, removed: stripped.removed, leftover: stripped.leftover, updatedAt: saved?.updatedAt };
+}
+
 async function overview(story: Story) {
   const narration = await readNarration(story.id);
   const ids = narratorIds(story.characters);
@@ -49,6 +75,7 @@ async function overview(story: Story) {
     },
     voices: await listVoices(),
     narratorIds: ids,
+    narrationOutside: story.narrationOutside === true,
     inPrompts: {
       revisionId: source?.id || null,
       active: source?.id === story.activeRevisionId,
@@ -77,6 +104,9 @@ export async function GET(_request: Request, context: RouteContext) {
 //   mix    { runId }                  the take with the narration mixed in
 //   kit    { runId }                  files for an outside editor (take, line WAVs, SRT, placement.json) -> {folder, …}
 //   strip  { revisionId? }            a new active prompt set without the narrator's lines (H3 then renders none)
+//   narrator_out                      the active set's narrator lines -> the track (timing, tone), then strip
+//   script { runId? }                 the narration script (when, what, tone, max seconds, voice) as Markdown + JSON
+//   upload_line { lineId, path }      a line's audio made outside, by its absolute path on this PC
 // POST multipart { lineId, file }: a recording of one line made by hand.
 export async function POST(request: Request, context: RouteContext) {
   const { id } = await context.params;
@@ -154,31 +184,37 @@ export async function POST(request: Request, context: RouteContext) {
       return NextResponse.json(await exportEditorKit(story, String(body.runId || "")));
     }
 
-    if (action === "strip") {
-      const revision = sourceRevision(story, typeof body.revisionId === "string" ? body.revisionId : undefined);
-      const ids = narratorIds(story.characters);
-      if (!revision || !ids.length) {
-        return NextResponse.json({ error: "No narrator to take out (the story needs a voice-only narrator character with lines)." }, { status: 400 });
+    if (action === "script") {
+      return NextResponse.json(await narrationScript(story, typeof body.runId === "string" && body.runId ? body.runId : undefined));
+    }
+
+    // A WAV made outside (an AI tool with TTS, a recording) for one line, by its path on this PC.
+    if (action === "upload_line") {
+      const file = String(body.path || "");
+      if (!path.isAbsolute(file) || !/\.(wav|mp3|flac|m4a|ogg|aac)$/i.test(file) || !(await stat(file).catch(() => null))?.isFile()) {
+        return NextResponse.json({ error: "Give the absolute path of an audio file (wav, mp3, flac, m4a, ogg) on this PC." }, { status: 400 });
       }
-      const stripped = stripNarratorSegments(revision.segments, ids);
-      if (!stripped.removed) return NextResponse.json({ error: "That prompt set has no narrator lines." }, { status: 400 });
-      const prior = storyRevisions(story);
-      const next: PromptRevision = {
-        id: newId(),
-        createdAt: new Date().toISOString(),
-        segments: stripped.segments,
-        ...(revision.promptStyle ? { promptStyle: revision.promptStyle } : {}),
-        ...(revision.language ? { language: revision.language } : {}),
-        variant: "no narrator",
-      };
-      const saved = await updateStory(story.id, {
-        segments: stripped.segments,
-        promptRevisions: [...prior, next],
-        activeRevisionId: next.id,
-        promptsReviewed: false,
-        baseUpdatedAt: story.updatedAt,
-      } as Partial<Story>);
-      return NextResponse.json({ revisionId: next.id, removed: stripped.removed, leftover: stripped.leftover, updatedAt: saved?.updatedAt });
+      await uploadLineAudio(story.id, String(body.lineId || ""), file);
+      return NextResponse.json(await overview(story));
+    }
+
+    if (action === "strip") {
+      const result = await stripActive(story, typeof body.revisionId === "string" ? body.revisionId : undefined);
+      return NextResponse.json(result, { status: "error" in result ? 400 : 200 });
+    }
+
+    // Narration added outside the video: the narrator's lines of the active prompt set become the narration track
+    // (timing and tone kept), then a new active prompt set without them (mouths closed while the narration plays).
+    if (action === "narrator_out") {
+      const ids = narratorIds(story.characters);
+      const fresh = narrationLines(story.segments, ids);
+      if (!fresh.length) {
+        return NextResponse.json({ removed: 0, lines: 0, note: "The active prompt set has no narrator lines: nothing to move." });
+      }
+      await saveNarration(story.id, { lines: fresh.map((line, index) => ({ ...line, id: `n${newId().slice(0, 8)}${index}` })) });
+      const result = await stripActive(story);
+      if ("error" in result) return NextResponse.json(result, { status: 400 });
+      return NextResponse.json({ ...result, lines: fresh.length });
     }
 
     return NextResponse.json({ error: `Unknown action: ${action || "(none)"}` }, { status: 400 });

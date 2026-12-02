@@ -13,6 +13,8 @@ export type NarrationSourceLine = {
   language: string;
   // The prompt's own end time for the line, when it has one.
   end?: number;
+  // How it is said, from the prompt's description of the narrator's delivery ("deep, warm baritone, measured pace").
+  tone?: string;
 };
 
 const NARRATOR_NAME = /narrat|sutradhar|सूत्रधार|voice-?over/i;
@@ -30,14 +32,35 @@ export function narrationLines(segments: PromptSegment[], ids: string[]): Narrat
   return segments.flatMap((segment, index) =>
     parseDialogue(segment.prompt)
       .filter((line) => isNarratorLine(line.speakers, ids))
-      .map((line) => ({
-        segment: index + 1,
-        at: line.start ?? 0.5,
-        text: line.text.replace(/\s+/g, " ").trim(),
-        language: line.language,
-        ...(line.end !== undefined ? { end: line.end } : {}),
-      })),
+      .map((line) => {
+        const tone = deliveryOf(segment.prompt, line.text);
+        return {
+          segment: index + 1,
+          at: line.start ?? 0.5,
+          text: line.text.replace(/\s+/g, " ").trim(),
+          language: line.language,
+          ...(line.end !== undefined ? { end: line.end } : {}),
+          ...(tone ? { tone } : {}),
+        };
+      }),
   );
+}
+
+// The delivery a prompt gives a spoken line, from the words before its <d>: "An off-screen male narrator with a deep,
+// warm baritone voice, measured pace (S3) says in a resonant, contemplative off-screen voiceover:" gives "resonant,
+// contemplative; deep, warm baritone voice, measured pace".
+export function deliveryOf(prompt: string, text: string): string {
+  const at = prompt.indexOf(text);
+  const open = at < 0 ? -1 : prompt.lastIndexOf("<d>", at);
+  if (open < 0) return "";
+  const from = Math.max(prompt.lastIndexOf("\n", open) + 1, prompt.lastIndexOf("</d>", open) + 4);
+  // Only the sentence that introduces the line.
+  const lead = (prompt.slice(from, open).replace(new RegExp(`^\\s*(?:At ${TIME}|${TIME}\\s*-\\s*${TIME}):\\s*`), "").split(/(?<=[.!?])\s+/).pop() || "");
+  const voice = lead.match(/\bwith (?:a |an )?([^()]*?\bvoice\b[^()]*?)\s*(?:\(S\d|$)/i)?.[1] || "";
+  const manner = lead.match(/\bsays,? (?:in|with) (?:a |an )?([^:]*?)\s*(?:(?:off-?screen )?voice-?over)?\s*:?\s*$/i)?.[1] || "";
+  const clean = (part: string) =>
+    part.replace(/\b(?:off-?screen|voice-?over)\b/gi, "").replace(/\s+/g, " ").replace(/^[\s,]+|[\s,]+$/g, "");
+  return [clean(manner), clean(voice)].filter(Boolean).join("; ").slice(0, 200);
 }
 
 const TIME = String.raw`\d{2}:\d{2}(?:\.\d{1,3})?`;
@@ -86,9 +109,12 @@ function stripTimelineLine(line: string, ids: string[]): string | null {
   }
   const start = prefix ? prefix[1] || prefix[2] : "";
   const end = prefix ? prefix[3] || finishedBy : "";
-  // A moment that only held the narration: the timeline lines around it cover that time.
-  if (!keep.length && prefix) return null;
-  const text = keep.join(" ") || "No one speaks; the action carries on quietly.";
+  // H3 moves the lips of whoever is on screen when it hears speech in the prompt: while the narration (added later)
+  // plays, every mouth on screen must stay closed.
+  if (!keep.some((sentence) => /\b(?:lips|mouths?)\b[^.]*\bclosed\b|\bno one speaks\b|\bsilent\b/i.test(sentence))) {
+    keep.push("Everyone on screen keeps their mouth closed; no one speaks.");
+  }
+  const text = keep.join(" ");
   if (!prefix) return text;
   return `${end ? `${start}-${end}` : `At ${start}`}: ${text}`;
 }

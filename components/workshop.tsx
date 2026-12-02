@@ -2001,6 +2001,7 @@ The file stays in ComfyUI output: ${run.video.subfolder}\${run.video.filename}` 
       if (storyRef.current) storyRef.current = { ...storyRef.current, promptsReviewed: false };
       await saveRevision(segments, true, story.selectedImageId ? story.promptStyle : undefined);
       setDialogueView(true);
+      if (storyRef.current?.narrationOutside) await moveNarratorOut(storyRef.current);
     } catch (err) {
       setError(err instanceof Error ? err.message : "Prompt generation failed.");
     } finally {
@@ -2732,26 +2733,40 @@ The file stays in ComfyUI output: ${run.video.subfolder}\${run.video.filename}` 
     }
   }
 
+  // "Narration added outside": the new prompts' narrator lines go to the narration track (timing and tone) and a new
+  // active prompt set without them is made on the server; the page then reloads on it with a note.
+  async function moveNarratorOut(current: Story) {
+    const response = await request(`/api/stories/${current.id}/narration`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ action: "narrator_out" }),
+    });
+    const data = await response.json();
+    if (!response.ok) throw new Error(data.error || "Could not move the narrator out of the prompts.");
+    if (!data.removed) return;
+    const note = [
+      `Narration added outside: ${data.lines} narrator line${data.lines === 1 ? "" : "s"} moved to Video › Narration (with timing and tone), and this prompt set has no narrator voice (on-screen mouths stay closed while it plays).`,
+      data.leftover?.length ? `Check these spots: ${data.leftover.join(" · ")}` : "",
+    ].filter(Boolean).join(" ");
+    try {
+      window.sessionStorage.setItem(`h3-pending-import:${current.id}`, JSON.stringify({ prompts: {}, durations: {}, note, review: false }));
+    } catch {
+      // The note is only a convenience.
+    }
+    // The Prompts step shows the note above the new set.
+    window.location.assign(storyPath(current, "prompts"));
+  }
+
   // Narration as a separate track: a new active prompt set without the narrator's lines (made on the server), then
   // the Prompts step opens on it for review.
   async function stripNarrator() {
     const current = storyRef.current;
     if (!current) return;
-    if (!window.confirm("Make a new prompt set without the narrator's lines? The current set is kept; the new one becomes active.")) return;
+    if (!window.confirm("Move the narrator out of the prompts? Its lines replace the narration lines (with timing and tone), and a new prompt set without them becomes active (the current set is kept).")) return;
     setError("");
     try {
       await persist(current);
-      const response = await request(`/api/stories/${current.id}/narration`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ action: "strip" }),
-      });
-      const data = await response.json();
-      if (!response.ok) throw new Error(data.error || "Could not take the narrator out.");
-      if (data.leftover?.length) {
-        window.alert(`Narrator taken out of ${data.removed} lines. Check these spots in the Prompts step:\n\n${data.leftover.join("\n")}`);
-      }
-      window.location.assign(storyPath(current, "prompts"));
+      await moveNarratorOut(current);
     } catch (err) {
       setError(err instanceof Error ? err.message : "Could not take the narrator out.");
     }
@@ -3972,6 +3987,19 @@ ${text}`)) return;
                     </span>
                     {story.analysis.narrator && (
                       <span className="rounded-full border border-line px-3 py-0.5 text-xs text-muted">narrator</span>
+                    )}
+                    {(story.analysis.narrator || story.narrationOutside) && (
+                      <label
+                        className="flex items-center gap-1.5 text-xs text-muted"
+                        title="H3 renders no narrator voice: written prompts get their narrator lines moved to the narration track (Video › Narration), on-screen mouths stay closed while it plays, and the narration is added later with TTS."
+                      >
+                        <input
+                          type="checkbox"
+                          checked={Boolean(story.narrationOutside)}
+                          onChange={(event) => patchStory({ narrationOutside: event.target.checked })}
+                        />
+                        Narration added outside (no narrator voice in the video)
+                      </label>
                     )}
                   </div>
                   <IconButton
@@ -5614,7 +5642,7 @@ ${text}`)) return;
                     />
                   )}
 
-                  {!story.imported && story.segments.length > 0 && <NarrationPanel story={story} onStrip={stripNarrator} />}
+                  {!story.imported && story.segments.length > 0 && <NarrationPanel story={story} onStrip={stripNarrator} onOutside={(on) => patchStory({ narrationOutside: on })} />}
 
                   {/* Side by side only when both halves have room (narrow windows stack them). */}
                   <div className={`mb-6 grid gap-5 ${videoFormOpen ? "xl:grid-cols-[minmax(0,1fr)_minmax(0,1fr)]" : ""}`}>

@@ -312,6 +312,23 @@ export function h3Tools(api: Api): McpTool[] {
         "prompts",
       )) as { segments?: PromptSegment[] };
       const saved = await saveRevision(current, data.segments || [], current.selectedImageId ? current.promptStyle : undefined);
+      // Narration added outside the video: the narrator's lines go to the narration track and out of the prompts.
+      if (saved.narrationOutside) {
+        const moved = (await api(`/api/stories/${saved.id}/narration`, { body: { action: "narrator_out" }, storyId: saved.id, step: "prompts" })) as {
+          removed?: number;
+          lines?: number;
+          leftover?: string[];
+        };
+        const after = await getStory(saved.id);
+        return {
+          ...stepSummary(after),
+          activeRevisionId: after.activeRevisionId,
+          segments: after.segments,
+          narrationOutside: moved.removed
+            ? `${moved.lines} narrator line(s) moved to the narration track (h3_narration get / script); this prompt set has no narrator voice.${moved.leftover?.length ? ` Check: ${moved.leftover.join(" · ")}` : ""}`
+            : "The prompts had no narrator lines (write them with h3_narration write).",
+        };
+      }
       return { ...stepSummary(saved), activeRevisionId: saved.activeRevisionId, segments: saved.segments };
     }
     if (step === "translate") {
@@ -657,6 +674,10 @@ export function h3Tools(api: Api): McpTool[] {
           storyType: { type: "string", enum: ["type-1", "regular"], description: "Default type-1." },
           title: { type: "string", description: "Typed title (kept; AI steps will not replace it)." },
           aiModel: { type: "string", description: "OpenRouter model or comma-separated chain; blank = .env default." },
+          narrationOutside: {
+            type: "boolean",
+            description: "Narrator-driven story whose narration is added later with TTS: H3 renders no narrator voice (see h3_narration).",
+          },
         },
         required: ["gist"],
       },
@@ -666,6 +687,7 @@ export function h3Tools(api: Api): McpTool[] {
         })) as { story: Story };
         const title = str(args, "title");
         const saved = await save(created.story, {
+          ...(args.narrationOutside === true ? { narrationOutside: true } : {}),
           gist: str(args, "gist", true),
           ...(title ? { title, titleEdited: true } : {}),
           ...(str(args, "aiModel") ? { aiModel: str(args, "aiModel") } : {}),
@@ -858,7 +880,15 @@ export function h3Tools(api: Api): McpTool[] {
         "(take, numbered line WAVs, SRT, placement.json with start times and volume points): for OpenReel, the owner drags the",
         "files into the project (its MCP cannot import local files), then place them with add_track / add_clip /",
         "add_audio_automation / import_srt from placement.json; strip (new ACTIVE prompt set without the",
-        "narrator's lines, so the next render has no narrator: tell the owner to review it in the Prompts step). Voices:",
+        "narrator's lines, so the next render has no narrator: tell the owner to review it in the Prompts step);",
+        "narrator_out (pull + strip in one: the active set's narrator lines become the track with timing and tone, and a new",
+        "active set has none, on-screen mouths closed while the narration plays); script {runId?} -> the NARRATION SCRIPT",
+        "(Markdown + JSON files: per line when to start in the video, max seconds before the next speech, text, tone, file",
+        "name, plus the voice and how to hand the WAVs back): give it to any AI tool with TTS; upload_line {lineId, path}",
+        "puts a WAV made outside (absolute path on this PC) on a line, then mix. Story flag narrationOutside (h3_update_story",
+        "patch {narrationOutside: true}, or the checkbox on the Gist analysis / Narration card): H3 must not speak the",
+        "narrator; h3_run_step prompts then runs narrator_out by itself, and a render whose prompts still have narrator",
+        "lines is refused. Voices:",
         "voices lists the library; add_voice {name, language, text?, sample:\"S3\"} or {…, runId, start, end} makes one from",
         "a voice sample or seconds of a take (text = what it says; Whisper writes it when missing). Ask the owner which",
         "narrator voice to use when the library has none or several.",
@@ -867,7 +897,12 @@ export function h3Tools(api: Api): McpTool[] {
         type: "object",
         properties: {
           id: { type: "string" },
-          action: { type: "string", enum: ["get", "pull", "write", "save", "speak", "mix", "kit", "strip", "voices", "add_voice"] },
+          action: {
+            type: "string",
+            enum: ["get", "pull", "write", "save", "speak", "mix", "kit", "strip", "narrator_out", "script", "upload_line", "voices", "add_voice"],
+          },
+          lineId: { type: "string" },
+          path: { type: "string", description: "upload_line: absolute path of the line's audio file on this PC" },
           language: { type: "string" },
           instructions: { type: "string" },
           voiceId: { type: "string" },
@@ -936,9 +971,16 @@ export function h3Tools(api: Api): McpTool[] {
           const runId = str(args, "runId") || story.videos.find((run) => run.status === "done" && run.video && run.durations?.length)?.id || "";
           return call({ action: "kit", runId });
         }
-        if (action === "strip") return call({ action: "strip" });
+        if (action === "strip" || action === "narrator_out") return call({ action });
+        if (action === "script") {
+          const data = (await call({ action: "script", ...(str(args, "runId") ? { runId: str(args, "runId") } : {}) })) as {
+            markdown: string;
+            files: { markdown: string; json: string };
+          };
+          return { files: data.files, markdown: data.markdown };
+        }
         const body: Record<string, unknown> = { action };
-        for (const key of ["language", "instructions", "voiceId", "engine", "speed", "duck", "gain", "lines", "ids", "force"]) {
+        for (const key of ["language", "instructions", "voiceId", "engine", "speed", "duck", "gain", "lines", "ids", "force", "lineId", "path"]) {
           if (args[key] !== undefined) body[key] = args[key];
         }
         return brief(await call(body));

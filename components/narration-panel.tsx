@@ -11,7 +11,7 @@ import type { Story } from "@/lib/types";
 
 type Voice = { id: string; name: string; text: string; language: string; seconds: number; source: string };
 type Audio = { file: string; seconds: number; engine: string; uploaded?: boolean };
-type Line = { id: string; segment: number; at: number; text: string; language: string; audio?: Audio; needsAudio?: boolean };
+type Line = { id: string; segment: number; at: number; text: string; language: string; tone?: string; audio?: Audio; needsAudio?: boolean };
 type Placed = { id: string; segment: number; start: number; end: number; pushed: number };
 type Mix = { runId: string; file: string; createdAt: string; duration: number; placed: Placed[]; skipped: { id: string; why: string }[]; extended: number };
 type Overview = {
@@ -20,6 +20,7 @@ type Overview = {
   narration: { voiceId: string; engine: string; speed: number; duck: number; gain: number; gap: number; lines: Line[]; mixes: Mix[] };
   voices: Voice[];
   narratorIds: string[];
+  narrationOutside: boolean;
   inPrompts: { revisionId: string | null; active: boolean; lines: number; activeLines: number };
   status: { ok: boolean; engines?: string[]; loaded?: string | null; error?: string };
 };
@@ -27,7 +28,16 @@ type Overview = {
 const button = "rounded-full border border-line px-3 py-1 text-xs text-muted hover:text-foreground disabled:opacity-40";
 const input = "rounded-lg border border-line bg-background px-2 py-1 text-xs";
 
-export function NarrationPanel({ story, onStrip }: { story: Story; onStrip: () => Promise<void> }) {
+export function NarrationPanel({
+  story,
+  onStrip,
+  onOutside,
+}: {
+  story: Story;
+  // Moves the active set's narrator lines here and makes a prompt set without them (the page reloads on it).
+  onStrip: () => Promise<void>;
+  onOutside: (on: boolean) => void;
+}) {
   const [open, setOpen] = useState(false);
   const [data, setData] = useState<Overview | null>(null);
   const [lines, setLines] = useState<Line[]>([]);
@@ -74,8 +84,23 @@ export function NarrationPanel({ story, onStrip }: { story: Story; onStrip: () =
   const saveLines = (next: Line[]) => post({ action: "save", lines: next }, "save");
   const saveSettings = (patch: Record<string, unknown>) => post({ action: "save", ...patch }, "save");
   const editLine = (id: string, patch: Partial<Line>) => setLines((current) => current.map((line) => (line.id === id ? { ...line, ...patch } : line)));
-  const changed = data ? JSON.stringify(lines.map(({ id, segment, at, text, language }) => ({ id, segment, at, text, language }))) !==
-    JSON.stringify(data.narration.lines.map(({ id, segment, at, text, language }) => ({ id, segment, at, text, language }))) : false;
+  const shape = (list: Line[]) => JSON.stringify(list.map(({ id, segment, at, text, language, tone }) => ({ id, segment, at, text, language, tone: tone || "" })));
+  const changed = data ? shape(lines) !== shape(data.narration.lines) : false;
+
+  // The narration script (when, what, tone, max seconds, voice) for an AI tool or a person with TTS: saved by the
+  // server and downloaded here. Times are the chosen take's real cuts, else the planned segment lengths.
+  async function downloadScript(kind: "md" | "json") {
+    if (changed && !(await saveLines(lines))) return;
+    const result = await post({ action: "script", runId: chosenTake || undefined }, "script");
+    if (!result?.markdown) return;
+    const body = kind === "md" ? result.markdown : JSON.stringify(result.json, null, 2);
+    const link = document.createElement("a");
+    link.href = URL.createObjectURL(new Blob([body], { type: kind === "md" ? "text/markdown" : "application/json" }));
+    link.download = `${story.code || story.id}-narration-script.${kind}`;
+    link.click();
+    URL.revokeObjectURL(link.href);
+    setNote(`Narration script saved: ${kind === "md" ? result.files.markdown : result.files.json}${chosenTake ? "" : " (planned timing: pick a take for its real cut points)"}.`);
+  }
 
   // One line per request, so each line's audio shows up as soon as it is spoken.
   async function speak(ids: string[]) {
@@ -147,6 +172,16 @@ export function NarrationPanel({ story, onStrip }: { story: Story; onStrip: () =
             changed without a new render. Indian languages use IndicF5, English and others Qwen3-TTS, both in the local
             TTS service (<span className="text-foreground">my\indic-tts\start.ps1</span>).
           </p>
+          <label className="flex items-start gap-2">
+            <input type="checkbox" className="mt-0.5" checked={Boolean(story.narrationOutside)} onChange={(event) => onOutside(event.target.checked)} />
+            <span>
+              <span className="text-foreground">Narration added outside</span>{" "}
+              <span className="text-muted">
+                (no narrator voice in the video): new prompts get their narrator lines moved here with timing and tone, every
+                on-screen mouth stays closed while the narration plays, and a render that still has the narrator is refused.
+              </span>
+            </span>
+          </label>
           {error && <p className="text-red-300">{error}</p>}
           {note && <p className="text-amber-300">{note}</p>}
           {!data ? (
@@ -224,11 +259,12 @@ export function NarrationPanel({ story, onStrip }: { story: Story; onStrip: () =
               {data.narratorIds.length > 0 && data.inPrompts.activeLines > 0 && (
                 <div className="rounded-xl border border-amber-400/40 bg-amber-400/5 px-3 py-2 text-amber-200">
                   The active prompt set still has the narrator speaking ({data.inPrompts.activeLines} lines), so H3 would speak them
-                  too.{" "}
+                  too{story.narrationOutside ? " (renders are refused while it does)" : ""}.{" "}
                   <button type="button" className={button} disabled={Boolean(busy)} onClick={() => void onStrip()}>
-                    Make prompts without narrator
+                    Move narrator out of the prompts
                   </button>{" "}
-                  (a new prompt set; review it in the Prompts step, then render)
+                  (its lines replace the list below, with timing and tone; a new prompt set without them, mouths closed while
+                  the narration plays; review it in the Prompts step, then render)
                 </div>
               )}
 
@@ -252,6 +288,13 @@ export function NarrationPanel({ story, onStrip }: { story: Story; onStrip: () =
                         onChange={(event) => editLine(line.id, { text: event.target.value })}
                       />
                       <input className={`${input} w-20`} value={line.language} onChange={(event) => editLine(line.id, { language: event.target.value })} aria-label="Language" />
+                      <input
+                        className={`${input} w-56`}
+                        value={line.tone || ""}
+                        onChange={(event) => editLine(line.id, { tone: event.target.value })}
+                        placeholder="Tone, e.g. warm, gentle suspense"
+                        aria-label="Tone"
+                      />
                       <span className="flex items-center gap-2">
                         {line.audio && (
                           <>
@@ -294,6 +337,15 @@ export function NarrationPanel({ story, onStrip }: { story: Story; onStrip: () =
                   Speak {needing.length} line{needing.length === 1 ? "" : "s"}
                 </button>
                 {!narration!.voiceId && <span className="text-amber-300">Pick a narrator voice to speak the lines.</span>}
+                <span className="ml-auto flex items-center gap-2" title="When, what and in which tone to speak, with each line's max seconds: give it to any AI tool or person with TTS">
+                  <span className="text-muted">Narration script</span>
+                  <button type="button" className={button} disabled={!lines.length || Boolean(busy)} onClick={() => void downloadScript("md")}>
+                    {busy === "script" ? "…" : ".md"}
+                  </button>
+                  <button type="button" className={button} disabled={!lines.length || Boolean(busy)} onClick={() => void downloadScript("json")}>
+                    .json
+                  </button>
+                </span>
               </div>
 
               {/* Mix onto a take */}

@@ -13,7 +13,7 @@ const DEFAULT_WPS = 2.2;
 const SYSTEM = `You write the narrator's voice-over for a short animated story video. The video is already made, cut
 into segments; the narration is recorded separately and laid over it.
 
-Return ONLY one JSON object: {"lines": [{"segment": 1, "at": 0.4, "text": "..."}, ...]}. No markdown fences.
+Return ONLY one JSON object: {"lines": [{"segment": 1, "at": 0.4, "text": "...", "tone": "..."}, ...]}. No markdown fences.
 
 Rules:
 - At most one line per segment, and only where narration helps (opening, time jumps, the moral at the end). Skip
@@ -24,7 +24,9 @@ Rules:
   and never repeat a character's line.
 - Warm storyteller tone for families and children, simple words, natural spoken rhythm. Write in the requested
   language and its own script (Devanagari for Hindi, Gujarati script for Gujarati).
-- No double quotes, no angle brackets, no stage directions.`;
+- "tone": a few words on how to say the line (e.g. "warm, gentle, inviting", "hushed suspense", "quick, alarmed",
+  "soft, wise, closing the story"), matching the moment. Stage directions go only there, never in "text".
+- No double quotes, no angle brackets, no stage directions in the text.`;
 
 export async function writeNarrationLines(story: Story, options: { language: string; instructions?: string }) {
   const segments = story.segments;
@@ -66,7 +68,7 @@ export async function writeNarrationLines(story: Story, options: { language: str
   ].join("\n\n");
   const chain = parseModelChain(story.aiModel);
   const data = (await chatJson(SYSTEM, user, { maxTokens: 3000, models: chain.models, label: "Narration lines" })) as {
-    lines?: { segment?: unknown; at?: unknown; text?: unknown }[];
+    lines?: { segment?: unknown; at?: unknown; text?: unknown; tone?: unknown }[];
   };
   const lines = (Array.isArray(data?.lines) ? data.lines : [])
     .map((line) => ({
@@ -74,6 +76,7 @@ export async function writeNarrationLines(story: Story, options: { language: str
       at: Math.max(0, Number(line.at) || 0.3),
       text: String(line.text ?? "").replace(/["<>]/g, "").replace(/\s+/g, " ").trim(),
       language: options.language,
+      tone: String(line.tone ?? "").replace(/["<>]/g, "").replace(/\s+/g, " ").trim().slice(0, 120),
     }))
     .filter((line) => line.text && line.segment >= 1 && line.segment <= segments.length);
   if (!lines.length) throw new Error("The AI wrote no narration lines. Try again or add a note.");

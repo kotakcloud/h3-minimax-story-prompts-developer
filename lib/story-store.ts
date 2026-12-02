@@ -290,6 +290,7 @@ function asStory(value: unknown, fallbackId: string): Story {
     promptStyle: isPromptStyle(raw.promptStyle) ? raw.promptStyle : base.promptStyle,
     h3Tips: raw.h3Tips !== false,
     aiModel: typeof raw.aiModel === "string" ? raw.aiModel : "",
+    narrationOutside: raw.narrationOutside === true ? true : undefined,
     archived: raw.archived === true,
     completedAt: typeof raw.completedAt === "string" && raw.completedAt ? raw.completedAt : undefined,
     imported: raw.imported && typeof raw.imported === "object" ? (raw.imported as Story["imported"]) : null,

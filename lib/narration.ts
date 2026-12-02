@@ -5,6 +5,8 @@ import os from "node:os";
 import path from "node:path";
 import { promisify } from "node:util";
 import { probe } from "./compare";
+import { parseDialogue } from "./dialogue";
+import { narratorIds } from "./narration-text";
 import { segmentBounds, sourceFile } from "./segment-clips";
 import type { Story, VideoRun } from "./types";
 
@@ -72,6 +74,8 @@ export type NarrationLine = {
   at: number;
   text: string;
   language: string;
+  // How it is said ("warm, gentle, a little suspense"), for the TTS engine or the person reading it.
+  tone?: string;
   audio?: NarrationAudio;
 };
 
@@ -247,6 +251,7 @@ function cleanLine(raw: Partial<NarrationLine>, index: number): NarrationLine | 
     at: Math.round(clamp(raw.at, 0, 60, 0.5) * 100) / 100,
     text: text.slice(0, 600),
     language: String(raw.language ?? "").trim().slice(0, 30),
+    ...(typeof raw.tone === "string" && raw.tone.trim() ? { tone: raw.tone.replace(/\s+/g, " ").trim().slice(0, 200) } : {}),
     ...(raw.audio ? { audio: raw.audio } : {}),
   };
 }
@@ -472,6 +477,134 @@ export async function exportEditorKit(story: Story, runId: string) {
   };
   await writeFile(path.join(folder, "placement.json"), JSON.stringify(placement, null, 2));
   return { folder, ...placement };
+}
+
+export type ScriptLine = {
+  n: number;
+  id: string;
+  file: string;
+  segment: number;
+  shot: string;
+  atInSegment: number;
+  start: number;
+  // The latest the line may end: the next narration line, the next character line, or the end of the video.
+  mustEndBy: number;
+  maxSeconds: number;
+  text: string;
+  language: string;
+  tone: string;
+};
+
+// The narration script for an AI tool or a person with a TTS engine: when to speak (seconds in the video), what, in
+// which tone, and how long it may run, plus the voice. With a take the times are that take's real cut points;
+// without, the prompt set's planned lengths. Written as Markdown and JSON to data/narration/<id>/script/.
+export async function narrationScript(story: Story, runId?: string) {
+  const narration = await readNarration(story.id);
+  if (!narration.lines.length) throw new Error("No narration lines yet: pull, write or add them first.");
+  const take = runId ? story.videos.find((item) => item.id === runId && item.status === "done" && item.video && item.durations?.length) : undefined;
+  if (runId && !take) throw new Error("That take is not a finished take with segment lengths.");
+  let starts: number[];
+  let firstSegment = 1;
+  if (take) {
+    const bounds = await segmentBounds(story.id, take.id, take.video!, take.durations!);
+    const before = take.startedFrom?.segments || 0;
+    firstSegment = (take.firstSegment || 1) - before;
+    starts = bounds;
+  } else {
+    starts = [0];
+    for (const segment of story.segments) starts.push(starts[starts.length - 1] + segment.duration);
+  }
+  const startOf = (segment: number) => starts[segment - firstSegment];
+  const total = starts[starts.length - 1];
+  const narrators = narratorIds(story.characters);
+  // Every character line (not the narrator's) with its time in the video.
+  const busy = story.segments.flatMap((segment, index) => {
+    const base = startOf(index + 1);
+    if (base === undefined) return [];
+    return parseDialogue(segment.prompt)
+      .filter((line) => line.start !== undefined && !line.speakers.every((id) => narrators.includes(id)))
+      .map((line) => base + (line.start || 0));
+  });
+  const ordered = [...narration.lines].sort((a, b) => a.segment - b.segment || a.at - b.at);
+  const lines: ScriptLine[] = [];
+  ordered.forEach((line, index) => {
+    const base = startOf(line.segment);
+    if (base === undefined) return;
+    const start = round(base + line.at);
+    const nextNarration = ordered.slice(index + 1).map((next) => startOf(next.segment) + next.at).find((value) => value !== undefined && !Number.isNaN(value));
+    const nextSpeech = busy.filter((value) => value > start + 0.2).sort((a, b) => a - b)[0];
+    const mustEndBy = round(Math.min(total, nextNarration ?? total, nextSpeech !== undefined ? nextSpeech - 0.2 : total));
+    const frame = story.frames.find((item) => item.id === story.segments[line.segment - 1]?.id);
+    lines.push({
+      n: lines.length + 1,
+      id: line.id,
+      file: `line${String(lines.length + 1).padStart(2, "0")}-seg${line.segment}.wav`,
+      segment: line.segment,
+      shot: frame ? frame.title : "",
+      atInSegment: line.at,
+      start,
+      mustEndBy,
+      maxSeconds: round(Math.max(0.5, mustEndBy - start)),
+      text: line.text,
+      language: line.language,
+      tone: line.tone || "",
+    });
+  });
+  const voice = (await listVoices()).find((item) => item.id === narration.voiceId);
+  const narratorCard = story.characters.find((character) => narrators.includes(character.id));
+  const voiceInfo = {
+    description: narratorCard?.look || voice?.name || "",
+    libraryVoice: voice ? { name: voice.name, file: voiceFile(voice), says: voice.text, language: voice.language } : null,
+    pace: narration.speed,
+  };
+  const json = {
+    story: `#${story.code}`,
+    title: story.title,
+    timing: take ? `take ${take.id} (real cut points)` : "planned segment lengths (no take yet: re-check against the final take)",
+    videoSeconds: round(total),
+    voice: voiceInfo,
+    output: "One WAV per line, named as in `file`: 48 kHz (24 kHz is fine), mono, speech only (no music, no effects), silence trimmed at both ends.",
+    lines,
+  };
+  const markdown = [
+    `# Narration script: #${story.code} ${story.title}`,
+    "",
+    "Narration for this video is recorded outside it (the video itself has no narrator). Speak each line below in the",
+    "narrator voice, in the given tone, starting at its time. **A line must not run longer than its max seconds**: the",
+    "next character line or narration starts then. If it does not fit, speak a little faster or tell the owner which",
+    "line to shorten; never change the words on your own.",
+    "",
+    "## Voice",
+    "",
+    voiceInfo.description ? `- Narrator: ${voiceInfo.description}` : "- Narrator: (no description on the story's narrator character)",
+    voice ? `- Reference recording (clone this voice): \`${voiceFile(voice)}\` (${voice.seconds} s, says: "${voice.text}")` : "- Reference recording: none chosen yet (H3 Workshop › Video › Narration › Narrator voice).",
+    `- Pace: ${narration.speed === 1 ? "natural" : `${narration.speed}x`}`,
+    `- Timing: ${json.timing}. Video length ${json.videoSeconds} s.`,
+    "",
+    "## Lines",
+    "",
+    "| # | File | Starts at | Max s | Shot | Tone | Text |",
+    "|---|---|---|---|---|---|---|",
+    ...lines.map((line) =>
+      `| ${line.n} | ${line.file} | ${line.start.toFixed(2)} s (segment ${line.segment} + ${line.atInSegment} s) | ${line.maxSeconds.toFixed(1)} | ${line.shot.replace(/\|/g, "/")} | ${(line.tone || "warm storyteller").replace(/\|/g, "/")} | ${line.text.replace(/\|/g, "/")} (${line.language || "?"}) |`,
+    ),
+    "",
+    "## Output and hand-back",
+    "",
+    `- ${json.output}`,
+    "- Bring the files back into the H3 Workshop (so the owner can review and mix them there):",
+    `  - MCP: \`h3_narration {id: "${story.code}", action: "upload_line", lineId: "<id>", path: "<absolute path of the WAV>"}\` for each line (ids below), then \`h3_narration {action: "mix", runId}\`.`,
+    "  - or by hand: Video step › Narration › Upload on each line, then Mix narration.",
+    "",
+    "Line ids: " + lines.map((line) => `${line.n} = \`${line.id}\``).join(", "),
+    "",
+  ].join("\n");
+  const dir = path.join(storyDir(story.id), "script");
+  await mkdir(dir, { recursive: true });
+  const base = path.join(dir, `${story.code || story.id}-narration-script`);
+  await writeFile(`${base}.md`, markdown);
+  await writeFile(`${base}.json`, JSON.stringify(json, null, 2));
+  return { markdown, json, files: { markdown: `${base}.md`, json: `${base}.json` } };
 }
 
 export function lineFile(storyId: string, name: string): string {

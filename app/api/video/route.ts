@@ -3,6 +3,9 @@ import { listH3Loras, listSamplers, listSchedulers, queueFastStory, queueLongTak
 import { copyTakeProject, hasContextLatent, keptProjectName, takeProjectProblem } from "@/lib/take-projects";
 import { FAST_ENGINE_TAG, isFastEngine } from "@/lib/engines";
 import { IMAGE_ASPECT_RATIOS } from "@/lib/types";
+import { parseDialogue } from "@/lib/dialogue";
+import { narratorIds } from "@/lib/narration-text";
+import { readStory } from "@/lib/story-store";
 
 function clampNumber(value: unknown, min: number, max: number, fallback: number): number {
   const number = Number(value);
@@ -70,6 +73,22 @@ export async function POST(request: Request) {
       .filter((segment) => segment.prompt && segment.duration >= 4 && segment.duration <= 15);
     if (segments.length === 0 || segments.length !== (body.segments || []).length) {
       return NextResponse.json({ error: "Every segment needs a prompt and a 4–15 s duration." }, { status: 400 });
+    }
+    // Narration added outside the video: H3 must not speak the narrator (and would move on-screen lips with it).
+    const owner = await readStory(storyId);
+    if (owner?.narrationOutside) {
+      const ids = narratorIds(owner.characters);
+      const spoken = segments.flatMap((segment, index) =>
+        parseDialogue(segment.prompt).some((line) => line.speakers.length > 0 && line.speakers.every((id) => ids.includes(id))) ? [index + 1] : [],
+      );
+      if (spoken.length) {
+        return NextResponse.json(
+          {
+            error: `This story's narration is added outside the video, but segment${spoken.length === 1 ? "" : "s"} ${spoken.join(", ")} still ${spoken.length === 1 ? "has" : "have"} the narrator speaking. Use "Move narrator out" (Video › Narration, or h3_narration narrator_out) first, or untick "Narration added outside".`,
+          },
+          { status: 400 },
+        );
+      }
     }
     const image = body.image;
     if (!image?.filename || /[\\/]/.test(image.filename) || (image.subfolder || "").includes("..")) {

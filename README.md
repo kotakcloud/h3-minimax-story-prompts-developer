@@ -213,6 +213,22 @@ now, because a run takes a single reference image.
     shrill" if that matters.
 - **Narration** (card on the Video step): for a narration-driven story, the narrator as a separate voice-over track
   instead of spoken by H3 (H3 invents the narrator's voice again in every segment and squeezes the line into the clip).
+  - **Narration added outside** (story flag: checkbox next to the analysis' *narrator* chip on the Gist step, and at the
+    top of the Narration card; MCP `h3_create_story {narrationOutside: true}` or `h3_update_story`): no narrator voice
+    may be in the video, because H3 moves on-screen lips when the prompt has speech, so characters seemed to talk
+    along with the narrator. Then:
+    - *Write H3 prompts* (page or `h3_run_step prompts`) moves the narrator out by itself: the new set's narrator lines
+      become the narration lines (segment, seconds, and **tone** from how the prompt describes the delivery), and a new
+      active prompt set "(no narrator)" has none, with "Everyone on screen keeps their mouth closed; no one speaks" in
+      each narration window. The Prompts step opens on it with a note.
+    - A render (Generate video, re-render, MCP) whose prompts still have narrator lines is **refused** with a message.
+  - **Narration script** (*.md* / *.json* by *Narration script*; MCP `h3_narration {action: "script", runId?}`): for any
+    AI tool or person with TTS. Per line: file name to make (`line01-seg1.wav`), when it starts in the video, its **max
+    seconds** (until the next character line or narration line, or the end), the shot, the tone and the text; plus the
+    narrator voice (description and the library recording to clone), pace, output format, and how to hand the WAVs
+    back (Upload on each line, or `h3_narration {action: "upload_line", lineId, path}` with the WAV's absolute path).
+    With a take picked under *Mix onto take* the times are its real cut points, else the planned segment lengths.
+    Saved in `data/narration/<story id>/script/`.
   - **Lines**: *From the prompts* takes the narrator's `<d>` lines (a voice-only character named Narrator) with their
     timing; *Write with AI* writes lines into the gaps between the characters' own lines (for prompts without a
     narrator; language box + an optional note); *+ Line* by hand. Each line has a segment and the seconds after that
@@ -240,7 +256,9 @@ now, because a run takes a single reference image.
     take's sound). For OpenReel: drag the files into a project (its MCP cannot import local files), then an AI with
     OpenReel's MCP places them from placement.json (`add_track`, `add_clip` at each start, `add_audio_automation` on the
     take clip, `import_srt`). The folder path is copied to the clipboard.
-  - MCP: `h3_narration {id, action: get|pull|write|save|speak|mix|strip|voices|add_voice}`.
+  - Each line also has a **Tone** box (how to say it); *Write with AI* fills it too. *Move narrator out of the prompts*
+    (amber box, when the active set still has the narrator) = pull + strip in one, opening the Prompts step.
+  - MCP: `h3_narration {id, action: get|pull|write|save|speak|mix|kit|strip|narrator_out|script|upload_line|voices|add_voice}`.
 - **Compare**: press *Compare*, tick 2-4 finished videos (they become A, B, C, D in pick order), choose whose audio to
   keep and press *Create comparison*. ffmpeg stitches them side by side (2x2 for four), each under a header with its
   workflow, quality, prompt set, length, seed and LoRAs; shorter clips hold their last frame. Comparisons get their own

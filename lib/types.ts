@@ -538,6 +538,10 @@ export type Story = {
   stepModels: StepModels;
   // Storyboard grid: give H3 the whole grid on every segment, or only the segment's own panel.
   gridFeed: "whole" | "panels";
+  // Narration is added outside the video (TTS, Video step › Narration): H3 must not speak the narrator. Written prompts
+  // then get their narrator lines moved to the narration track (with timing and tone), on-screen mouths stay closed
+  // while the narration plays, and a render of a prompt set that still has narrator lines is refused.
+  narrationOutside?: boolean;
   // Archived stories are hidden from the story lists until unarchived.
   archived: boolean;
   // When the story was marked complete (listed under Completed instead of the open stories); missing = still open.
