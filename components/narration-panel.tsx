@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { takeName } from "@/lib/review";
 import type { Story } from "@/lib/types";
 
@@ -54,6 +54,17 @@ export function NarrationPanel({
   const [busy, setBusy] = useState("");
   const [error, setError] = useState("");
   const [note, setNote] = useState("");
+  // Speaking line by line: which line, how many done, and how long each took (for the time left).
+  const [progress, setProgress] = useState<{ total: number; done: number; current: string; started: number; lineStarted: number; times: number[] } | null>(null);
+  const stopRef = useRef(false);
+  const [busyStarted, setBusyStarted] = useState(0);
+  // A clock for the progress bars while something runs.
+  const [now, setNow] = useState(0);
+  useEffect(() => {
+    if (!busy && !progress) return;
+    const timer = window.setInterval(() => setNow(Date.now()), 500);
+    return () => window.clearInterval(timer);
+  }, [busy, progress]);
   const [writeLanguage, setWriteLanguage] = useState("Hindi");
   const [writeNote, setWriteNote] = useState("");
   const [translateTo, setTranslateTo] = useState("Hindi");
@@ -78,6 +89,7 @@ export function NarrationPanel({
 
   async function post(body: Record<string, unknown>, label: string) {
     setBusy(label);
+    setBusyStarted(Date.now());
     setError("");
     try {
       const response = await fetch(base, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
@@ -115,14 +127,26 @@ export function NarrationPanel({
   }
 
   // One line per request, so each line's audio shows up as soon as it is spoken.
+  // Progress shows which line is being spoken, how many are left and about how long (from the lines done so far).
   async function speak(ids: string[]) {
     if (changed && !(await saveLines(lines))) return;
+    stopRef.current = false;
+    const started = Date.now();
+    const times: number[] = [];
+    let stopped = false;
     for (const [index, id] of ids.entries()) {
-      setNote(`Speaking line ${index + 1} of ${ids.length}…`);
+      if (stopRef.current) {
+        stopped = true;
+        break;
+      }
+      const lineStarted = Date.now();
+      setProgress({ total: ids.length, done: index, current: id, started, lineStarted, times: [...times] });
       const result = await post({ action: "speak", ids: [id] }, `speak:${id}`);
       if (!result) break;
+      times.push(Date.now() - lineStarted);
     }
-    setNote("");
+    setProgress(null);
+    setNote(stopped ? `Stopped after ${times.length} of ${ids.length} lines; Speak again for the rest.` : "");
   }
 
   async function uploadLine(id: string, file: File) {
@@ -331,10 +355,30 @@ export function NarrationPanel({
                 </div>
               )}
 
+              {(progress || ONE_CALL[busy]) && (
+                <RunProgress
+                  now={now}
+                  progress={progress}
+                  label={ONE_CALL[busy]?.(lines.length) || ""}
+                  started={busyStarted}
+                  lineNumber={progress ? lines.findIndex((line) => line.id === progress.current) + 1 : 0}
+                  onStop={() => {
+                    stopRef.current = true;
+                    setNote("Stopping after the line in progress…");
+                  }}
+                />
+              )}
+
               {lines.length > 0 && (
                 <ul className="space-y-2">
                   {lines.map((line) => (
-                    <li key={line.id} className="flex flex-wrap items-start gap-2 rounded-xl border border-line bg-background/40 px-3 py-2">
+                    <li
+                      key={line.id}
+                      className={`flex flex-wrap items-start gap-2 rounded-xl border px-3 py-2 ${
+                        progress?.current === line.id ? "border-accent bg-accent/10 ring-1 ring-accent" : "border-line bg-background/40"
+                      }`}
+                    >
+                      {progress?.current === line.id && <span className="w-full text-[11px] font-medium text-accent">Speaking this line…</span>}
                       <label className="flex items-center gap-1 text-muted">
                         Seg
                         <input type="number" min={1} className={`${input} w-14`} value={line.segment} onChange={(event) => editLine(line.id, { segment: Number(event.target.value) })} />
@@ -477,6 +521,73 @@ export function NarrationPanel({
           )}
         </div>
       )}
+    </div>
+  );
+}
+
+// Single AI or ffmpeg calls: no per-line progress, so a running bar with the time so far.
+const ONE_CALL: Record<string, (lines: number) => string> = {
+  translate: (lines) => `Translating all ${lines} lines in one AI call (they are translated together, so there is no per-line progress)…`,
+  write: () => "Writing the narration lines with AI…",
+  mix: () => "Mixing the narration onto the take…",
+  kit: () => "Preparing the files for an editor…",
+  script: () => "Writing the narration script…",
+};
+
+function RunProgress({
+  now,
+  progress,
+  label,
+  started,
+  lineNumber,
+  onStop,
+}: {
+  now: number;
+  progress: { total: number; done: number; started: number; lineStarted: number; times: number[] } | null;
+  label: string;
+  started: number;
+  lineNumber: number;
+  onStop: () => void;
+}) {
+  const clock = Math.max(now, progress?.lineStarted || started);
+  if (!progress) {
+    const seconds = Math.max(0, Math.round((clock - started) / 1000));
+    return (
+      <div className="space-y-1.5 rounded-xl border border-accent/40 bg-accent/5 px-3 py-2">
+        <div className="flex items-center justify-between gap-3 text-foreground">
+          <span>{label}</span>
+          <span className="tabular-nums text-muted">{seconds} s</span>
+        </div>
+        <div className="h-1.5 overflow-hidden rounded-full bg-line">
+          <div className="h-full w-1/3 animate-pulse rounded-full bg-accent" />
+        </div>
+      </div>
+    );
+  }
+  // The line in progress counts as part done, from the average time of the lines spoken so far (12 s before any).
+  const average = progress.times.length ? progress.times.reduce((sum, value) => sum + value, 0) / progress.times.length : 12_000;
+  const current = Math.min(0.95, (clock - progress.lineStarted) / average);
+  const share = Math.min(1, (progress.done + current) / progress.total);
+  const left = progress.total - progress.done;
+  const remaining = Math.max(0, Math.round((left * average - (clock - progress.lineStarted)) / 1000));
+  const elapsed = Math.round((clock - progress.started) / 1000);
+  return (
+    <div className="space-y-1.5 rounded-xl border border-accent/40 bg-accent/5 px-3 py-2">
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <span className="text-foreground">
+          Speaking line {progress.done + 1} of {progress.total}
+          {lineNumber ? ` (line ${lineNumber} in the list)` : ""} · {left - 1} left after this
+        </span>
+        <span className="flex items-center gap-3 tabular-nums text-muted">
+          {elapsed} s · about {remaining} s to go{progress.times.length ? "" : " (estimate)"}
+          <button type="button" onClick={onStop} className="rounded-full border border-line px-3 py-0.5 text-xs text-muted hover:text-foreground">
+            Stop after this line
+          </button>
+        </span>
+      </div>
+      <div className="h-1.5 overflow-hidden rounded-full bg-line">
+        <div className="h-full rounded-full bg-accent transition-[width] duration-500" style={{ width: `${Math.round(share * 100)}%` }} />
+      </div>
     </div>
   );
 }
