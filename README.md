@@ -260,6 +260,13 @@ now, because a run takes a single reference image.
     take's sound). For OpenReel: drag the files into a project (its MCP cannot import local files), then an AI with
     OpenReel's MCP places them from placement.json (`add_track`, `add_clip` at each start, `add_audio_automation` on the
     take clip, `import_srt`). The folder path is copied to the clipboard.
+  - **Translate all into** <language> (any language; Hindi, English, Gujarati… suggested): every line goes to the AI in
+    ONE call with the story, so the narration reads as one text (connections, build-up, the moral) instead of separate
+    translations. Each line keeps its segment, timing and tone and gets a word budget from its max seconds (the take
+    picked under *Mix onto take*, else the planned lengths); names are written in the new script (छोटू). The lines then
+    show *out of date*: Speak them again (Auto picks the engine for the new language). **Undo translation** puts the
+    previous lines back, with their audio if you have not spoken the new ones. MCP: `h3_narration translate
+    {language, instructions?, runId?}` / `undo_translation`.
   - Each line also has a **Tone** box (how to say it); *Write with AI* fills it too. *Move narrator out of the prompts*
     (amber box, when the active set still has the narrator) = pull + strip in one, opening the Prompts step.
   - MCP: `h3_narration {id, action: get|pull|write|save|speak|mix|kit|strip|narrator_out|script|upload_line|voices|add_voice}`.

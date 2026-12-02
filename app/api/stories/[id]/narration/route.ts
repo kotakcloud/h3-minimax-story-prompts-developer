@@ -10,6 +10,7 @@ import {
   mixNarration,
   narrationScript,
   placeLines,
+  timedLines,
   readNarration,
   saveNarration,
   speakLines,
@@ -18,7 +19,7 @@ import {
   type NarrationLine,
 } from "@/lib/narration";
 import { narrationLines, narratorIds, stripNarratorSegments } from "@/lib/narration-text";
-import { writeNarrationLines } from "@/lib/narration-write";
+import { translateNarrationLines, writeNarrationLines } from "@/lib/narration-write";
 import { readStoryByRef, updateStory } from "@/lib/story-store";
 import { storyRevisions, type PromptRevision, type Story } from "@/lib/types";
 
@@ -125,6 +126,9 @@ export async function GET(_request: Request, context: RouteContext) {
 //   strip  { revisionId? }            a new active prompt set without the narrator's lines (H3 then renders none)
 //   narrator_out                      the active set's narrator lines -> the track (timing, tone), then strip
 //   script { runId? }                 the narration script (when, what, tone, max seconds, voice) as Markdown + JSON
+//   translate { language, instructions?, runId? }   every line into another language in one AI call (fits each
+//                                     line's time; tone and timing kept; the old lines are kept for undo)
+//   undo_translation                  puts the lines from before the last translation back
 //   upload_line { lineId, path }      a line's audio made outside, by its absolute path on this PC
 // POST multipart { lineId, file }: a recording of one line made by hand.
 export async function POST(request: Request, context: RouteContext) {
@@ -178,7 +182,36 @@ export async function POST(request: Request, context: RouteContext) {
         ...(body.append ? current.lines : []),
         ...fresh.map((line, index) => ({ ...line, id: `n${newId().slice(0, 8)}${index}` })),
       ];
-      await saveNarration(story.id, { lines });
+      await saveNarration(story.id, { lines, beforeTranslation: null } as never);
+      return NextResponse.json(await overview(story));
+    }
+
+    // Every line into another language in one AI call (the whole narration as one text, each line within its time).
+    if (action === "translate") {
+      const language = String(body.language || "").trim();
+      if (!/^[\p{L} ()-]{2,40}$/u.test(language)) return NextResponse.json({ error: "Name the language, e.g. Hindi." }, { status: 400 });
+      if (!current.lines.length) return NextResponse.json({ error: "No narration lines to translate." }, { status: 400 });
+      const ordered = [...current.lines].sort((a, b) => a.segment - b.segment || a.at - b.at);
+      const { lines: timed } = await timedLines(story, ordered, typeof body.runId === "string" && body.runId ? body.runId : undefined);
+      const texts = await translateNarrationLines(
+        story,
+        ordered.map((line) => {
+          const time = timed.find((item) => item.id === line.id);
+          return { text: line.text, tone: line.tone, segment: line.segment, maxSeconds: time?.maxSeconds ?? 6, shot: time?.shot || "" };
+        }),
+        { language, instructions: String(body.instructions || "") },
+      );
+      const from = [...new Set(ordered.map((line) => line.language).filter(Boolean))].join(" + ") || "?";
+      await saveNarration(story.id, {
+        lines: ordered.map((line, index) => ({ ...line, text: texts[index], language })),
+        beforeTranslation: { language: from, lines: ordered, at: new Date().toISOString() },
+      });
+      return NextResponse.json({ ...(await overview(story)), translated: texts.length, from, to: language });
+    }
+
+    if (action === "undo_translation") {
+      if (!current.beforeTranslation) return NextResponse.json({ error: "There is no translation to undo." }, { status: 400 });
+      await saveNarration(story.id, { lines: current.beforeTranslation.lines, beforeTranslation: null } as never);
       return NextResponse.json(await overview(story));
     }
 

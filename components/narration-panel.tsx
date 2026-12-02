@@ -17,7 +17,17 @@ type Mix = { runId: string; file: string; createdAt: string; duration: number; p
 type Overview = {
   storyId: string;
   code: string;
-  narration: { voiceId: string; engine: string; speed: number; duck: number; gain: number; gap: number; lines: Line[]; mixes: Mix[] };
+  narration: {
+    voiceId: string;
+    engine: string;
+    speed: number;
+    duck: number;
+    gain: number;
+    gap: number;
+    lines: Line[];
+    mixes: Mix[];
+    beforeTranslation?: { language: string; at: string };
+  };
   voices: Voice[];
   narratorIds: string[];
   narrationOutside: boolean;
@@ -46,6 +56,8 @@ export function NarrationPanel({
   const [note, setNote] = useState("");
   const [writeLanguage, setWriteLanguage] = useState("Hindi");
   const [writeNote, setWriteNote] = useState("");
+  const [translateTo, setTranslateTo] = useState("Hindi");
+  const [translateNote, setTranslateNote] = useState("");
   const [addingVoice, setAddingVoice] = useState(false);
   const [mixTake, setMixTake] = useState("");
   const base = `/api/stories/${story.id}/narration`;
@@ -255,6 +267,57 @@ export function NarrationPanel({
                   + Line
                 </button>
               </div>
+
+              {/* The whole narration into another language in one AI call, so the lines read as one text. */}
+              {lines.length > 0 && (
+                <div className="flex flex-wrap items-center gap-2">
+                  <span className="text-muted" title="All lines go to the AI together with the story, so they read as one narration; each line stays within its time">
+                    Translate all into
+                  </span>
+                  <input
+                    className={`${input} w-28`}
+                    value={translateTo}
+                    onChange={(event) => setTranslateTo(event.target.value)}
+                    list="narration-languages"
+                    aria-label="Translate into"
+                  />
+                  <datalist id="narration-languages">
+                    {["Hindi", "English", "Gujarati", "Marathi", "Bengali", "Tamil", "Telugu", "Kannada", "Punjabi", "Malayalam"].map((name) => (
+                      <option key={name} value={name} />
+                    ))}
+                  </datalist>
+                  <input
+                    className={`${input} min-w-0 flex-1`}
+                    value={translateNote}
+                    onChange={(event) => setTranslateNote(event.target.value)}
+                    placeholder="Note for the AI (optional), e.g. simple Hindi for small children, keep English words like temple"
+                  />
+                  <button
+                    type="button"
+                    className={button}
+                    disabled={Boolean(busy) || !translateTo.trim()}
+                    onClick={async () => {
+                      if (changed && !(await saveLines(lines))) return;
+                      if (!window.confirm(`Translate all ${lines.length} lines into ${translateTo.trim()}? They then need speaking again (Undo translation puts the current ones back).`)) return;
+                      const result = await post({ action: "translate", language: translateTo.trim(), instructions: translateNote, runId: chosenTake || undefined }, "translate");
+                      if (result?.translated) setNote(`Translated ${result.translated} lines from ${result.from} into ${result.to}: check them, then Speak.`);
+                    }}
+                  >
+                    {busy === "translate" ? "Translating…" : "Translate all"}
+                  </button>
+                  {narration!.beforeTranslation && (
+                    <button
+                      type="button"
+                      className={button}
+                      disabled={Boolean(busy)}
+                      title={`Translated ${new Date(narration!.beforeTranslation.at).toLocaleString()}`}
+                      onClick={() => void post({ action: "undo_translation" }, "undo")}
+                    >
+                      Undo translation (back to {narration!.beforeTranslation.language})
+                    </button>
+                  )}
+                </div>
+              )}
 
               {data.narratorIds.length > 0 && data.inPrompts.activeLines > 0 && (
                 <div className="rounded-xl border border-amber-400/40 bg-amber-400/5 px-3 py-2 text-amber-200">

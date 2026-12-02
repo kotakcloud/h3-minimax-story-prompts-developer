@@ -82,3 +82,55 @@ export async function writeNarrationLines(story: Story, options: { language: str
   if (!lines.length) throw new Error("The AI wrote no narration lines. Try again or add a note.");
   return lines.map((line) => ({ ...line, at: Math.min(line.at, Math.max(0, segments[line.segment - 1].duration - 1)) }));
 }
+
+const TRANSLATE_SYSTEM = `You translate the narration of a short animated story video into another language. The
+narrator's lines are spoken over the finished video by a voice-over, one after another; together they tell one story.
+
+Return ONLY one JSON object: {"lines": ["line 1", "line 2", ...]} with exactly one line per input line, in the same
+order. No markdown fences. No commentary.
+
+Rules:
+- Translate the narration as ONE text: keep the story's flow, the connections between lines (and so, then, but),
+  names, and the build-up to the ending and the moral. Read all lines before writing any.
+- Natural spoken language as a native storyteller would tell it to families and children, not word for word. Keep the
+  meaning, the emotion and each line's tone.
+- Each line must fit its time: stay within its "maxWords" (shorter is fine). Never move content from one line to
+  another: each line plays over its own shot.
+- Write in the language's own script (Devanagari for Hindi, Gujarati script for Gujarati, Latin for English).
+- Keep names as they are said (Chotu, Seth ji, Bandar Raja), but write them in the target language's script too
+  (छोटू in Hindi, Chotu in English): a text-to-speech voice reads them. Every word in that one script.
+- Never use double quotes or angle brackets.`;
+
+const WPS: Record<string, number> = { english: 2.5 };
+
+// Every narration line translated in one call, with the story and each line's shot, tone and time budget, so the
+// lines read as one narration instead of separate translations.
+export async function translateNarrationLines(
+  story: Story,
+  lines: { text: string; tone?: string; segment: number; maxSeconds: number; shot: string }[],
+  options: { language: string; instructions?: string },
+): Promise<string[]> {
+  const wps = WPS[options.language.trim().toLowerCase()] || DEFAULT_WPS;
+  const input = lines.map((line, index) => ({
+    n: index + 1,
+    shot: line.shot || `segment ${line.segment}`,
+    tone: line.tone || "",
+    maxWords: Math.max(3, Math.floor(line.maxSeconds * wps)),
+    text: line.text,
+  }));
+  const user = [
+    `TRANSLATE THE NARRATION INTO: ${options.language}`,
+    `STORY (context):\n${effectiveGist(story).slice(0, 4000)}`,
+    ...(options.instructions?.trim() ? [`OWNER'S INSTRUCTIONS:\n${options.instructions.trim().slice(0, 1500)}`] : []),
+    `NARRATION LINES (${input.length}, in order):\n${JSON.stringify(input, null, 2)}`,
+  ].join("\n\n");
+  const chain = parseModelChain(story.aiModel);
+  const data = (await chatJson(TRANSLATE_SYSTEM, user, { maxTokens: 4000, models: chain.models, label: "Narration translation" })) as {
+    lines?: unknown[];
+  };
+  const out = (Array.isArray(data?.lines) ? data.lines : []).map((line) => String(line ?? "").replace(/["<>]/g, "").replace(/\s+/g, " ").trim());
+  if (out.length !== lines.length || out.some((line) => !line)) {
+    throw new Error(`The translation came back with ${out.length} of ${lines.length} lines. Try again.`);
+  }
+  return out;
+}

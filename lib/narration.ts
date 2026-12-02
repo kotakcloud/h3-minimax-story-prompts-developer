@@ -106,6 +106,9 @@ export type StoryNarration = {
   gap: number;
   lines: NarrationLine[];
   mixes: NarrationMix[];
+  // The lines as they were before the last "Translate all" (Undo translation puts them back; a line keeps its audio
+  // while it is not spoken again, so undoing before speaking gets the old audio back too).
+  beforeTranslation?: { language: string; lines: NarrationLine[]; at: string };
   updatedAt: string;
 };
 
@@ -303,6 +306,9 @@ export function saveNarration(storyId: string, patch: Partial<StoryNarration>): 
       }
       next.lines = lines;
     }
+    // null clears it; a value is kept as given (only the translate route sets it).
+    if (patch.beforeTranslation === null) delete next.beforeTranslation;
+    else if (patch.beforeTranslation) next.beforeTranslation = patch.beforeTranslation;
     return writeNarration(storyId, next);
   });
 }
@@ -501,6 +507,14 @@ export type ScriptLine = {
 export async function narrationScript(story: Story, runId?: string) {
   const narration = await readNarration(story.id);
   if (!narration.lines.length) throw new Error("No narration lines yet: pull, write or add them first.");
+  const { lines, total, take } = await timedLines(story, narration.lines, runId);
+  const narrators = narratorIds(story.characters);
+  return writeScript(story, narration, lines, total, take, narrators);
+}
+
+// Each line's time in the video and how long it may run (until the next narration or character line, or the end):
+// on a take's real cut points, else on the prompt set's planned segment lengths.
+export async function timedLines(story: Story, source: NarrationLine[], runId?: string) {
   const take = runId ? story.videos.find((item) => item.id === runId && item.status === "done" && item.video && item.durations?.length) : undefined;
   if (runId && !take) throw new Error("That take is not a finished take with segment lengths.");
   let starts: number[];
@@ -525,7 +539,7 @@ export async function narrationScript(story: Story, runId?: string) {
       .filter((line) => line.start !== undefined && !line.speakers.every((id) => narrators.includes(id)))
       .map((line) => base + (line.start || 0));
   });
-  const ordered = [...narration.lines].sort((a, b) => a.segment - b.segment || a.at - b.at);
+  const ordered = [...source].sort((a, b) => a.segment - b.segment || a.at - b.at);
   const lines: ScriptLine[] = [];
   ordered.forEach((line, index) => {
     const base = startOf(line.segment);
@@ -550,6 +564,17 @@ export async function narrationScript(story: Story, runId?: string) {
       tone: line.tone || "",
     });
   });
+  return { lines, total, take };
+}
+
+async function writeScript(
+  story: Story,
+  narration: StoryNarration,
+  lines: ScriptLine[],
+  total: number,
+  take: VideoRun | undefined,
+  narrators: string[],
+) {
   const voice = (await listVoices()).find((item) => item.id === narration.voiceId);
   const narratorCard = story.characters.find((character) => narrators.includes(character.id));
   const voiceInfo = {

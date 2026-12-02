@@ -889,7 +889,9 @@ export function h3Tools(api: Api): McpTool[] {
         "puts a WAV made outside (absolute path on this PC) on a line, then mix. Story flag narrationOutside (h3_update_story",
         "patch {narrationOutside: true}, or the checkbox on the Gist step / Narration card): H3 must not speak the",
         "narrator; h3_run_step prompts then runs narrator_out by itself, and a render whose prompts still have narrator",
-        "lines is refused. Voices:",
+        "lines is refused. translate {language, instructions?, runId?}: ALL lines into another language in ONE AI call",
+        "(the whole narration as one text, each line within its time, tone and timing kept); the lines then need speak;",
+        "undo_translation puts the previous lines back. Voices:",
         "voices lists the library; add_voice {name, language, text?, sample:\"S3\"} or {…, runId, start, end} makes one from",
         "a voice sample or seconds of a take (text = what it says; Whisper writes it when missing). Ask the owner which",
         "narrator voice to use when the library has none or several.",
@@ -900,7 +902,7 @@ export function h3Tools(api: Api): McpTool[] {
           id: { type: "string" },
           action: {
             type: "string",
-            enum: ["get", "pull", "write", "save", "speak", "mix", "kit", "strip", "narrator_out", "script", "upload_line", "voices", "add_voice"],
+            enum: ["get", "pull", "write", "save", "speak", "mix", "kit", "strip", "narrator_out", "script", "upload_line", "translate", "undo_translation", "voices", "add_voice"],
           },
           lineId: { type: "string" },
           path: { type: "string", description: "upload_line: absolute path of the line's audio file on this PC" },
@@ -981,7 +983,7 @@ export function h3Tools(api: Api): McpTool[] {
           return { files: data.files, markdown: data.markdown };
         }
         const body: Record<string, unknown> = { action };
-        for (const key of ["language", "instructions", "voiceId", "engine", "speed", "duck", "gain", "lines", "ids", "force", "lineId", "path"]) {
+        for (const key of ["language", "instructions", "voiceId", "engine", "speed", "duck", "gain", "lines", "ids", "force", "lineId", "path", "runId"]) {
           if (args[key] !== undefined) body[key] = args[key];
         }
         return brief(await call(body));
