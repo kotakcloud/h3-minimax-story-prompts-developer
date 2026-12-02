@@ -55,9 +55,25 @@ async function stripActive(story: Story, revisionId?: string) {
     ...(revision.language ? { language: revision.language } : {}),
     variant: "no narrator",
   };
+  // Hand edits change the active set in place, so its saved copy can be older than story.segments: keep the edited
+  // version (with the narrator) as a set of its own first, so nothing is lost. The old set stays as it was, because
+  // earlier takes point at it.
+  const prior = storyRevisions(story);
+  const savedActive = prior.find((item) => item.id === story.activeRevisionId);
+  const edited: PromptRevision[] =
+    revision.id === story.activeRevisionId && savedActive && JSON.stringify(savedActive.segments) !== JSON.stringify(story.segments)
+      ? [{
+          id: newId(),
+          createdAt: new Date().toISOString(),
+          segments: story.segments,
+          ...(savedActive.promptStyle ? { promptStyle: savedActive.promptStyle } : {}),
+          ...(savedActive.language ? { language: savedActive.language } : {}),
+          variant: "edited, with narrator",
+        }]
+      : [];
   const saved = await updateStory(story.id, {
     segments: stripped.segments,
-    promptRevisions: [...storyRevisions(story), next],
+    promptRevisions: [...prior, ...edited, next],
     activeRevisionId: next.id,
     promptsReviewed: false,
     baseUpdatedAt: story.updatedAt,
