@@ -886,7 +886,7 @@ export function h3Tools(api: Api): McpTool[] {
         "(Markdown + JSON files: per line when to start in the video, max seconds before the next speech, text, tone, file",
         "name, plus the voice and how to hand the WAVs back): give it to any AI tool with TTS; upload_line {lineId, path}",
         "puts a WAV made outside (absolute path on this PC) on a line, then mix. Story flag narrationOutside (h3_update_story",
-        "patch {narrationOutside: true}, or the checkbox on the Gist analysis / Narration card): H3 must not speak the",
+        "patch {narrationOutside: true}, or the checkbox on the Gist step / Narration card): H3 must not speak the",
         "narrator; h3_run_step prompts then runs narrator_out by itself, and a render whose prompts still have narrator",
         "lines is refused. Voices:",
         "voices lists the library; add_voice {name, language, text?, sample:\"S3\"} or {…, runId, start, end} makes one from",

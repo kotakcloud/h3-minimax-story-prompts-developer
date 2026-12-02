@@ -213,7 +213,7 @@ now, because a run takes a single reference image.
     shrill" if that matters.
 - **Narration** (card on the Video step): for a narration-driven story, the narrator as a separate voice-over track
   instead of spoken by H3 (H3 invents the narrator's voice again in every segment and squeezes the line into the clip).
-  - **Narration added outside** (story flag: checkbox next to the analysis' *narrator* chip on the Gist step, and at the
+  - **Narration added outside** (story flag: checkbox under the story text on the Gist step, next to the analysis' *narrator* chip on the Cast step, and at the
     top of the Narration card; MCP `h3_create_story {narrationOutside: true}` or `h3_update_story`): no narrator voice
     may be in the video, because H3 moves on-screen lips when the prompt has speech, so characters seemed to talk
     along with the narrator. Then:

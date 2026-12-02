@@ -3920,6 +3920,22 @@ ${text}`)) return;
               placeholder="Character A is introduced… then B arrives… they do this… C enters… the story ends when…"
               className="w-full resize-y rounded-xl border border-line bg-background px-4 py-3 text-sm leading-6 outline-none focus:border-accent"
             />
+            <label
+              className="mt-3 flex items-start gap-2 text-xs text-muted"
+              title="For a narrator-driven story whose narration is added later with TTS (Video › Narration)."
+            >
+              <input
+                type="checkbox"
+                className="mt-0.5"
+                checked={Boolean(story.narrationOutside)}
+                onChange={(event) => patchStory({ narrationOutside: event.target.checked })}
+              />
+              <span>
+                <span className="text-foreground">Narration added outside</span> (no narrator voice in the video): written prompts
+                get their narrator lines moved to Video › Narration with timing and tone, on-screen mouths stay closed while
+                the narration plays, and a render that still has the narrator is refused.
+              </span>
+            </label>
             <div className="mt-4 flex flex-wrap gap-3">
               <button
                 type="button"
