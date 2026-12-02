@@ -1,12 +1,13 @@
 import { NextResponse } from "next/server";
-import { deleteStory, readStory, updateStory } from "@/lib/story-store";
+import { deleteStory, readStoryByRef, updateStory } from "@/lib/story-store";
 import type { Story } from "@/lib/types";
 
 type RouteContext = { params: Promise<{ id: string }> };
 
+// GET takes the story's id or its number (10081). Other calls need the id (story.id of this answer).
 export async function GET(_request: Request, context: RouteContext) {
   const { id } = await context.params;
-  const story = await readStory(id);
+  const story = await readStoryByRef(id);
   if (!story) {
     return NextResponse.json({ error: "Story not found." }, { status: 404 });
   }

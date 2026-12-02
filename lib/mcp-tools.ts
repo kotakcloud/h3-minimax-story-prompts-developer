@@ -567,7 +567,7 @@ export function h3Tools(api: Api): McpTool[] {
     return { runId, status: "cancelled" };
   }
 
-  return [
+  const tools: McpTool[] = [
     {
       name: "h3_api_catalog",
       description:
@@ -947,6 +947,14 @@ export function h3Tools(api: Api): McpTool[] {
       },
     },
   ];
+  // Every tool's `id` may be the story's number (10081) instead of its id: it is swapped for the id first.
+  return tools.map((tool) => ({
+    ...tool,
+    run: async (args) => {
+      const ref = typeof args.id === "string" ? args.id.trim().replace(/^#/, "") : "";
+      return tool.run(/^\d{1,9}$/.test(ref) ? { ...args, id: (await getStory(ref)).id } : args);
+    },
+  }));
 }
 
 const CATALOG = `H3 Story Prompt Workshop API (call with h3_api; ids are story ids unless said otherwise)
