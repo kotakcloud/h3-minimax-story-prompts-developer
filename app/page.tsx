@@ -91,10 +91,9 @@ export default function Home() {
     setProjects(projectData.projects || []);
   }
 
-  const [showArchivedProjects, setShowArchivedProjects] = useState(false);
-  const archivedProjects = projects.filter((item) => item.archived);
-  const [showCompletedProjects, setShowCompletedProjects] = useState(false);
-  const completedProjects = projects.filter((item) => item.completedAt && !item.archived);
+  // The project cards shown: open (default), completed, archived or all. Archived wins over completed.
+  const [projectFilter, setProjectFilter] = useState<"all" | "open" | "completed" | "archived">("open");
+  const projectStatus = (item: Project) => (item.archived ? "archived" : item.completedAt ? "completed" : "open");
   // A project that no longer exists (or none chosen yet) falls back to the first one.
   const project = projects.find((item) => item.id === projectId) || projects[0];
   const activeProjectId = project?.id || DEFAULT_PROJECT_ID;
@@ -324,7 +323,6 @@ export default function Home() {
   const archivedCount = inProject.filter((story) => story.archived).length;
   const completedCount = inProject.filter((story) => viewOf(story) === "completed").length;
   const visible = inProject.filter((story) => viewOf(story) === listView);
-  const countIn = (id: string) => stories.filter((story) => story.projectId === id && !story.archived).length;
 
   return (
     <main className="mx-auto min-h-screen w-full max-w-4xl px-5 py-10 sm:px-8">
@@ -335,19 +333,56 @@ export default function Home() {
           Stories are stored on the computer running this server. Open this same address from any device on the Wi-Fi to see
           the same list.
         </p>
-        <div className="mt-4 grid gap-2 sm:grid-cols-2 lg:grid-cols-3">
-          {projects
-            .filter((item) => (!item.archived && !item.completedAt) || item.id === activeProjectId)
-            .map((item) => (
-              <ProjectCard
-                key={item.id}
-                project={item}
-                stories={stories.filter((story) => story.projectId === item.id)}
-                active={item.id === activeProjectId}
-                onOpen={() => openProject(item.id)}
-              />
-            ))}
+        <div className="mt-4 flex flex-wrap items-center gap-2" role="tablist" aria-label="Which projects">
+          {(
+            [
+              ["all", "All"],
+              ["open", "Open"],
+              ["completed", "Completed"],
+              ["archived", "Archived"],
+            ] as const
+          ).map(([value, label]) => {
+            const count = value === "all" ? projects.length : projects.filter((item) => projectStatus(item) === value).length;
+            return (
+              <button
+                key={value}
+                type="button"
+                role="tab"
+                aria-selected={projectFilter === value}
+                onClick={() => setProjectFilter(value)}
+                className={`rounded-full border px-3 py-1 text-xs ${
+                  projectFilter === value ? "border-accent text-foreground" : "border-line text-muted hover:text-foreground"
+                }`}
+              >
+                {label} ({count})
+              </button>
+            );
+          })}
         </div>
+        {(() => {
+          // The open project stays visible under Open even after it is completed or archived, until another is opened.
+          const shown = projects.filter(
+            (item) =>
+              projectFilter === "all" ||
+              projectStatus(item) === projectFilter ||
+              (projectFilter === "open" && item.id === activeProjectId),
+          );
+          return shown.length ? (
+            <div className="mt-3 grid gap-2 sm:grid-cols-2 lg:grid-cols-3">
+              {shown.map((item) => (
+                <ProjectCard
+                  key={item.id}
+                  project={item}
+                  stories={stories.filter((story) => story.projectId === item.id)}
+                  active={item.id === activeProjectId}
+                  onOpen={() => openProject(item.id)}
+                />
+              ))}
+            </div>
+          ) : projects.length ? (
+            <p className="mt-3 text-sm text-muted">No {projectFilter} projects.</p>
+          ) : null;
+        })()}
         <div className="mt-3 flex flex-wrap items-center gap-2">
           {editing ? (
             <form
@@ -401,7 +436,7 @@ export default function Home() {
                 <button
                   type="button"
                   onClick={() => void archiveProject(project.id, !project.archived)}
-                  title={project.archived ? "Show this project in the list again" : "Fold this project away in the list; its stories stay as they are"}
+                  title={project.archived ? "Back among the open projects" : "Move this project to the Archived filter; its stories stay as they are"}
                   className="px-2 py-1.5 text-sm text-muted underline-offset-2 hover:text-foreground hover:underline"
                 >
                   {project.archived ? "Unarchive" : "Archive"}
@@ -413,76 +448,17 @@ export default function Home() {
                   onClick={() => void completeProject(project.id, !project.completedAt)}
                   title={
                     project.completedAt
-                      ? `Completed ${formatDate(project.completedAt)}. Mark it open again (back in the main list)`
-                      : "Mark this project complete: it folds under Completed projects; its stories stay as they are"
+                      ? `Completed ${formatDate(project.completedAt)}. Mark it open again (back among the open projects)`
+                      : "Mark this project complete: it moves to the Completed filter; its stories stay as they are"
                   }
                   className="px-2 py-1.5 text-sm text-muted underline-offset-2 hover:text-foreground hover:underline"
                 >
                   {project.completedAt ? "Mark not complete" : "Mark complete"}
                 </button>
               )}
-              <span className="ml-auto flex flex-wrap items-center gap-1">
-                {completedProjects.length > 0 && (
-                  <button
-                    type="button"
-                    onClick={() => setShowCompletedProjects(!showCompletedProjects)}
-                    aria-expanded={showCompletedProjects}
-                    className="px-2 py-1.5 text-sm text-muted hover:text-foreground"
-                  >
-                    {showCompletedProjects ? "▾" : "▸"} Completed projects ({completedProjects.length})
-                  </button>
-                )}
-                {archivedProjects.length > 0 && (
-                  <button
-                    type="button"
-                    onClick={() => setShowArchivedProjects(!showArchivedProjects)}
-                    aria-expanded={showArchivedProjects}
-                    className="px-2 py-1.5 text-sm text-muted hover:text-foreground"
-                  >
-                    {showArchivedProjects ? "▾" : "▸"} Archived projects ({archivedProjects.length})
-                  </button>
-                )}
-              </span>
             </>
           )}
         </div>
-        {showCompletedProjects && completedProjects.length > 0 && (
-          <div className="mt-2 flex flex-wrap gap-2">
-            {completedProjects.map((item) => (
-              <span key={item.id} className="flex items-center gap-1 rounded-full border border-emerald-700/60 px-3 py-1 text-sm text-muted">
-                <button
-                  type="button"
-                  onClick={() => openProject(item.id)}
-                  title={`Completed ${formatDate(item.completedAt || "")}`}
-                  className="hover:text-foreground"
-                >
-                  <span className="text-emerald-400">✓</span> {item.name} <span className="text-xs opacity-70">{countIn(item.id)}</span>
-                </button>
-                <button type="button" onClick={() => void completeProject(item.id, false)} className="ml-1 text-xs text-accent hover:underline">
-                  Reopen
-                </button>
-              </span>
-            ))}
-          </div>
-        )}
-        {showArchivedProjects && archivedProjects.length > 0 && (
-          <div className="mt-2 flex flex-wrap gap-2">
-            {archivedProjects.map((item) => (
-              <span key={item.id} className="flex items-center gap-1 rounded-full border border-dashed border-line px-3 py-1 text-sm text-muted">
-                <button type="button" onClick={() => openProject(item.id)} className="hover:text-foreground">
-                  {item.name} <span className="text-xs opacity-70">{countIn(item.id)}</span>
-                </button>
-                <button
-                  type="button"
-                  onClick={() => void archiveProject(item.id, false)}
-                  className="ml-1 text-xs text-accent hover:underline"
-                >
-                  Unarchive
-                </button>
-              </span>
-            ))}
-          </div>
-        )}
         {project && (
           <ProjectSeed
             key={`seed-${project.id}`}

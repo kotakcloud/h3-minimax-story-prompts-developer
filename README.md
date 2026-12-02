@@ -524,11 +524,14 @@ its own and said by the same speaker. The app checks that the spoken words are a
 
 Each project is a card: its stories (and how many are archived), how many have a video, what their AI calls cost, when
 one last changed, and its character list and video seed if it has them. Click a card to open the project. **Archive**
-(next to Rename) folds the open project away: it moves to *Archived projects (N)*, where it can be opened or
-**Unarchive**d; its stories stay as they are. "unknown" cannot be archived (new stories without a project go there).
+(next to Rename) moves the open project to the Archived filter, where it can be opened and **Unarchive**d; its
+stories stay as they are. "unknown" cannot be archived (new stories without a project go there).
 
-**Mark complete** works the same way for finished work: the project gets a green "✓ completed" tag and moves to
-*Completed projects (N)* (open it from there, or **Reopen**); **Mark not complete** brings it back. Each story has a ✓
+**Mark complete** works the same way for finished work: the project gets a green "✓ completed" tag and moves to the
+Completed filter; **Mark not complete** brings it back. Above the project cards, the filter **All / Open / Completed /
+Archived** (with counts) picks which cards show; **Open** is selected when the page opens (the project you have open
+stays visible under Open until you open another). To bring an archived or completed project back, pick its filter,
+click its card, then Unarchive / Mark not complete. Each story has a ✓
 button next to Archive: a completed story leaves the open list for the **Completed (N)** tab (tabs Open / Completed /
 Archived above the list) and shows "✓ Completed <date>". Marking complete keeps the story's Updated date and place, and
 an open editor's autosave cannot undo it. An archived story shows only under Archived, even if it was completed. API:
