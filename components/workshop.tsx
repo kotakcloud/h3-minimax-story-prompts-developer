@@ -956,6 +956,37 @@ export function Workshop({
     setStory((current) => (current ? { ...current, ...patch } : current));
   }
 
+  // Title bar: mark the story complete / archive it (or undo), like the story list's buttons. Only these routes change
+  // these fields (an autosave never does), so the page just takes the answer.
+  async function storyStatus(kind: "complete" | "archive", on: boolean) {
+    setError("");
+    const response = await request(`/api/stories/${storyId}/${kind}`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(kind === "complete" ? { completed: on } : { archived: on }),
+    });
+    const data = await response.json().catch(() => ({}));
+    if (!response.ok) {
+      setError(data.error || `Could not ${kind === "complete" ? "mark the story complete" : "archive the story"}.`);
+      return;
+    }
+    setStory((current) =>
+      current ? (kind === "complete" ? { ...current, completedAt: data.completedAt || undefined } : { ...current, archived: Boolean(data.archived) }) : current,
+    );
+  }
+
+  async function deleteThisStory() {
+    const current = storyRef.current;
+    if (!current || !window.confirm(`Delete "${current.title}" (#${current.code}) from this machine? This cannot be undone.`)) return;
+    const response = await request(`/api/stories/${storyId}`, { method: "DELETE" });
+    const data = await response.json().catch(() => ({}));
+    if (!response.ok) {
+      setError(data.error || "Could not delete the story.");
+      return;
+    }
+    router.push(`/?project=${encodeURIComponent(current.projectId)}`);
+  }
+
   // Opened from a floating test render: scroll to its first segment (below the pinned title and tabs).
   const promptsReady = step === "prompts" && Boolean(story);
   useEffect(() => {
@@ -3699,7 +3730,37 @@ ${text}`)) return;
                 <ShortsBadge story={story} onClick={() => setShortsOpen((open) => !open)} />
               </div>
             </div>
-            <div className="flex gap-2">
+            <div className="flex flex-wrap gap-2">
+              {(story.archived || story.completedAt) && (
+                <span className={`self-center text-xs ${story.archived ? "text-amber-300" : "text-emerald-400"}`}>
+                  {story.archived
+                    ? "archived"
+                    : `✓ Completed ${new Date(story.completedAt!).toLocaleDateString(undefined, { day: "numeric", month: "short", year: "numeric" })}`}
+                </span>
+              )}
+              <IconButton
+                label={story.completedAt ? "Completed: click to mark it not complete (back to the open stories)" : "Mark complete"}
+                onClick={() => void storyStatus("complete", !story.completedAt)}
+                className={`inline-flex h-10 w-10 items-center justify-center rounded-full border ${
+                  story.completedAt ? "border-emerald-600 bg-emerald-900/40 text-emerald-300" : "border-line text-muted hover:text-foreground"
+                }`}
+              >
+                {Icons.check}
+              </IconButton>
+              <IconButton
+                label={story.archived ? "Unarchive (back to the open stories)" : "Archive (hidden from the story lists, kept)"}
+                onClick={() => void storyStatus("archive", !story.archived)}
+                className="inline-flex h-10 w-10 items-center justify-center rounded-full border border-line text-muted hover:text-foreground"
+              >
+                {story.archived ? Icons.unarchive : Icons.archive}
+              </IconButton>
+              <IconButton
+                label="Delete this story"
+                onClick={() => void deleteThisStory()}
+                className="inline-flex h-10 w-10 items-center justify-center rounded-full border border-line text-muted hover:border-red-500 hover:text-red-300"
+              >
+                {Icons.trash}
+              </IconButton>
               <IconButton
                 label="Export JSON"
                 onClick={exportJson}
