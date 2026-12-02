@@ -541,8 +541,12 @@ Under the project buttons, **Characters of <project>** takes the project's chara
 numbered heading (`### 1. ADHIYO BRAHMAN`, `1. NAME`) becomes a card whose number is its S number (S1, S2…) and whose
 description is the text under it (a heading with nothing under it, like a title, is skipped; no AI). **Save N characters**
 keeps the text and the cards with the project. In the project's stories, *Edit S numbers* then offers these cards.
-*Copy from another project…* (shown when another project has characters) fills the box with that project's
-designs, to check and save (or cancel); the two projects' lists stay separate after that.
+**Copy from a story or project…** opens a dialog: pick a project (this one by default; archived stories with a tick),
+and its stories are listed newest first with their picture (the selected reference image or storyboard), last update
+and number of characters, plus the project's own list for other projects. Click one: its characters show as cards
+(S number, name, look) next to the story's pictures; tick the ones to copy (names already in this list start unticked
+and are flagged; an S number already used here moves to the next free one). **Add N to the list** appends them to the
+box, **Replace the list** swaps it; either way check the box, then Save (or Cancel). The lists stay separate after that.
 
 ### Character numbers (S1, S2…)
 

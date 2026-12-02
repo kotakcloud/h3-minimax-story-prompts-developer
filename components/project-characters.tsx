@@ -1,23 +1,28 @@
 "use client";
 
 import { useState } from "react";
+import { CopyCharactersDialog } from "@/components/copy-characters-dialog";
 import { parseCharacterCards } from "@/lib/character-cards";
-import type { Project } from "@/lib/types";
+import type { Project, StorySummary } from "@/lib/types";
 
 // A project's characters: paste the character designs, and each numbered heading becomes a card with its S number,
 // shared by the project's stories (Edit S numbers on the Frames step offers them).
 export function ProjectCharacters({
   project,
   projects = [],
+  stories = [],
   onSave,
 }: {
   project: Project;
   // Other projects whose characters can be copied in.
   projects?: Project[];
+  // Every story (any project): their characters can be copied in too.
+  stories?: StorySummary[];
   onSave: (characterText: string) => Promise<void>;
 }) {
   const sources = projects.filter((item) => item.id !== project.id && item.characterText?.trim());
   const [open, setOpen] = useState(false);
+  const [copying, setCopying] = useState(false);
   const [draft, setDraft] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
   const cards = project.characters || [];
@@ -36,27 +41,31 @@ export function ProjectCharacters({
       </button>
       {open && (
         <div className="mt-3 space-y-3">
-          {sources.length > 0 && (
-            <label className="flex flex-wrap items-center gap-2 text-xs text-muted">
-              Copy from
-              <select
-                value=""
-                onChange={(event) => {
-                  const source = sources.find((item) => item.id === event.target.value);
-                  if (source?.characterText) setDraft(source.characterText);
-                }}
-                aria-label="Copy the characters of another project"
-                className="rounded-md border border-line bg-background px-2 py-1 text-foreground"
+          {(sources.length > 0 || stories.some((story) => (story.characterCount ?? 0) > 0)) && (
+            <div className="flex flex-wrap items-center gap-2 text-xs text-muted">
+              <button
+                type="button"
+                onClick={() => setCopying(true)}
+                className="rounded-full border border-line px-3 py-1 text-foreground hover:border-accent"
               >
-                <option value="">another project…</option>
-                {sources.map((item) => (
-                  <option key={item.id} value={item.id}>
-                    {item.name} ({item.characters?.length || 0})
-                  </option>
-                ))}
-              </select>
+                Copy from a story or project…
+              </button>
               <span>fills the box below; check it, then Save (or Cancel).</span>
-            </label>
+            </div>
+          )}
+          {copying && (
+            <CopyCharactersDialog
+              project={project}
+              projects={projects}
+              stories={stories}
+              existing={cards}
+              onClose={() => setCopying(false)}
+              onCopy={(copied, mode) => {
+                const base = text.trim();
+                setDraft(mode === "add" && base ? `${base}\n\n${copied}` : copied);
+                setCopying(false);
+              }}
+            />
           )}
           <label className="block text-xs text-muted">
             Paste the character designs. Each numbered heading (<code>### 1. NAME</code>) becomes a card: its number is the S

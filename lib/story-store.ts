@@ -321,6 +321,11 @@ function toSummary(story: Story): StorySummary {
     aiModel: story.aiModel,
     stepModels: story.stepModels,
     note: story.note,
+    characterCount: story.characters.length,
+    picture: (() => {
+      const image = story.referenceImages.find((item) => item.id === story.selectedImageId) || story.referenceImages[0];
+      return image ? { filename: image.filename, subfolder: image.subfolder, type: image.type } : null;
+    })(),
     latestVideo: (() => {
       const run = story.videos
         .filter((item) => item.status === "done" && item.video)

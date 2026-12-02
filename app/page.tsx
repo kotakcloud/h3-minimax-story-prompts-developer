@@ -412,7 +412,13 @@ export default function Home() {
           />
         )}
         {project && (
-          <ProjectCharacters key={project.id} project={project} projects={projects} onSave={(text) => saveProjectCharacters(project.id, text)} />
+          <ProjectCharacters
+            key={project.id}
+            project={project}
+            projects={projects}
+            stories={stories}
+            onSave={(text) => saveProjectCharacters(project.id, text)}
+          />
         )}
       </section>
 
