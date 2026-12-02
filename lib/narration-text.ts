@@ -28,6 +28,31 @@ export function narratorIds(characters: Character[]): string[] {
 
 const isNarratorLine = (speakers: string[], ids: string[]) => speakers.length > 0 && speakers.every((id) => ids.includes(id));
 
+// Stories with "Narration added outside": what the AI is told when it writes prompts (the narrator's lines are still
+// written, to time the voice-over, and moved out afterwards) and when it updates them (never add a narrator).
+export const NARRATION_OUTSIDE_WRITE = [
+  "NARRATION IS RECORDED OUTSIDE THE VIDEO: the app moves the narrator's lines out of these prompts afterwards and a",
+  "voice-over is laid over the finished video. Still write each narrator line in its <d> tag with its timing (it times",
+  "the voice-over), but while the narrator speaks every on-screen character's mouth stays completely closed and no",
+  "character speaks at the same time.",
+].join(" ");
+
+export const NARRATION_OUTSIDE_UPDATE = [
+  "NARRATION IS RECORDED OUTSIDE THE VIDEO: this story's narrator is added later as a voice-over, so H3 must not speak",
+  "it. Never add a narrator, voiceover or off-screen storyteller line, no narrator <d> tag and no narrator subject.",
+  "Keep the quiet windows where every on-screen mouth stays closed (the narration plays there); put no character speech",
+  "into them unless the update comment asks for it.",
+].join(" ");
+
+// 1-based numbers of the segments whose prompt still has the narrator speaking.
+export function narratorSegments(segments: PromptSegment[], characters: Character[]): number[] {
+  const ids = narratorIds(characters);
+  if (!ids.length) return [];
+  return segments.flatMap((segment, index) =>
+    parseDialogue(segment.prompt).some((line) => isNarratorLine(line.speakers, ids)) ? [index + 1] : [],
+  );
+}
+
 export function narrationLines(segments: PromptSegment[], ids: string[]): NarrationSourceLine[] {
   return segments.flatMap((segment, index) =>
     parseDialogue(segment.prompt)

@@ -308,6 +308,7 @@ export function h3Tools(api: Api): McpTool[] {
           promptStyle: current.promptStyle,
           tips: current.h3Tips,
           grid: grid ? { rows: grid.rows, cols: grid.cols, feed: current.gridFeed } : null,
+          narrationOutside: Boolean(current.narrationOutside),
         },
         "prompts",
       )) as { segments?: PromptSegment[] };

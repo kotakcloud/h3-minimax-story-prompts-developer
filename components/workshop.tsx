@@ -38,6 +38,7 @@ import { UpdateCommentDialog } from "@/components/update-comment-dialog";
 import { SegmentStudio, chosenTake, segmentTakes, takeLabel, type SegmentTake } from "@/components/segment-studio";
 import { VoiceSamples } from "@/components/voice-samples";
 import { NarrationPanel } from "@/components/narration-panel";
+import { narratorSegments } from "@/lib/narration-text";
 import { RerenderDialog } from "@/components/rerender-dialog";
 import {
   isFastOrV2,
@@ -1991,6 +1992,7 @@ The file stays in ComfyUI output: ${run.video.subfolder}\${run.video.filename}` 
           promptStyle: story.promptStyle,
           tips: story.h3Tips,
           grid: gridForPrompts(story),
+          narrationOutside: Boolean(story.narrationOutside),
         }),
       });
       const data = await response.json();
@@ -2132,10 +2134,17 @@ The file stays in ComfyUI output: ${run.video.subfolder}\${run.video.filename}` 
           promptStyle: activePromptStyle(story),
           tips: story.h3Tips,
           grid: gridForPrompts(story),
+          narrationOutside: Boolean(story.narrationOutside),
         }),
       });
       const data = await response.json();
       if (!response.ok) throw new Error(data.error || "Prompt update failed.");
+      if (data.narratorRemoved) {
+        setImportNote({
+          text: `Narration added outside: the AI added ${data.narratorRemoved} narrator line${data.narratorRemoved === 1 ? "" : "s"}, taken out again before you see the update.`,
+          warn: false,
+        });
+      }
       return (data.segments || []) as PromptSegment[];
     } catch (err) {
       setError(err instanceof Error ? err.message : "Prompt update failed.");
@@ -5286,6 +5295,28 @@ ${text}`)) return;
                 </button>
               </div>
             )}
+            {story.narrationOutside &&
+              (() => {
+                // Hand edits (saved or not) that bring the narrator back into the video.
+                const shown = (segmentsDraft ?? story.segments).map((segment) => ({ ...segment, prompt: promptDrafts[segment.id] ?? segment.prompt }));
+                const numbers = narratorSegments(shown, story.characters);
+                if (!numbers.length) return null;
+                const unsaved = Object.keys(promptDrafts).length > 0 || segmentsDraft !== null;
+                return (
+                  <div className="mb-4 rounded-xl border border-amber-400/40 bg-amber-400/10 px-4 py-2 text-xs text-amber-200">
+                    Narration added outside, but segment{numbers.length === 1 ? "" : "s"} {numbers.join(", ")}{" "}
+                    {numbers.length === 1 ? "has" : "have"} the narrator speaking, so H3 would speak it and move on-screen lips; renders
+                    are refused until it is out.{" "}
+                    {unsaved ? (
+                      "Save your edits, then use Move narrator out (Video › Narration)."
+                    ) : (
+                      <button type="button" onClick={() => void stripNarrator()} className="underline underline-offset-2 hover:text-foreground">
+                        Move narrator out
+                      </button>
+                    )}
+                  </div>
+                );
+              })()}
             {!story.selectedImageId ? (
               <p className="mb-4 rounded-xl border border-amber-400/40 bg-amber-400/10 px-4 py-2 text-xs text-amber-300">
                 No reference image is selected, so prompts are written as text-only T2VA, which the video workflows cannot

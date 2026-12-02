@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { NARRATION_OUTSIDE_UPDATE, narratorIds, stripNarratorSegments } from "@/lib/narration-text";
 import { chatJson } from "@/lib/openrouter";
 import { parseModelChain } from "@/lib/models";
 import { unwrapPrompt } from "@/lib/parse";
@@ -86,6 +87,8 @@ async function handlePost(request: Request) {
       tips?: boolean;
       model?: string;
       grid?: { rows?: number; cols?: number; feed?: string };
+      // The story's narration is added outside the video: no narrator may come back (lib/narration-text.ts).
+      narrationOutside?: boolean;
     };
     // The story's OpenRouter model chain; blank = the .env default.
     const chain = parseModelChain(body.model);
@@ -163,6 +166,7 @@ async function handlePost(request: Request) {
       "",
       `TARGET PROMPTS:\n${JSON.stringify(targets, null, 2)}`,
       ...storyboard,
+      ...(body.narrationOutside === true ? ["", NARRATION_OUTSIDE_UPDATE] : []),
     ].join("\n");
 
     let segments = normalize(await chatJson(system, user, { maxTokens: 16000, models: chain.models }), targets);
@@ -208,7 +212,14 @@ ${fixes.join("\n\n")}`, {
           : { ...segment, prompt: ensureContinuousOpener(segment.prompt) },
       );
     }
-    return NextResponse.json({ segments });
+    // Safety net: a narrator line the AI added anyway goes (the visuals and other speakers stay).
+    let narratorRemoved = 0;
+    if (body.narrationOutside === true) {
+      const stripped = stripNarratorSegments(segments, narratorIds(body.characters || []));
+      narratorRemoved = stripped.removed;
+      if (narratorRemoved) segments = stripped.segments;
+    }
+    return NextResponse.json({ segments, ...(narratorRemoved ? { narratorRemoved } : {}) });
   } catch (error) {
     const message = error instanceof Error ? error.message : "Prompt update failed.";
     return NextResponse.json({ error: message }, { status: 500 });

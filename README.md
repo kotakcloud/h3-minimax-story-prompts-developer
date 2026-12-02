@@ -222,6 +222,10 @@ now, because a run takes a single reference image.
       active prompt set "(no narrator)" has none, with "Everyone on screen keeps their mouth closed; no one speaks" in
       each narration window. The Prompts step opens on it with a note.
     - A render (Generate video, re-render, MCP) whose prompts still have narrator lines is **refused** with a message.
+    - Every later prompt change keeps it: *Write H3 prompts* tells the AI the narrator is moved out and mouths stay
+      closed while it speaks; *Update with AI* (Prompts step and Segment studio) tells it never to add a narrator, and
+      any narrator line it adds anyway is taken out before you see the update (a note says so). A hand edit that brings
+      the narrator back shows an amber note on the Prompts step with the segment numbers and *Move narrator out*.
   - **Narration script** (*.md* / *.json* by *Narration script*; MCP `h3_narration {action: "script", runId?}`): for any
     AI tool or person with TTS. Per line: file name to make (`line01-seg1.wav`), when it starts in the video, its **max
     seconds** (until the next character line or narration line, or the end), the shot, the tone and the text; plus the

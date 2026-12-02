@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { NARRATION_OUTSIDE_WRITE } from "@/lib/narration-text";
 import { chatJson } from "@/lib/openrouter";
 import { parseModelChain } from "@/lib/models";
 import { cutOffLines, fitDuration, missingLines, speakerProblems } from "@/lib/dialogue";
@@ -136,6 +137,8 @@ async function handlePost(request: Request) {
       promptStyle?: string;
       tips?: boolean;
       model?: string;
+      // The story's narration is added outside the video (lib/narration-text.ts).
+      narrationOutside?: boolean;
       // The selected reference image is a storyboard grid.
       grid?: { rows?: number; cols?: number; feed?: string };
     };
@@ -255,6 +258,7 @@ async function handlePost(request: Request) {
             [
               ...lines.slice(lines.indexOf("") + 1),
               ...(analysis ? ["", `STORY ANALYSIS:\n${analysis}`] : []),
+              ...(body.narrationOutside === true ? ["", NARRATION_OUTSIDE_WRITE] : []),
               "",
               allFrames,
               "",
@@ -268,6 +272,7 @@ async function handlePost(request: Request) {
               ...lines,
               ...(storyboard.length ? ["", ...storyboard] : []),
               ...(analysis ? ["", `STORY ANALYSIS:\n${analysis}`] : []),
+              ...(body.narrationOutside === true ? ["", NARRATION_OUTSIDE_WRITE] : []),
               "",
               allFrames,
               "",
