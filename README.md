@@ -225,9 +225,9 @@ now, because a run takes a single reference image.
     a file, a character's voice sample, or seconds of a take: 4-12 s of clean speech, trimmed, mono. *Recording says*
     is its transcript (Whisper writes it when left blank; fix wrong words, the engines follow it closely).
   - **Engines** (*Auto* picks by the line's language): **IndicF5** for Hindi, Gujarati and 9 more Indian languages, in
-    the local Indic TTS service (`my\indic-tts\start.ps1`, port 49430, `INDIC_TTS_URL`); **Qwen3-TTS** in ComfyUI
-    for English and other languages (at the front of the queue, still after a running render). The header shows whether
-    each is ready. *Speak N lines* speaks the lines that need audio one by one (~10 s a line on the GPU); *Again* redoes
+    the local TTS service (`my\indic-tts\start.ps1`, port 49430, `INDIC_TTS_URL`); **Qwen3-TTS** 1.7B Base in the same
+    service for English and other languages (IndicF5 cannot speak English). No ComfyUI queue: it runs on the GPU when
+    there is room, else on the CPU. The header shows whether the service is up. *Speak N lines* speaks the lines that need audio one by one (~10 s a line on the GPU); *Again* redoes
     one; *Upload* uses your own recording. *Pace* changes the speed (0.7-1.4).
   - **Mix narration** onto a finished take: each line starts at its segment's real cut point + its seconds; a line
     that would overlap the one before waits for it (listed as "waited", shorten it or raise the pace); the take's own
@@ -235,6 +235,11 @@ now, because a run takes a single reference image.
     narration runs past the end. Downloads: the video, the narration alone (WAV, the result's full length, for an
     outside editor) and subtitles (SRT). Files: `data/narration/<story id>/` (`narration.json`, `lines/`, `mixes/`).
     For Publish, upload the mixed video as the main part.
+  - **Files for an editor**: a folder `data/narration/<story id>/kits/<number>-take-<id>/` with the take, one WAV per
+    line (`line01-seg1.wav`, …), `narration.srt` and `placement.json` (each line's start, and volume points that dip the
+    take's sound). For OpenReel: drag the files into a project (its MCP cannot import local files), then an AI with
+    OpenReel's MCP places them from placement.json (`add_track`, `add_clip` at each start, `add_audio_automation` on the
+    take clip, `import_srt`). The folder path is copied to the clipboard.
   - MCP: `h3_narration {id, action: get|pull|write|save|speak|mix|strip|voices|add_voice}`.
 - **Compare**: press *Compare*, tick 2-4 finished videos (they become A, B, C, D in pick order), choose whose audio to
   keep and press *Create comparison*. ffmpeg stitches them side by side (2x2 for four), each under a header with its

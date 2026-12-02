@@ -4,9 +4,7 @@ import { copyFile, mkdir, readFile, rename, rm, writeFile } from "node:fs/promis
 import os from "node:os";
 import path from "node:path";
 import { promisify } from "node:util";
-import { COMFYUI_URL, promptState, uploadInputAudio, type ComfyImage } from "./comfyui";
 import { probe } from "./compare";
-import { fetchVideo } from "./join";
 import { segmentBounds, sourceFile } from "./segment-clips";
 import type { Story, VideoRun } from "./types";
 
@@ -16,8 +14,8 @@ import type { Story, VideoRun } from "./types";
 // "Prompts without narrator", lib/narration-text.ts), so the voice stays the same across segments and can be changed
 // without a new render.
 //
-// Engines: IndicF5 (Hindi, Gujarati and 9 more Indian languages) in the local Indic TTS service (my\indic-tts, port
-// 49430), Qwen3-TTS in ComfyUI (English and other non-Indian languages). Both clone the narrator voice's recording.
+// Engines, both in the local TTS service (my\indic-tts, port 49430, its own Python): IndicF5 for Hindi, Gujarati and 9
+// more Indian languages, Qwen3-TTS 1.7B Base for English and other languages. Both clone the narrator voice's recording.
 //
 // Files: data/narration/voices/ (the voice library), data/narration/<story id>/narration.json, lines/*.wav (one per
 // line) and mixes/<take id>.mp4 (+ .narration.wav, the narration alone for an outside editor, and .srt subtitles).
@@ -322,60 +320,11 @@ async function ttsService<T>(route: string, body: unknown): Promise<T> {
   return data;
 }
 
-export async function ttsStatus(): Promise<{ indic: { ok: boolean; loaded?: string | null; busy?: boolean; error?: string }; comfy: { ok: boolean } }> {
-  const indic = await fetch(`${INDIC_TTS_URL}/health`, { signal: AbortSignal.timeout(3000) })
-    .then(async (response) => ({ ok: response.ok, ...((await response.json()) as { loaded?: string | null; busy?: boolean }) }))
+// The TTS service runs both engines (IndicF5 and Qwen3-TTS).
+export async function ttsStatus(): Promise<{ ok: boolean; engines?: string[]; loaded?: string | null; busy?: boolean; error?: string }> {
+  return fetch(`${INDIC_TTS_URL}/health`, { signal: AbortSignal.timeout(3000) })
+    .then(async (response) => ({ ok: response.ok, ...((await response.json()) as { engines?: string[]; loaded?: string | null; busy?: boolean }) }))
     .catch(() => ({ ok: false, error: `not running at ${INDIC_TTS_URL}` }));
-  const comfy = await fetch(`${COMFYUI_URL}/object_info/AILab_Qwen3TTSVoiceClone`, { signal: AbortSignal.timeout(3000) })
-    .then(async (response) => ({ ok: response.ok && Object.keys((await response.json()) as object).length > 0 }))
-    .catch(() => ({ ok: false }));
-  return { indic, comfy };
-}
-
-// Qwen3-TTS voice clone in ComfyUI (at the front of its queue; it still waits for a render that is running).
-async function speakWithQwen(text: string, language: string, voice: NarratorVoice, prefix: string, seed: number): Promise<string> {
-  const ref = await uploadInputAudio(new Blob([await readFile(voiceFile(voice))], { type: "audio/wav" }), "h3-narration", voice.file);
-  const workflow = {
-    "1": { class_type: "LoadAudio", inputs: { audio: `${ref.subfolder}/${ref.filename}` } },
-    "2": {
-      class_type: "AILab_Qwen3TTSVoiceClone",
-      inputs: {
-        target_text: text,
-        model_size: "1.7B",
-        language: QWEN_LANGUAGES.find((name) => name.toLowerCase() === language.trim().toLowerCase()) || "Auto",
-        reference_audio: ["1", 0],
-        reference_text: voice.text,
-        x_vector_only: false,
-        unload_models: true,
-        seed,
-      },
-    },
-    "3": { class_type: "SaveAudio", inputs: { audio: ["2", 0], filename_prefix: prefix } },
-  };
-  const response = await fetch(`${COMFYUI_URL}/prompt`, {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ prompt: workflow, client_id: randomUUID(), front: true }),
-  }).catch(() => null);
-  if (!response) throw new Error(`ComfyUI is not reachable at ${COMFYUI_URL}.`);
-  const queued = (await response.json().catch(() => ({}))) as { prompt_id?: string; node_errors?: Record<string, unknown>; error?: unknown };
-  if (!response.ok || !queued.prompt_id) {
-    throw new Error(`ComfyUI rejected the Qwen3-TTS job: ${JSON.stringify(queued.node_errors || queued.error || {}).slice(0, 300)}`);
-  }
-  const until = Date.now() + 20 * 60_000;
-  while (Date.now() < until) {
-    const state = await promptState(queued.prompt_id);
-    if (state.status === "done") {
-      const audio = state.files.find((file) => /\.(flac|wav|mp3|ogg)$/i.test(file.filename));
-      if (!audio) throw new Error("Qwen3-TTS finished but saved no audio.");
-      const local = path.join(os.tmpdir(), `h3-narr-${randomUUID()}${path.extname(audio.filename)}`);
-      await fetchVideo(audio as ComfyImage, local);
-      return local;
-    }
-    if (state.status === "error" || state.status === "cancelled") throw new Error(`Qwen3-TTS failed: ${state.error || state.status}`);
-    await new Promise((resolve) => setTimeout(resolve, 1500));
-  }
-  throw new Error("Qwen3-TTS is still waiting in ComfyUI's queue (a render is running). Try again later.");
 }
 
 // One loudness, trimmed edges, mono 48 kHz; `tempo` changes the pace without changing the pitch.
@@ -421,9 +370,17 @@ export async function speakLines(storyId: string, options: { ids?: string[]; for
         });
         await finishLine(raw, target, 1);
       } else {
-        const fetched = await speakWithQwen(line.text, line.language || voice.language, voice, `h3-narration/${storyId}/${line.id}`, options.seed ?? 7);
-        await finishLine(fetched, target, narration.speed);
-        await rm(fetched, { force: true });
+        await ttsService("/tts", {
+          engine: "qwen",
+          text: line.text,
+          ref_audio: voiceFile(voice),
+          ref_text: voice.text,
+          qwen_language: QWEN_LANGUAGES.find((name) => name.toLowerCase() === (line.language || voice.language).trim().toLowerCase()) || "Auto",
+          speed: narration.speed,
+          seed: options.seed ?? 7,
+          out: raw,
+        });
+        await finishLine(raw, target, 1);
       }
     } finally {
       await rm(raw, { force: true });
@@ -465,6 +422,56 @@ export async function uploadLineAudio(storyId: string, lineId: string, input: st
   return setLineAudio(storyId, lineId, {
     file: name, seconds, text: line.text, voiceId: "", speed: 1, engine: "indicf5", createdAt: new Date().toISOString(), uploaded: true,
   });
+}
+
+// Files for an outside editor (OpenReel, CapCut, DaVinci…): the take, one WAV per placed line (numbered in order),
+// the SRT and placement.json (where each line starts, and volume points that dip the take's sound under the lines).
+// OpenReel's MCP cannot read local files: the owner drags the folder's files into the project, then an AI places
+// them from placement.json (add_track, add_clip at start, add_audio_automation on the take clip, import_srt).
+export async function exportEditorKit(story: Story, runId: string) {
+  const take = story.videos.find((item) => item.id === runId);
+  if (!take || take.status !== "done" || !take.video) throw new Error("Pick a finished take.");
+  const narration = await readNarration(story.id);
+  const { placed, skipped, total } = await placeLines(story, take, narration);
+  if (!placed.length) throw new Error("No narration line can be placed on this take (speak the lines first).");
+  const folder = path.join(storyDir(story.id), "kits", `${story.code || story.id}-take-${runId.slice(0, 8)}`);
+  await rm(folder, { recursive: true, force: true });
+  await mkdir(folder, { recursive: true });
+  const takeName = `${story.code || "story"}-take.mp4`;
+  await copyFile(await sourceFile(story.id, take.id, take.video), path.join(folder, takeName));
+  const g = Math.round(Math.pow(10, -narration.duck / 20) * 1000) / 1000;
+  const lines = placed.map((item, index) => {
+    const line = narration.lines.find((entry) => entry.id === item.id)!;
+    return { file: `line${String(index + 1).padStart(2, "0")}-seg${item.segment}.wav`, start: item.start, end: item.end, segment: item.segment, text: line.text, source: line.audio!.file };
+  });
+  for (const line of lines) await copyFile(lineFile(story.id, line.source), path.join(folder, line.file));
+  const duck = narration.duck > 0
+    ? lines.flatMap((line) => [
+        { time: round(Math.max(0, line.start - 0.3)), value: 1 },
+        { time: line.start, value: g },
+        { time: line.end, value: g },
+        { time: round(line.end + 0.4), value: 1 },
+      ])
+    : [];
+  const srt = lines.map((line, index) => `${index + 1}\n${srtTime(line.start)} --> ${srtTime(line.end)}\n${line.text}\n`).join("\n");
+  await writeFile(path.join(folder, "narration.srt"), srt);
+  const placement = {
+    story: `#${story.code}`,
+    take: takeName,
+    seconds: round(total),
+    narrationGainDb: narration.gain,
+    lines: lines.map(({ file, start, end, segment, text }) => ({ file, start, end, segment, text })),
+    takeVolumeAutomation: duck,
+    steps: [
+      "Drag every file of this folder into the editor's project.",
+      "Video track: the take at 0 s. Audio track: each line file at its start.",
+      "On the take clip: volume automation takeVolumeAutomation (clip seconds, 1 = full).",
+      "Subtitles: narration.srt.",
+    ],
+    skipped,
+  };
+  await writeFile(path.join(folder, "placement.json"), JSON.stringify(placement, null, 2));
+  return { folder, ...placement };
 }
 
 export function lineFile(storyId: string, name: string): string {

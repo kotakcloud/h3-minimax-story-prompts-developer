@@ -63,7 +63,7 @@ export function apiCaller(origin: string): Api {
     const data = type.includes("json") ? await res.json() : { contentType: type, bytes: (await res.arrayBuffer()).byteLength };
     if (!res.ok) {
       const message = (data as { error?: string })?.error || `HTTP ${res.status}`;
-      throw new Error(`${init.method || "GET"} ${path} failed: ${message}`);
+      throw new Error(`${init.method || (init.body !== undefined || init.form ? "POST" : "GET")} ${path} failed: ${message}`);
     }
     return data;
   };
@@ -848,13 +848,16 @@ export function h3Tools(api: Api): McpTool[] {
       description: [
         "Narration as a separate voice-over track (Video step › Narration) for a narration-driven story: the narrator is NOT",
         "spoken by H3 but by a TTS engine in one narrator voice (IndicF5 for Hindi/Gujarati/other Indian languages, local",
-        "service my\\indic-tts on :49430; Qwen3-TTS in ComfyUI for English), then mixed over a take with the take's own sound",
+        "service my\\indic-tts on :49430; Qwen3-TTS in the same service for English), then mixed over a take with the take's own sound",
         "dipped under each line. Actions: get (default: lines, voices, engine status, narrator lines in the prompts);",
         "pull (lines from the narrator's <d> lines in the prompts, with their timing); write {language, instructions?} (AI",
         "writes lines into the gaps between the characters' dialogue: for stories whose prompts have no narrator); save",
         "{voiceId?, engine?, speed?, duck?, gain?, lines?:[{id?, segment, at, text, language}]}; speak {ids?, force?} (TTS for",
         "lines that need audio; ~10 s a line on the GPU, slower while ComfyUI renders); mix {runId} (default newest finished",
-        "take) -> mixed MP4 + narration-only WAV + SRT, with where each line landed; strip (new ACTIVE prompt set without the",
+        "take) -> mixed MP4 + narration-only WAV + SRT, with where each line landed; kit {runId} -> a folder for an outside editor",
+        "(take, numbered line WAVs, SRT, placement.json with start times and volume points): for OpenReel, the owner drags the",
+        "files into the project (its MCP cannot import local files), then place them with add_track / add_clip /",
+        "add_audio_automation / import_srt from placement.json; strip (new ACTIVE prompt set without the",
         "narrator's lines, so the next render has no narrator: tell the owner to review it in the Prompts step). Voices:",
         "voices lists the library; add_voice {name, language, text?, sample:\"S3\"} or {…, runId, start, end} makes one from",
         "a voice sample or seconds of a take (text = what it says; Whisper writes it when missing). Ask the owner which",
@@ -864,7 +867,7 @@ export function h3Tools(api: Api): McpTool[] {
         type: "object",
         properties: {
           id: { type: "string" },
-          action: { type: "string", enum: ["get", "pull", "write", "save", "speak", "mix", "strip", "voices", "add_voice"] },
+          action: { type: "string", enum: ["get", "pull", "write", "save", "speak", "mix", "kit", "strip", "voices", "add_voice"] },
           language: { type: "string" },
           instructions: { type: "string" },
           voiceId: { type: "string" },
@@ -928,6 +931,10 @@ export function h3Tools(api: Api): McpTool[] {
             },
             url: `/api/narration/file?story=${encodeURIComponent(story.id)}&mix=${encodeURIComponent(data.mix.file)}`,
           };
+        }
+        if (action === "kit") {
+          const runId = str(args, "runId") || story.videos.find((run) => run.status === "done" && run.video && run.durations?.length)?.id || "";
+          return call({ action: "kit", runId });
         }
         if (action === "strip") return call({ action: "strip" });
         const body: Record<string, unknown> = { action };
@@ -1131,7 +1138,7 @@ Narration (separate voice-over track; use h3_narration, which wraps these)
   POST /api/stories/<id>/narration            {action: save|pull|write|speak|place|mix|strip, …} · multipart {lineId, file} = own recording
   GET/POST/PATCH/DELETE /api/narration/voices narrator voice library (POST multipart file | JSON {story, sample} | {story, runId, start, end})
   GET  /api/narration/file?voice=… | ?story=…&line=… | ?story=…&mix=<runId>.mp4|.narration.wav|.srt (&download=1)
-  Engines: IndicF5 (Indian languages) = my\\indic-tts service on :49430; Qwen3-TTS (English…) in ComfyUI.
+  Engines: IndicF5 (Indian languages) and Qwen3-TTS (English…), both in the my\\indic-tts service on :49430.
 
 Published versions (intro + video + outro, set in Settings)
   GET/PATCH /api/branding      intros, outros and options / {fadeIn:{on,seconds}, fadeOut:{on,seconds}, outroLoops:{landscape,portrait}}

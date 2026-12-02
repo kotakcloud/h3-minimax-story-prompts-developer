@@ -21,7 +21,7 @@ type Overview = {
   voices: Voice[];
   narratorIds: string[];
   inPrompts: { revisionId: string | null; active: boolean; lines: number; activeLines: number };
-  status: { indic: { ok: boolean; loaded?: string | null; error?: string }; comfy: { ok: boolean } };
+  status: { ok: boolean; engines?: string[]; loaded?: string | null; error?: string };
 };
 
 const button = "rounded-full border border-line px-3 py-1 text-xs text-muted hover:text-foreground disabled:opacity-40";
@@ -130,13 +130,11 @@ export function NarrationPanel({ story, onStrip }: { story: Story; onStrip: () =
           {data ? `${lines.length} line${lines.length === 1 ? "" : "s"} · ${spoken} spoken${voice ? ` · ${voice.name}` : ""}` : "separate voice-over track"}
         </span>
         {data && (
-          <span className="ml-auto flex gap-2 text-[11px]">
-            <span className={data.status.indic.ok ? "text-emerald-300" : "text-amber-300"} title={data.status.indic.error || "IndicF5: Hindi, Gujarati and 9 more"}>
-              IndicF5 {data.status.indic.ok ? "ready" : "off"}
-            </span>
-            <span className={data.status.comfy.ok ? "text-emerald-300" : "text-amber-300"} title="Qwen3-TTS in ComfyUI: English and others">
-              Qwen3-TTS {data.status.comfy.ok ? "ready" : "off"}
-            </span>
+          <span
+            className={`ml-auto text-[11px] ${data.status.ok ? "text-emerald-300" : "text-amber-300"}`}
+            title={data.status.error || "IndicF5 (Hindi, Gujarati and 9 more) and Qwen3-TTS (English and others)"}
+          >
+            TTS service {data.status.ok ? `ready${data.status.loaded ? ` · ${data.status.loaded}` : ""}` : "off: start my\\indic-tts\\start.ps1"}
           </span>
         )}
       </div>
@@ -146,8 +144,8 @@ export function NarrationPanel({ story, onStrip }: { story: Story; onStrip: () =
           <p className="text-muted">
             For a narration-driven story: H3 renders the pictures and the characters&apos; own lines, and the narrator is
             recorded separately and laid over the take. One narrator voice for the whole video (and the whole series),
-            changed without a new render. Indian languages use IndicF5 (start <span className="text-foreground">my\indic-tts\start.ps1</span>),
-            English and others Qwen3-TTS in ComfyUI.
+            changed without a new render. Indian languages use IndicF5, English and others Qwen3-TTS, both in the local
+            TTS service (<span className="text-foreground">my\indic-tts\start.ps1</span>).
           </p>
           {error && <p className="text-red-300">{error}</p>}
           {note && <p className="text-amber-300">{note}</p>}
@@ -321,6 +319,22 @@ export function NarrationPanel({ story, onStrip }: { story: Story; onStrip: () =
                     }}
                   >
                     {busy === "mix" ? "Mixing…" : "Mix narration"}
+                  </button>
+                  <button
+                    type="button"
+                    className={button}
+                    disabled={!chosenTake || Boolean(busy) || !spoken}
+                    title="The take, one WAV per line, SRT and placement.json, to drag into OpenReel / CapCut / DaVinci"
+                    onClick={async () => {
+                      if (changed && !(await saveLines(lines))) return;
+                      const result = await post({ action: "kit", runId: chosenTake }, "kit");
+                      if (result?.folder) {
+                        setNote(`Editor files: ${result.folder} (drag them into the editor; an AI can place them from placement.json).`);
+                        void navigator.clipboard?.writeText(result.folder).catch(() => undefined);
+                      }
+                    }}
+                  >
+                    {busy === "kit" ? "Exporting…" : "Files for an editor"}
                   </button>
                 </div>
                 {mix && (

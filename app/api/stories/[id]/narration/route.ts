@@ -4,6 +4,7 @@ import os from "node:os";
 import path from "node:path";
 import { newId } from "@/lib/browser-safe";
 import {
+  exportEditorKit,
   lineNeedsAudio,
   listVoices,
   mixNarration,
@@ -74,6 +75,7 @@ export async function GET(_request: Request, context: RouteContext) {
 //   speak  { ids?, force? }           TTS for lines that need audio (or the ids)
 //   place  { runId }                  where each line would play on a take (no files written)
 //   mix    { runId }                  the take with the narration mixed in
+//   kit    { runId }                  files for an outside editor (take, line WAVs, SRT, placement.json) -> {folder, …}
 //   strip  { revisionId? }            a new active prompt set without the narrator's lines (H3 then renders none)
 // POST multipart { lineId, file }: a recording of one line made by hand.
 export async function POST(request: Request, context: RouteContext) {
@@ -146,6 +148,10 @@ export async function POST(request: Request, context: RouteContext) {
     if (action === "mix") {
       const mix = await mixNarration(story, String(body.runId || ""));
       return NextResponse.json({ ...(await overview(story)), mix });
+    }
+
+    if (action === "kit") {
+      return NextResponse.json(await exportEditorKit(story, String(body.runId || "")));
     }
 
     if (action === "strip") {
