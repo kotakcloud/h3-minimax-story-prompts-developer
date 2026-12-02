@@ -958,6 +958,7 @@ Stories & projects
   PATCH  /api/stories/<id>                     partial Story (+ baseUpdatedAt) -> {story}
   DELETE /api/stories/<id>
   POST   /api/stories/<id>/archive             {archived: boolean}
+  POST   /api/stories/<id>/complete            {completed: boolean} (marks it complete / open again; completedAt)
   POST   /api/stories/<id>/note                {note}
   POST   /api/stories/<id>/project             {projectId}  (move)
   POST   /api/stories/<id>/duplicate           {title?, upTo?, fromFrames?, stepModels?}
@@ -966,7 +967,7 @@ Stories & projects
   GET    /api/stories/<id>/video-package       video file (large JSON, embedded PNG)
   GET    /api/projects                         {projects}
   POST   /api/projects                         {name}
-  PATCH  /api/projects/<id>                    {name?, archived?, characterText?, videoSeed?}
+  PATCH  /api/projects/<id>                    {name?, archived?, completed?, characterText?, videoSeed?}
   POST   /api/projects/<id>/apply-seed         copy the project video seed to its stories
 
 AI text steps (stateless: they return results, the caller saves them; h3_run_step does both)

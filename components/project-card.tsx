@@ -26,7 +26,9 @@ export function ProjectCard({
   active: boolean;
   onOpen: () => void;
 }) {
-  const live = stories.filter((story) => !story.archived);
+  const live = stories.filter((story) => !story.archived && !story.completedAt);
+  const done = stories.filter((story) => !story.archived && story.completedAt).length;
+  const archivedStories = stories.filter((story) => story.archived).length;
   const cost = stories.reduce((sum, story) => sum + (story.aiCostUsd ?? 0), 0);
   const videos = stories.filter((story) => story.latestVideo).length;
   const latest = stories.reduce((max, story) => (story.updatedAt > max ? story.updatedAt : max), "");
@@ -41,11 +43,16 @@ export function ProjectCard({
     >
       <span className="flex items-baseline justify-between gap-2">
         <span className={`truncate text-sm font-medium ${active ? "text-foreground" : "text-foreground/90"}`}>{project.name}</span>
-        {project.archived && <span className="shrink-0 text-[11px] text-amber-300">archived</span>}
+        {project.archived ? (
+          <span className="shrink-0 text-[11px] text-amber-300">archived</span>
+        ) : project.completedAt ? (
+          <span className="shrink-0 text-[11px] text-emerald-400">✓ completed</span>
+        ) : null}
       </span>
       <span className="mt-1 block text-xs text-muted">
-        {live.length} {live.length === 1 ? "story" : "stories"}
-        {stories.length > live.length && ` (+${stories.length - live.length} archived)`}
+        {live.length} open {live.length === 1 ? "story" : "stories"}
+        {done > 0 && ` · ${done} completed`}
+        {archivedStories > 0 && ` (+${archivedStories} archived)`}
         {videos > 0 && ` · ${videos} with video`}
       </span>
       <span className="mt-0.5 block text-xs text-muted">

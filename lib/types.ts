@@ -461,6 +461,8 @@ export type Project = {
   videoSeed?: number;
   // Archived projects are folded away in the project list (their stories stay as they are).
   archived?: boolean;
+  // When the project was marked complete (folded under Completed projects, like archived); missing = still open.
+  completedAt?: string;
 };
 export const DEFAULT_PROJECT_ID = "unknown";
 
@@ -536,6 +538,8 @@ export type Story = {
   gridFeed: "whole" | "panels";
   // Archived stories are hidden from the story lists until unarchived.
   archived: boolean;
+  // When the story was marked complete (listed under Completed instead of the open stories); missing = still open.
+  completedAt?: string;
   // Set when the story came from a video file: it then only has the Video step.
   imported: ImportedFrom | null;
   frames: Frame[];
@@ -567,6 +571,7 @@ export type StorySummary = {
   frameCount: number;
   segmentCount: number;
   archived: boolean;
+  completedAt?: string;
   imported: boolean;
   storyType: StoryType;
   projectId: string;

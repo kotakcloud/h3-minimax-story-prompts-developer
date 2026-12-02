@@ -76,6 +76,19 @@ export function setProjectArchived(id: string, archived: unknown): Promise<Proje
   });
 }
 
+// Marks a project complete (now) or open again. "unknown" stays open, since new stories without a project go there.
+export function setProjectCompleted(id: string, completed: unknown): Promise<Project | null> {
+  if (id === DEFAULT_PROJECT_ID && completed === true) return Promise.reject(new Error("The unknown project cannot be marked complete."));
+  return change(async (list) => {
+    const project = list.find((item) => item.id === id);
+    if (!project) return null;
+    if (completed === true) project.completedAt = project.completedAt || new Date().toISOString();
+    else delete project.completedAt;
+    await saveProjects(list);
+    return project;
+  });
+}
+
 export function listProjects(): Promise<Project[]> {
   return readProjects();
 }

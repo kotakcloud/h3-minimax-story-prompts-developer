@@ -291,6 +291,7 @@ function asStory(value: unknown, fallbackId: string): Story {
     h3Tips: raw.h3Tips !== false,
     aiModel: typeof raw.aiModel === "string" ? raw.aiModel : "",
     archived: raw.archived === true,
+    completedAt: typeof raw.completedAt === "string" && raw.completedAt ? raw.completedAt : undefined,
     imported: raw.imported && typeof raw.imported === "object" ? (raw.imported as Story["imported"]) : null,
     gridFeed: raw.gridFeed === "panels" ? "panels" : "whole",
     frames: Array.isArray(raw.frames) ? (raw.frames as Story["frames"]) : [],
@@ -315,6 +316,7 @@ function toSummary(story: Story): StorySummary {
     frameCount: story.frames.length,
     segmentCount: story.segments.length,
     archived: story.archived,
+    ...(story.completedAt ? { completedAt: story.completedAt } : {}),
     imported: story.imported !== null,
     storyType: story.storyType,
     projectId: story.projectId,
@@ -414,6 +416,7 @@ export async function duplicateStory(
     comparisons: [],
     joins: undefined,
     archived: false,
+    completedAt: undefined,
     createdAt: now,
     updatedAt: now,
   };
@@ -481,8 +484,9 @@ export async function updateStory(id: string, patch: Partial<Story>): Promise<St
   delete rest.createdAt;
   // The story's number is given by the server only.
   delete rest.code;
-  // Only setArchived changes this, so an open editor's autosave cannot unarchive a story.
+  // Only setArchived / setCompleted change these, so an open editor's autosave cannot undo them.
   delete rest.archived;
+  delete rest.completedAt;
   // Only setProject moves a story, so a page left open on it cannot move it back.
   delete rest.projectId;
   // Only setNote writes the note, so a page left open on the story cannot overwrite it.
@@ -543,6 +547,13 @@ export async function setArchived(id: string, archived: boolean): Promise<Story 
   const current = await readStory(id);
   if (!current) return null;
   return writeStory({ ...current, archived }, { touch: false });
+}
+
+// Marks a story complete (now) or open again; like archiving it keeps updatedAt and its place in the list.
+export async function setCompleted(id: string, completed: boolean): Promise<Story | null> {
+  const current = await readStory(id);
+  if (!current) return null;
+  return writeStory({ ...current, completedAt: completed ? current.completedAt || new Date().toISOString() : undefined }, { touch: false });
 }
 
 // The story list's note; it does not count as an edit, so the story keeps its place in the list.

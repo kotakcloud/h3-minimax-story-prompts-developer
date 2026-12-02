@@ -1,10 +1,11 @@
 import { NextResponse } from "next/server";
-import { renameProject, setProjectArchived, setProjectCharacters, setProjectSeed } from "@/lib/project-store";
+import { renameProject, setProjectArchived, setProjectCharacters, setProjectCompleted, setProjectSeed } from "@/lib/project-store";
 
 type RouteContext = { params: Promise<{ id: string }> };
 
 // PATCH { name } renames the project; { characterText } saves its character designs and the cards read from them;
-// { videoSeed } sets the video seed new stories start with (null = none); { archived } archives or brings it back.
+// { videoSeed } sets the video seed new stories start with (null = none); { archived } archives or brings it back;
+// { completed } marks it complete or open again.
 export async function PATCH(request: Request, context: RouteContext) {
   const { id } = await context.params;
   try {
@@ -13,9 +14,12 @@ export async function PATCH(request: Request, context: RouteContext) {
       characterText?: unknown;
       videoSeed?: unknown;
       archived?: unknown;
+      completed?: unknown;
     };
     const project =
-      body.archived !== undefined
+      body.completed !== undefined
+        ? await setProjectCompleted(id, body.completed)
+        : body.archived !== undefined
         ? await setProjectArchived(id, body.archived)
         : body.videoSeed !== undefined
         ? await setProjectSeed(id, body.videoSeed)

@@ -527,6 +527,14 @@ one last changed, and its character list and video seed if it has them. Click a 
 (next to Rename) folds the open project away: it moves to *Archived projects (N)*, where it can be opened or
 **Unarchive**d; its stories stay as they are. "unknown" cannot be archived (new stories without a project go there).
 
+**Mark complete** works the same way for finished work: the project gets a green "✓ completed" tag and moves to
+*Completed projects (N)* (open it from there, or **Reopen**); **Mark not complete** brings it back. Each story has a ✓
+button next to Archive: a completed story leaves the open list for the **Completed (N)** tab (tabs Open / Completed /
+Archived above the list) and shows "✓ Completed <date>". Marking complete keeps the story's Updated date and place, and
+an open editor's autosave cannot undo it. An archived story shows only under Archived, even if it was completed. API:
+`POST /api/stories/<id>/complete {completed}`, `PATCH /api/projects/<id> {completed}`; stories and projects carry
+`completedAt`.
+
 ### Project video seed
 
 Under the project buttons, **Video seed** sets the seed new stories in the project start with (Enter or leaving the box

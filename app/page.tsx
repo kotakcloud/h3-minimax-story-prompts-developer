@@ -62,7 +62,8 @@ export default function Home() {
   const [stories, setStories] = useState<StorySummary[]>([]);
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
-  const [showArchived, setShowArchived] = useState(false);
+  // Which stories the list shows: the open ones, the completed ones, or the archived ones.
+  const [listView, setListView] = useState<"open" | "completed" | "archived">("open");
   const [storyType, setStoryType] = useState<StoryType>("type-1");
   const [projects, setProjects] = useState<Project[]>([]);
   const [projectId, setProjectId] = useState(startingProject);
@@ -92,13 +93,15 @@ export default function Home() {
 
   const [showArchivedProjects, setShowArchivedProjects] = useState(false);
   const archivedProjects = projects.filter((item) => item.archived);
+  const [showCompletedProjects, setShowCompletedProjects] = useState(false);
+  const completedProjects = projects.filter((item) => item.completedAt && !item.archived);
   // A project that no longer exists (or none chosen yet) falls back to the first one.
   const project = projects.find((item) => item.id === projectId) || projects[0];
   const activeProjectId = project?.id || DEFAULT_PROJECT_ID;
 
   function openProject(id: string) {
     setProjectId(id);
-    setShowArchived(false);
+    setListView("open");
     window.history.replaceState(null, "", `/?project=${encodeURIComponent(id)}`);
     try {
       window.localStorage.setItem(LAST_PROJECT_KEY, id);
@@ -148,6 +151,21 @@ export default function Home() {
     setProjects(next);
     // An archived project closes: the first project still shown opens instead.
     if (archived && id === activeProjectId) openProject(next.find((item) => !item.archived)?.id || DEFAULT_PROJECT_ID);
+  }
+
+  async function completeProject(id: string, completed: boolean) {
+    setError("");
+    const response = await request(`/api/projects/${encodeURIComponent(id)}`, {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ completed }),
+    });
+    const data = await response.json();
+    if (!response.ok) {
+      setError(data.error || "Could not mark the project complete.");
+      return;
+    }
+    setProjects((list) => list.map((item) => (item.id === id ? data.project : item)));
   }
 
   async function saveProjectSeed(id: string, videoSeed: number | null) {
@@ -243,6 +261,21 @@ export default function Home() {
     setStories((current) => current.map((story) => (story.id === id ? { ...story, archived } : story)));
   }
 
+  async function setCompleted(id: string, completed: boolean) {
+    setError("");
+    const response = await request(`/api/stories/${id}/complete`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ completed }),
+    });
+    const data = await response.json();
+    if (!response.ok) {
+      setError(data.error || "Could not mark the story complete.");
+      return;
+    }
+    setStories((current) => current.map((story) => (story.id === id ? { ...story, completedAt: data.completedAt || undefined } : story)));
+  }
+
   // Copy without the generated videos; the copy shows up at the top of the list.
   async function duplicate(id: string, upTo: StoryStep) {
     setError("");
@@ -286,8 +319,11 @@ export default function Home() {
   }
 
   const inProject = stories.filter((story) => story.projectId === activeProjectId);
+  // Archived wins: an archived story shows only under Archived, even when it was completed.
+  const viewOf = (story: StorySummary) => (story.archived ? "archived" : story.completedAt ? "completed" : "open");
   const archivedCount = inProject.filter((story) => story.archived).length;
-  const visible = inProject.filter((story) => story.archived === showArchived);
+  const completedCount = inProject.filter((story) => viewOf(story) === "completed").length;
+  const visible = inProject.filter((story) => viewOf(story) === listView);
   const countIn = (id: string) => stories.filter((story) => story.projectId === id && !story.archived).length;
 
   return (
@@ -301,7 +337,7 @@ export default function Home() {
         </p>
         <div className="mt-4 grid gap-2 sm:grid-cols-2 lg:grid-cols-3">
           {projects
-            .filter((item) => !item.archived || item.id === activeProjectId)
+            .filter((item) => (!item.archived && !item.completedAt) || item.id === activeProjectId)
             .map((item) => (
               <ProjectCard
                 key={item.id}
@@ -371,19 +407,64 @@ export default function Home() {
                   {project.archived ? "Unarchive" : "Archive"}
                 </button>
               )}
-              {archivedProjects.length > 0 && (
+              {project && project.id !== DEFAULT_PROJECT_ID && (
                 <button
                   type="button"
-                  onClick={() => setShowArchivedProjects(!showArchivedProjects)}
-                  aria-expanded={showArchivedProjects}
-                  className="ml-auto px-2 py-1.5 text-sm text-muted hover:text-foreground"
+                  onClick={() => void completeProject(project.id, !project.completedAt)}
+                  title={
+                    project.completedAt
+                      ? `Completed ${formatDate(project.completedAt)}. Mark it open again (back in the main list)`
+                      : "Mark this project complete: it folds under Completed projects; its stories stay as they are"
+                  }
+                  className="px-2 py-1.5 text-sm text-muted underline-offset-2 hover:text-foreground hover:underline"
                 >
-                  {showArchivedProjects ? "▾" : "▸"} Archived projects ({archivedProjects.length})
+                  {project.completedAt ? "Mark not complete" : "Mark complete"}
                 </button>
               )}
+              <span className="ml-auto flex flex-wrap items-center gap-1">
+                {completedProjects.length > 0 && (
+                  <button
+                    type="button"
+                    onClick={() => setShowCompletedProjects(!showCompletedProjects)}
+                    aria-expanded={showCompletedProjects}
+                    className="px-2 py-1.5 text-sm text-muted hover:text-foreground"
+                  >
+                    {showCompletedProjects ? "▾" : "▸"} Completed projects ({completedProjects.length})
+                  </button>
+                )}
+                {archivedProjects.length > 0 && (
+                  <button
+                    type="button"
+                    onClick={() => setShowArchivedProjects(!showArchivedProjects)}
+                    aria-expanded={showArchivedProjects}
+                    className="px-2 py-1.5 text-sm text-muted hover:text-foreground"
+                  >
+                    {showArchivedProjects ? "▾" : "▸"} Archived projects ({archivedProjects.length})
+                  </button>
+                )}
+              </span>
             </>
           )}
         </div>
+        {showCompletedProjects && completedProjects.length > 0 && (
+          <div className="mt-2 flex flex-wrap gap-2">
+            {completedProjects.map((item) => (
+              <span key={item.id} className="flex items-center gap-1 rounded-full border border-emerald-700/60 px-3 py-1 text-sm text-muted">
+                <button
+                  type="button"
+                  onClick={() => openProject(item.id)}
+                  title={`Completed ${formatDate(item.completedAt || "")}`}
+                  className="hover:text-foreground"
+                >
+                  <span className="text-emerald-400">✓</span> {item.name} <span className="text-xs opacity-70">{countIn(item.id)}</span>
+                </button>
+                <button type="button" onClick={() => void completeProject(item.id, false)} className="ml-1 text-xs text-accent hover:underline">
+                  Reopen
+                </button>
+              </span>
+            ))}
+          </div>
+        )}
         {showArchivedProjects && archivedProjects.length > 0 && (
           <div className="mt-2 flex flex-wrap gap-2">
             {archivedProjects.map((item) => (
@@ -475,25 +556,40 @@ export default function Home() {
         </p>
       )}
 
-      {archivedCount > 0 && (
-        <div className="mb-4 flex justify-end">
-          <button
-            type="button"
-            onClick={() => setShowArchived((show) => !show)}
-            className="rounded-full border border-line px-4 py-1.5 text-sm text-muted"
-          >
-            {showArchived ? "Back to stories" : `Archived (${archivedCount})`}
-          </button>
+      {(archivedCount > 0 || completedCount > 0) && (
+        <div className="mb-4 flex flex-wrap justify-end gap-2" role="tablist" aria-label="Which stories">
+          {(
+            [
+              ["open", `Open (${inProject.length - archivedCount - completedCount})`],
+              ...(completedCount > 0 || listView === "completed" ? [["completed", `Completed (${completedCount})`]] : []),
+              ...(archivedCount > 0 || listView === "archived" ? [["archived", `Archived (${archivedCount})`]] : []),
+            ] as [typeof listView, string][]
+          ).map(([view, label]) => (
+            <button
+              key={view}
+              type="button"
+              role="tab"
+              aria-selected={listView === view}
+              onClick={() => setListView(view)}
+              className={`rounded-full border px-4 py-1.5 text-sm ${
+                listView === view ? "border-accent text-foreground" : "border-line text-muted hover:text-foreground"
+              }`}
+            >
+              {label}
+            </button>
+          ))}
         </div>
       )}
 
       {visible.length === 0 ? (
         <p className="text-sm text-muted">
-          {showArchived
+          {listView === "archived"
             ? "No archived stories."
-            : inProject.length > 0
-              ? "All stories in this project are archived."
-              : "No stories in this project yet. Create one with the + button to start a gist."}
+            : listView === "completed"
+              ? "No completed stories."
+              : inProject.length > 0
+                ? "All stories in this project are completed or archived."
+                : "No stories in this project yet. Create one with the + button to start a gist."}
         </p>
       ) : (
         <ul className="space-y-3">
@@ -533,6 +629,14 @@ export default function Home() {
                   <span title={story.createdAt}>Created {formatDate(story.createdAt)}</span>
                   {" · "}
                   <span title={story.updatedAt}>Updated {formatDate(story.updatedAt)}</span>
+                  {story.completedAt && (
+                    <>
+                      {" · "}
+                      <span className="text-emerald-400" title={story.completedAt}>
+                        ✓ Completed {formatDate(story.completedAt)}
+                      </span>
+                    </>
+                  )}
                 </p>
               </div>
               <div className="flex flex-wrap items-center gap-2">
@@ -569,6 +673,17 @@ export default function Home() {
                   imported={story.imported}
                   onDuplicate={(upTo) => void duplicate(story.id, upTo)}
                 />
+                <IconButton
+                  label={story.completedAt ? "Mark not complete (back to the open stories)" : "Mark complete"}
+                  onClick={() => void setCompleted(story.id, !story.completedAt)}
+                  className={
+                    story.completedAt
+                      ? "inline-flex h-9 w-9 cursor-pointer items-center justify-center rounded-full border border-emerald-600 bg-emerald-900/40 text-emerald-300"
+                      : undefined
+                  }
+                >
+                  {Icons.check}
+                </IconButton>
                 <IconButton
                   label={story.archived ? "Unarchive" : "Archive"}
                   onClick={() => setArchived(story.id, !story.archived)}
