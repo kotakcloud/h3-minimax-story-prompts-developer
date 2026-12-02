@@ -239,7 +239,7 @@ export default function Home() {
       });
       const data = await response.json();
       if (!response.ok) throw new Error(data.error || "Could not create a story.");
-      router.push(storyPath(data.story.id, "gist"));
+      router.push(storyPath(data.story, "gist"));
     } catch (err) {
       setError(err instanceof Error ? err.message : "Could not create a story.");
       setBusy(false);
@@ -576,7 +576,7 @@ export default function Home() {
             >
               <div className="flex min-w-0 flex-1 flex-col gap-3">
               <div className="min-w-0">
-                <Link href={storyPath(story.id, story.step)} className="block truncate text-base font-medium">
+                <Link href={storyPath(story, story.step)} className="block truncate text-base font-medium">
                   {story.title}
                 </Link>
                 <p className="truncate text-xs text-accent/80" title={story.aiModel || "The .env default model"}>
@@ -635,13 +635,13 @@ export default function Home() {
                   </select>
                 )}
                 <IconLink
-                  href={storyPath(story.id, story.step)}
+                  href={storyPath(story, story.step)}
                   label="Open"
                   className="inline-flex h-9 w-9 cursor-pointer items-center justify-center rounded-full bg-foreground text-background"
                 >
                   {Icons.open}
                 </IconLink>
-                <IconLink href={storyPath(story.id, story.step)} label="Open in new tab" target="_blank">
+                <IconLink href={storyPath(story, story.step)} label="Open in new tab" target="_blank">
                   {Icons.external}
                 </IconLink>
                 <DuplicateStory

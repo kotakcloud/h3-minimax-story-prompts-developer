@@ -63,12 +63,12 @@ export function VideoQueueTicker() {
   return (
     <div className="flex min-w-0 flex-1 items-center gap-2 overflow-x-auto py-1 text-xs [scrollbar-width:none]" aria-label="Videos in progress">
       {videos.map((video) => {
-        const here = pathname?.startsWith(`/stories/${video.storyId}/`);
+        const here = [video.storyId, video.code].some((ref) => ref && pathname?.startsWith(`/stories/${ref}/`));
         const running = video.status === "running";
         return (
           <Link
             key={video.runId}
-            href={`/stories/${video.storyId}/video`}
+            href={`/stories/${video.code || video.storyId}/video`}
             title={`${video.title}${video.code ? ` (#${video.code})` : ""}\n${
               running
                 ? `Running: ${video.segmentsDone}/${video.segmentCount} segments${video.runningSince ? `, for ${elapsed(video.runningSince, now)}` : ""}`

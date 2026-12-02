@@ -132,7 +132,7 @@ export function h3Tools(api: Api): McpTool[] {
     code: story.code,
     title: story.title,
     step: story.step,
-    url: `/stories/${story.id}/${story.step}`,
+    url: `/stories/${story.code || story.id}/${story.step}`,
   });
 
   async function runStep(args: Record<string, unknown>) {
@@ -463,7 +463,7 @@ export function h3Tools(api: Api): McpTool[] {
     await save(latest, { videos: [run, ...latest.videos], step: "video" }, "video");
     return {
       ...runSummary(run),
-      story: { id: story.id, code: story.code, title: story.title, url: `http://localhost:38217/stories/${story.id}/video` },
+      story: { id: story.id, code: story.code, title: story.title, url: `http://localhost:38217/stories/${story.code || story.id}/video` },
       next: `Follow it with h3_video_status {id, runId: "${run.id}", wait: up to 1800} until status is done.`,
     };
   }

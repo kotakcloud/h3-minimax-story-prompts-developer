@@ -162,7 +162,7 @@ export function reviewReport(
   const lines: string[] = [
     `# Video review: #${story.code || story.id} "${story.title}"`,
     "",
-    `- Story: H3 Story Prompt Workshop, id ${story.id} (http://localhost:38217/stories/${story.id}/video)`,
+    `- Story: H3 Story Prompt Workshop, id ${story.id} (http://localhost:38217/stories/${story.code || story.id}/video)`,
     run
       ? `- Take: take id ${run.id} · ${run.ultraFast ? "ULTRA FAST" : run.devMode ? "DEV" : "FULL"} · seed ${run.seed}${run.aspectRatio ? ` · ${run.aspectRatio.split(" ")[0]}` : ""} · ${run.segmentCount} segments · started ${when(run.createdAt)}, finished ${when(run.finishedAt)}`
       : `- Take: ${runId}`,

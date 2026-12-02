@@ -1,5 +1,5 @@
 import { redirect } from "next/navigation";
-import { readStory } from "@/lib/story-store";
+import { readStoryByRef } from "@/lib/story-store";
 import { storyPath } from "@/lib/types";
 
 export default async function StoryIndexPage({
@@ -7,7 +7,7 @@ export default async function StoryIndexPage({
 }: {
   params: Promise<{ id: string }>;
 }) {
-  const { id } = await params;
-  const story = await readStory(id);
-  redirect(storyPath(id, story?.step || "gist"));
+  const { id: ref } = await params;
+  const story = await readStoryByRef(ref);
+  redirect(storyPath(story || ref, story?.step || "gist"));
 }

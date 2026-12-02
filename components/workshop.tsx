@@ -946,7 +946,7 @@ export function Workshop({
       });
       const data = await response.json();
       if (!response.ok) throw new Error(data.error || "Could not create the new story.");
-      router.push(storyPath(data.story.id, "prompts"));
+      router.push(storyPath(data.story, "prompts"));
     } catch (err) {
       setError(err instanceof Error ? err.message : "Could not create the new story.");
     }
@@ -1016,7 +1016,7 @@ export function Workshop({
     if (story && story.step !== next) {
       patchStory({ step: next });
     }
-    router.push(storyPath(storyId, next));
+    router.push(storyPath(storyRef.current || storyId, next));
   }
 
   async function runAnalyze(): Promise<Story | null> {
@@ -1783,7 +1783,7 @@ The file stays in ComfyUI output: ${run.video.subfolder}\${run.video.filename}` 
     const autoRun = ended.find((run) => run?.status === "done" && run.video && (run.autoPlay || run.autoPlayPip));
     if (autoRun) {
       setAutoStartRun({ id: autoRun.id, mode: autoRun.autoPlayPip ? "pip" : "play" });
-      if (stepRef.current !== "video") router.push(storyPath(storyId, "video"));
+      if (stepRef.current !== "video") router.push(storyPath(storyRef.current || storyId, "video"));
     }
     // A video with its hibernate tick ended (not cancelled): hibernate once nothing else is in progress.
     const ticked = readHibernateRuns(storyId);
@@ -2619,7 +2619,7 @@ The file stays in ComfyUI output: ${run.video.subfolder}\${run.video.filename}` 
           } catch {
             // It opens the usual way (open).
           }
-          router.push(storyPath(storyId, "video"));
+          router.push(storyPath(storyRef.current || storyId, "video"));
         }
       }
     } catch (err) {
@@ -3505,7 +3505,7 @@ ${text}`)) return;
       } catch {
         throw new Error(`The copy was made (#${data.story.code}), but the browser blocked handing the prompts to it. Import the file there.`);
       }
-      router.push(storyPath(data.story.id, "prompts"));
+      router.push(storyPath(data.story, "prompts"));
     } catch (err) {
       setError(err instanceof Error ? err.message : "Could not create the copy.");
     }
@@ -3554,7 +3554,7 @@ ${text}`)) return;
       } catch {
         // Only the note is lost.
       }
-      router.push(storyPath(data.story.id, "prompts"));
+      router.push(storyPath(data.story, "prompts"));
     } catch (err) {
       setError(err instanceof Error ? err.message : "Could not import the new cut.");
     } finally {
@@ -3668,7 +3668,7 @@ ${text}`)) return;
                 .map((item) => (
                 <li key={item.id} className="flex items-center gap-2">
                   <Link
-                    href={storyPath(item.id, item.step)}
+                    href={storyPath(item, item.step)}
                     // The note written in the story list, shown on hover.
                     title={item.note.trim() ? `${item.title}\n\nNote: ${item.note.trim()}` : undefined}
                     className={`block min-w-0 flex-1 truncate rounded-md px-2 py-1 text-sm ${
@@ -3687,7 +3687,7 @@ ${text}`)) return;
                   <IconButton
                     label="Open in new tab"
                     className="inline-flex h-7 w-7 items-center justify-center rounded-full text-muted hover:text-foreground"
-                    onClick={() => window.open(storyPath(item.id, item.step), "_blank", "noopener,noreferrer")}
+                    onClick={() => window.open(storyPath(item, item.step), "_blank", "noopener,noreferrer")}
                   >
                     {Icons.external}
                   </IconButton>

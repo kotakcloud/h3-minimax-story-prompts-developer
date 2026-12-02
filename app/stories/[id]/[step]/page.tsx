@@ -1,23 +1,22 @@
 import { notFound, redirect } from "next/navigation";
 import { Workshop } from "@/components/workshop";
-import { readStory } from "@/lib/story-store";
+import { readStoryByRef } from "@/lib/story-store";
 import { isStoryStep, storyPath, storySteps } from "@/lib/types";
 
+// The address names the story by its number (/stories/10078/video); an old address with the id redirects to it.
 export default async function StoryStepPage({
   params,
 }: {
   params: Promise<{ id: string; step: string }>;
 }) {
-  const { id, step } = await params;
-  if (!isStoryStep(step)) {
-    const story = await readStory(id);
-    redirect(storyPath(id, story?.step || "gist"));
-  }
-  const story = await readStory(id);
+  const { id: ref, step } = await params;
+  const story = await readStoryByRef(ref);
+  if (!isStoryStep(step)) redirect(storyPath(story || ref, story?.step || "gist"));
   if (!story) notFound();
   // Imported stories only have the Video step.
-  if (story.imported && step !== "video") redirect(storyPath(id, "video"));
+  if (story.imported && step !== "video") redirect(storyPath(story, "video"));
   // type-1 stories have no Cast or Export step (an old link to Export opens the Video step).
-  if (!storySteps(story).includes(step)) redirect(storyPath(id, step === "export" ? "video" : "image"));
-  return <Workshop storyId={id} step={step} />;
+  if (!storySteps(story).includes(step)) redirect(storyPath(story, step === "export" ? "video" : "image"));
+  if (story.code && ref !== story.code) redirect(storyPath(story, step));
+  return <Workshop storyId={story.id} step={step} />;
 }

@@ -546,6 +546,9 @@ its own seed on the Video step, where **Use project seed (N)** shows when it dif
 project's seed to every story already in it, for their next videos (videos already made keep theirs). Close the stories'
 pages first: a page left open saves its own settings back.
 
+Story addresses use the story number: `/stories/10081/video` (the tab title reads `<project> | #10081 | H3 Story
+Prompt Workshop`). An old address with the story's id (`/stories/<uuid>/<step>`) redirects to the number.
+
 ### Project characters
 
 Under the project buttons, **Characters of <project>** takes the project's character designs: paste them, and every

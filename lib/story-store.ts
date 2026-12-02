@@ -351,6 +351,12 @@ export async function listStories(): Promise<StorySummary[]> {
   return stories.map(toSummary).sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
 }
 
+// A story by its number (from an address like /stories/10078/video) or by its id.
+export async function readStoryByRef(ref: string): Promise<Story | null> {
+  if (/^\d{1,9}$/.test(ref)) return (await readAllStories()).find((story) => story.code === ref) || null;
+  return readStory(ref);
+}
+
 export async function readStory(id: string): Promise<Story | null> {
   await ensureDir();
   try {

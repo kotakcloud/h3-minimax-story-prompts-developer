@@ -603,6 +603,7 @@ export function isStoryStep(value: string): value is StoryStep {
   return STORY_STEPS.includes(value as StoryStep);
 }
 
-export function storyPath(id: string, step: StoryStep): string {
-  return `/stories/${id}/${step}`;
+// A story's page. The address shows its number (/stories/10078/video) when known; a bare id or number also works.
+export function storyPath(ref: string | { id: string; code?: string }, step: StoryStep): string {
+  return `/stories/${typeof ref === "string" ? ref : ref.code || ref.id}/${step}`;
 }

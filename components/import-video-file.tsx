@@ -33,7 +33,7 @@ export function ImportVideoFile({
       });
       const data = await response.json();
       if (!response.ok) throw new Error(data.error || "Could not import the file.");
-      router.push(storyPath(data.story.id, "video"));
+      router.push(storyPath(data.story, "video"));
     } catch (err) {
       onError(err instanceof Error ? err.message : "Could not import the file.");
       setBusy(false);
