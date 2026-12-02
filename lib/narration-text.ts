@@ -33,7 +33,7 @@ export function narrationLines(segments: PromptSegment[], ids: string[]): Narrat
     parseDialogue(segment.prompt)
       .filter((line) => isNarratorLine(line.speakers, ids))
       .map((line) => {
-        const tone = deliveryOf(segment.prompt, line.text);
+        const tone = deliveryOf(segment.prompt, line.text) || subjectDelivery(segment.prompt, ids);
         return {
           segment: index + 1,
           at: line.start ?? 0.5,
@@ -63,6 +63,18 @@ export function deliveryOf(prompt: string, text: string): string {
   return [clean(manner), clean(voice)].filter(Boolean).join("; ").slice(0, 200);
 }
 
+// The narrator's voice as its subject definition gives it: "<Subject 7> is Narrator, strictly off-screen voiceover in a
+// warm, clear, expressive Indian storyteller baritone, never seen on screen." gives "warm, clear, expressive Indian
+// storyteller baritone".
+export function subjectDelivery(prompt: string, ids: string[]): string {
+  for (const id of ids) {
+    const line = prompt.split("\n").find((entry) => entry.trim().startsWith(`<Subject ${id.slice(1)}>`));
+    const voice = line?.match(/\b(?:voice-?over|voice) (?:in|with) (?:a |an )?([^.]*?)(?:,\s*(?:never|always|not)\b|\.|$)/i)?.[1];
+    if (voice) return voice.trim().slice(0, 200);
+  }
+  return "";
+}
+
 const TIME = String.raw`\d{2}:\d{2}(?:\.\d{1,3})?`;
 const SPOKEN = /<d>[\s\S]*?<\/d>/g;
 // Sentences that only frame the narration ("During the voiceover, …" keeps its action, the frame goes).
@@ -71,6 +83,24 @@ const LEAD_INS = [
 ];
 const NARRATION_PHRASE = /,?\s*\b(?:as|while|when) (?:the )?(?:off-?screen )?(?:narrator|narration|voice-?over)\b[^,.;:]*/gi;
 const MENTIONS = /narrat|voice-?over/i;
+
+// Phrases that tie the action to the narrator by its id: "While S7 speaks, Mistri saws…", "…, as <Subject 7> narrates".
+function idPhrases(ids: string[]): RegExp[] {
+  if (!ids.length) return [];
+  const who = ids.flatMap((id) => [id, `<Subject ${id.slice(1)}>`]).join("|");
+  const verb = String.raw`(?:speaks|narrates|talks|is speaking|is narrating|says it)`;
+  return [
+    new RegExp(String.raw`^(?:while|as|when) (?:the narrator )?\(?(?:${who})\)? ${verb}\b[^,]*,\s*`, "i"),
+    new RegExp(String.raw`,?\s*\b(?:while|as|when) (?:the narrator )?\(?(?:${who})\)? ${verb}\b[^,.;:]*`, "gi"),
+  ];
+}
+
+function withoutNarratorPhrases(text: string, ids: string[]): string {
+  let rest = text;
+  for (const lead of LEAD_INS) rest = rest.replace(lead, "");
+  for (const pattern of idPhrases(ids)) rest = rest.replace(pattern, "");
+  return rest.replace(NARRATION_PHRASE, "");
+}
 
 function sentences(text: string): string[] {
   // Spoken lines may hold their own full stops: keep them whole while splitting.
@@ -102,9 +132,7 @@ function stripTimelineLine(line: string, ids: string[]): string | null {
       finishedBy = finish[1];
       continue;
     }
-    let rest = sentence;
-    for (const lead of LEAD_INS) rest = rest.replace(lead, "");
-    rest = rest.replace(NARRATION_PHRASE, "");
+    const rest = withoutNarratorPhrases(sentence, ids);
     if (rest.trim()) keep.push(capitalise(rest.trim()));
   }
   const start = prefix ? prefix[1] || prefix[2] : "";
@@ -120,11 +148,12 @@ function stripTimelineLine(line: string, ids: string[]): string | null {
 }
 
 // Any other line: phrases that tie the action to the narration ("As the narration speaks, Elias …") go.
-function stripMentions(line: string): string {
+function stripMentions(line: string, ids: string[]): string {
   const prefix = line.match(new RegExp(`^\\s*(?:At ${TIME}|${TIME}\\s*-\\s*${TIME}):\\s*`))?.[0] || "";
-  let rest = line.slice(prefix.length);
-  for (const lead of LEAD_INS) rest = rest.replace(lead, "");
-  rest = rest.replace(NARRATION_PHRASE, "");
+  // Sentences about the narrator itself ("Off-screen Narrator introduces the scene.") go whole.
+  const own = /^(?:the |an? )?(?:off-?screen )?(?:narrator|voice-?over)\b/i;
+  const body = sentences(line.slice(prefix.length)).filter((sentence) => !own.test(sentence.trim())).join(" ");
+  const rest = withoutNarratorPhrases(body, ids);
   return prefix + (prefix ? capitalise(rest) : rest);
 }
 
@@ -151,10 +180,12 @@ export function stripNarrator(prompt: string, ids: string[]): StrippedPrompt {
     if (heading && /^(subject_definitions|summary|retention_analysis|detailed_description|overall_soundscape|non_diegetic_music)$/i.test(heading[1])) {
       section = heading[1].toLowerCase();
     }
+    // The narrator's own subject definition and retention line go: a voice defined in the prompt invites H3 to speak.
+    if (ids.some((id) => line.trim().startsWith(`<Subject ${id.slice(1)}>`))) return null;
     if (/<d>/.test(line) && parseDialogue(line).some((spoken) => isNarratorLine(spoken.speakers, ids))) {
       return stripTimelineLine(line, ids);
     }
-    return section === "summary" || section === "detailed_description" ? stripMentions(line) : line;
+    return section === "summary" || section === "detailed_description" ? stripMentions(line, ids) : line;
   });
   let result = out.filter((line): line is string => line !== null).join("\n");
   const speechLeft = parseDialogue(result).length > 0;

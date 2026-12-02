@@ -28,9 +28,12 @@ type RouteContext = { params: Promise<{ id: string }> };
 
 // The prompt set narration lines come from: the one asked for, else the active one when it has narrator lines, else
 // the newest set that has them (a "no narrator" copy is usually the active one).
+// The active set is read from story.segments: hand edits change those in place, so the saved revision can be older.
 function sourceRevision(story: Story, revisionId?: string): PromptRevision | null {
   const ids = narratorIds(story.characters);
-  const revisions = storyRevisions(story);
+  const revisions = storyRevisions(story).map((revision) =>
+    revision.id === story.activeRevisionId ? { ...revision, segments: story.segments } : revision,
+  );
   if (revisionId) return revisions.find((revision) => revision.id === revisionId) || null;
   const active = revisions.find((revision) => revision.id === story.activeRevisionId);
   if (active && narrationLines(active.segments, ids).length) return active;
