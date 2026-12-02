@@ -440,9 +440,26 @@ export function NarrationPanel({
                 <button type="button" className={button} disabled={!changed || Boolean(busy)} onClick={() => void saveLines(lines)}>
                   {changed ? "Save lines" : "Lines saved"}
                 </button>
-                <button type="button" className={button} disabled={!needing.length || Boolean(busy) || !narration!.voiceId} onClick={() => void speak(needing)}>
-                  Speak {needing.length} line{needing.length === 1 ? "" : "s"}
-                </button>
+                {needing.length > 0 && (
+                  <button type="button" className={button} disabled={Boolean(busy) || !narration!.voiceId} onClick={() => void speak(needing)}>
+                    Speak {needing.length} line{needing.length === 1 ? "" : "s"}
+                  </button>
+                )}
+                {/* Every line again (a new take of the whole narration), also those already up to date. */}
+                {lines.length > 0 && needing.length < lines.length && (
+                  <button
+                    type="button"
+                    className={button}
+                    disabled={Boolean(busy) || !narration!.voiceId}
+                    title="Speak every line again, also the ones already spoken (their current audio is replaced)"
+                    onClick={() => {
+                      if (!window.confirm(`Speak all ${lines.length} lines again? Their current audio is replaced; mix again afterwards.`)) return;
+                      void speak(lines.map((line) => line.id));
+                    }}
+                  >
+                    Speak all {lines.length} again
+                  </button>
+                )}
                 {!narration!.voiceId && <span className="text-amber-300">Pick a narrator voice to speak the lines.</span>}
                 <span className="ml-auto flex items-center gap-2" title="When, what and in which tone to speak, with each line's max seconds: give it to any AI tool or person with TTS">
                   <span className="text-muted">Narration script</span>
