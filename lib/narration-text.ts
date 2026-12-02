@@ -1,0 +1,152 @@
+// Narration as a separate voice-over track (no AI involved, safe for the browser): which characters narrate, the
+// narration lines a prompt set has, and a copy of the prompts with the narrator taken out so H3 does not speak it.
+
+import { parseDialogue } from "./dialogue";
+import type { Character, PromptSegment } from "./types";
+
+export type NarrationSourceLine = {
+  // 1-based segment of the prompt set.
+  segment: number;
+  // Seconds after the segment starts (the prompt's "At 00:01.200"; 0.5 when it gives none).
+  at: number;
+  text: string;
+  language: string;
+  // The prompt's own end time for the line, when it has one.
+  end?: number;
+};
+
+const NARRATOR_NAME = /narrat|sutradhar|सूत्रधार|voice-?over/i;
+
+// The narrator's character ids: voice-only characters named like a narrator, else every voice-only character.
+export function narratorIds(characters: Character[]): string[] {
+  const voiceOnly = characters.filter((character) => character.voiceOnly);
+  const named = voiceOnly.filter((character) => NARRATOR_NAME.test(`${character.name} ${character.look}`));
+  return (named.length ? named : voiceOnly).map((character) => character.id);
+}
+
+const isNarratorLine = (speakers: string[], ids: string[]) => speakers.length > 0 && speakers.every((id) => ids.includes(id));
+
+export function narrationLines(segments: PromptSegment[], ids: string[]): NarrationSourceLine[] {
+  return segments.flatMap((segment, index) =>
+    parseDialogue(segment.prompt)
+      .filter((line) => isNarratorLine(line.speakers, ids))
+      .map((line) => ({
+        segment: index + 1,
+        at: line.start ?? 0.5,
+        text: line.text.replace(/\s+/g, " ").trim(),
+        language: line.language,
+        ...(line.end !== undefined ? { end: line.end } : {}),
+      })),
+  );
+}
+
+const TIME = String.raw`\d{2}:\d{2}(?:\.\d{1,3})?`;
+const SPOKEN = /<d>[\s\S]*?<\/d>/g;
+// Sentences that only frame the narration ("During the voiceover, …" keeps its action, the frame goes).
+const LEAD_INS = [
+  /^(?:as|while|during|throughout|over) (?:the|this|his|her) (?:whole |entire )?(?:narration|narrator|voice-?over)(?:'s)?(?: lines?)?(?: (?:speaks|continues|plays|runs))?,\s*/i,
+];
+const NARRATION_PHRASE = /,?\s*\b(?:as|while|when) (?:the )?(?:off-?screen )?(?:narrator|narration|voice-?over)\b[^,.;:]*/gi;
+const MENTIONS = /narrat|voice-?over/i;
+
+function sentences(text: string): string[] {
+  // Spoken lines may hold their own full stops: keep them whole while splitting.
+  const kept: string[] = [];
+  const masked = text.replace(SPOKEN, (match) => `\u0000${kept.push(match) - 1}\u0000`);
+  return masked
+    .split(/(?<=[.!?\u0000])\s+(?=[A-Z<(\u0000])/)
+    .map((part) => part.replace(/\u0000(\d+)\u0000/g, (_, index) => kept[Number(index)]))
+    .filter((part) => part.trim());
+}
+
+function capitalise(text: string): string {
+  return text.charAt(0).toUpperCase() + text.slice(1);
+}
+
+// One timeline line of a prompt without the narrator's speech: "At 00:01.200: <narrator says …> He finishes … by
+// 00:04.600. During the voiceover, Elias …" becomes "00:01.200-00:04.600: Elias …".
+function stripTimelineLine(line: string, ids: string[]): string | null {
+  const speakers = (sentence: string) => [...sentence.matchAll(/\((S\d+(?:\s*,\s*S\d+)*)\)/g)].flatMap((m) => m[1].split(/\s*,\s*/));
+  const prefix = line.match(new RegExp(`^\\s*(?:At (${TIME})|(${TIME})\\s*-\\s*(${TIME})):\\s*`));
+  const body = prefix ? line.slice(prefix[0].length) : line;
+  let finishedBy = "";
+  const keep: string[] = [];
+  for (const sentence of sentences(body)) {
+    const spoken = sentence.match(/<d>/);
+    if (spoken && isNarratorLine(speakers(sentence.slice(0, sentence.indexOf("<d>"))), ids)) continue;
+    const finish = sentence.match(new RegExp(`^(?:He|She|They|The narrator)\\b[^.]*\\bfinish\\w*\\b[^.]*\\bby (${TIME})`, "i"));
+    if (finish) {
+      finishedBy = finish[1];
+      continue;
+    }
+    let rest = sentence;
+    for (const lead of LEAD_INS) rest = rest.replace(lead, "");
+    rest = rest.replace(NARRATION_PHRASE, "");
+    if (rest.trim()) keep.push(capitalise(rest.trim()));
+  }
+  const start = prefix ? prefix[1] || prefix[2] : "";
+  const end = prefix ? prefix[3] || finishedBy : "";
+  // A moment that only held the narration: the timeline lines around it cover that time.
+  if (!keep.length && prefix) return null;
+  const text = keep.join(" ") || "No one speaks; the action carries on quietly.";
+  if (!prefix) return text;
+  return `${end ? `${start}-${end}` : `At ${start}`}: ${text}`;
+}
+
+// Any other line: phrases that tie the action to the narration ("As the narration speaks, Elias …") go.
+function stripMentions(line: string): string {
+  const prefix = line.match(new RegExp(`^\\s*(?:At ${TIME}|${TIME}\\s*-\\s*${TIME}):\\s*`))?.[0] || "";
+  let rest = line.slice(prefix.length);
+  for (const lead of LEAD_INS) rest = rest.replace(lead, "");
+  rest = rest.replace(NARRATION_PHRASE, "");
+  return prefix + (prefix ? capitalise(rest) : rest);
+}
+
+// The soundscape without the narrator: its narration sentences go; if no speech is left, it says so.
+function stripSoundscape(text: string, speechLeft: boolean): string {
+  const keep = sentences(text).filter((sentence) => !MENTIONS.test(sentence));
+  if (!speechLeft && !keep.some((sentence) => /no (?:spoken words|speech|dialogue)/i.test(sentence))) {
+    keep.push("There is no speech at all in this segment.");
+  }
+  return keep.join(" ");
+}
+
+export type StrippedPrompt = { prompt: string; removed: number; leftover: string[] };
+
+// A prompt without the narrator's lines (the visuals, camera, music and other speakers stay word for word).
+// leftover: narration words still in it, for a person to check.
+export function stripNarrator(prompt: string, ids: string[]): StrippedPrompt {
+  const before = parseDialogue(prompt).filter((line) => isNarratorLine(line.speakers, ids)).length;
+  if (before === 0) return { prompt, removed: 0, leftover: [] };
+  const lines = prompt.split("\n");
+  let section = "";
+  const out = lines.map((line) => {
+    const heading = line.match(/^([a-z_]+):\s*$/i) || line.match(/^([a-z_]+):/i);
+    if (heading && /^(subject_definitions|summary|retention_analysis|detailed_description|overall_soundscape|non_diegetic_music)$/i.test(heading[1])) {
+      section = heading[1].toLowerCase();
+    }
+    if (/<d>/.test(line) && parseDialogue(line).some((spoken) => isNarratorLine(spoken.speakers, ids))) {
+      return stripTimelineLine(line, ids);
+    }
+    return section === "summary" || section === "detailed_description" ? stripMentions(line) : line;
+  });
+  let result = out.filter((line): line is string => line !== null).join("\n");
+  const speechLeft = parseDialogue(result).length > 0;
+  result = result.replace(/(overall_soundscape:\s*\n?)([\s\S]*?)(\n\s*\n|\n(?=[a-z_]+:)|$)/i, (_, head, body, tail) =>
+    `${head}${stripSoundscape(body, speechLeft)}${tail}`,
+  );
+  const leftover = result
+    .split("\n")
+    .filter((line) => MENTIONS.test(line))
+    .map((line) => line.trim().slice(0, 160));
+  return { prompt: result, removed: before, leftover };
+}
+
+export function stripNarratorSegments(segments: PromptSegment[], ids: string[]) {
+  const results = segments.map((segment) => stripNarrator(segment.prompt, ids));
+  return {
+    segments: segments.map((segment, index) => ({ ...segment, prompt: results[index].prompt })),
+    removed: results.reduce((sum, result) => sum + result.removed, 0),
+    leftover: results.flatMap((result, index) => result.leftover.map((line) => `segment ${index + 1}: ${line}`)),
+  };
+}

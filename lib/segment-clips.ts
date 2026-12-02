@@ -33,7 +33,7 @@ const exists = (file: string) =>
   );
 
 // The take's file: straight from ComfyUI's output folder when the app knows it, else a copy fetched once over HTTP.
-async function sourceFile(storyId: string, runId: string, video: ComfyImage): Promise<string> {
+export async function sourceFile(storyId: string, runId: string, video: ComfyImage): Promise<string> {
   const local = await localOutputFile(video);
   if (local) return local;
   const cached = path.join(clipDir(storyId), `${runId}.source.mp4`);

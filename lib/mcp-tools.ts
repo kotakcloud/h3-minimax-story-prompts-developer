@@ -844,6 +844,100 @@ export function h3Tools(api: Api): McpTool[] {
       run: cancelVideo,
     },
     {
+      name: "h3_narration",
+      description: [
+        "Narration as a separate voice-over track (Video step › Narration) for a narration-driven story: the narrator is NOT",
+        "spoken by H3 but by a TTS engine in one narrator voice (IndicF5 for Hindi/Gujarati/other Indian languages, local",
+        "service my\\indic-tts on :49430; Qwen3-TTS in ComfyUI for English), then mixed over a take with the take's own sound",
+        "dipped under each line. Actions: get (default: lines, voices, engine status, narrator lines in the prompts);",
+        "pull (lines from the narrator's <d> lines in the prompts, with their timing); write {language, instructions?} (AI",
+        "writes lines into the gaps between the characters' dialogue: for stories whose prompts have no narrator); save",
+        "{voiceId?, engine?, speed?, duck?, gain?, lines?:[{id?, segment, at, text, language}]}; speak {ids?, force?} (TTS for",
+        "lines that need audio; ~10 s a line on the GPU, slower while ComfyUI renders); mix {runId} (default newest finished",
+        "take) -> mixed MP4 + narration-only WAV + SRT, with where each line landed; strip (new ACTIVE prompt set without the",
+        "narrator's lines, so the next render has no narrator: tell the owner to review it in the Prompts step). Voices:",
+        "voices lists the library; add_voice {name, language, text?, sample:\"S3\"} or {…, runId, start, end} makes one from",
+        "a voice sample or seconds of a take (text = what it says; Whisper writes it when missing). Ask the owner which",
+        "narrator voice to use when the library has none or several.",
+      ].join(" "),
+      inputSchema: {
+        type: "object",
+        properties: {
+          id: { type: "string" },
+          action: { type: "string", enum: ["get", "pull", "write", "save", "speak", "mix", "strip", "voices", "add_voice"] },
+          language: { type: "string" },
+          instructions: { type: "string" },
+          voiceId: { type: "string" },
+          engine: { type: "string", enum: ["auto", "indicf5", "qwen"] },
+          speed: { type: "number" },
+          duck: { type: "number", description: "dB the take's sound dips under the narration (default 10)" },
+          gain: { type: "number" },
+          lines: { type: "array", items: { type: "object" } },
+          ids: { type: "array", items: { type: "string" } },
+          force: { type: "boolean" },
+          runId: { type: "string" },
+          name: { type: "string" },
+          text: { type: "string" },
+          sample: { type: "string" },
+          start: { type: "number" },
+          end: { type: "number" },
+        },
+        required: ["id"],
+      },
+      run: async (args) => {
+        const story = await getStory(str(args, "id", true));
+        const action = str(args, "action") || "get";
+        const base = `/api/stories/${story.id}/narration`;
+        const call = (body: Record<string, unknown>) => api(base, { body, storyId: story.id, step: "video" });
+        const brief = (data: unknown) => {
+          const view = data as { narration: { lines: { id: string; segment: number; at: number; text: string; audio?: { seconds: number } ; needsAudio?: boolean }[]; mixes: unknown[] } & Record<string, unknown> } & Record<string, unknown>;
+          return {
+            ...view,
+            narration: {
+              ...view.narration,
+              lines: view.narration.lines.map((line) => ({
+                id: line.id, segment: line.segment, at: line.at, text: line.text, seconds: line.audio?.seconds ?? null, needsAudio: line.needsAudio,
+              })),
+            },
+            url: `/stories/${story.code || story.id}/video`,
+          };
+        };
+        if (action === "get") return brief(await api(base));
+        if (action === "voices") return api("/api/narration/voices");
+        if (action === "add_voice") {
+          return api("/api/narration/voices", {
+            body: {
+              name: str(args, "name") || "Narrator",
+              language: str(args, "language") || "Hindi",
+              text: str(args, "text"),
+              story: story.id,
+              ...(str(args, "sample") ? { sample: str(args, "sample") } : { runId: str(args, "runId"), start: Number(args.start), end: Number(args.end) }),
+            },
+          });
+        }
+        if (action === "mix") {
+          const runId = str(args, "runId") || story.videos.find((run) => run.status === "done" && run.video && run.durations?.length)?.id || "";
+          const data = (await call({ action: "mix", runId })) as { mix: { runId: string; file: string } };
+          const dir = path.join(process.cwd(), "data", "narration", story.id, "mixes");
+          return {
+            mix: data.mix,
+            files: {
+              video: path.join(dir, data.mix.file),
+              narrationOnly: path.join(dir, `${data.mix.runId}.narration.wav`),
+              subtitles: path.join(dir, `${data.mix.runId}.srt`),
+            },
+            url: `/api/narration/file?story=${encodeURIComponent(story.id)}&mix=${encodeURIComponent(data.mix.file)}`,
+          };
+        }
+        if (action === "strip") return call({ action: "strip" });
+        const body: Record<string, unknown> = { action };
+        for (const key of ["language", "instructions", "voiceId", "engine", "speed", "duck", "gain", "lines", "ids", "force"]) {
+          if (args[key] !== undefined) body[key] = args[key];
+        }
+        return brief(await call(body));
+      },
+    },
+    {
       name: "h3_cut_short",
       description: [
         "Cuts a YouTube Short out of a finished take of the whole story: segments from..to (1-based, whole segments, e.g. a",
@@ -1031,6 +1125,13 @@ Voice samples (one per character, given to every segment of new ref2va videos wh
   POST /api/voices  JSON {storyId, characterId: "S2", separate, source, clip:{runId, video, durations, index}, ranges:[{start,end}]}
                     or {…, take:{video}, ranges} · multipart storyId, characterId, separate ("1"), file   -> {sample}
                     then PATCH story.voiceSamples[characterId] = sample (and videoSettings.useVoiceSamples = true)
+
+Narration (separate voice-over track; use h3_narration, which wraps these)
+  GET  /api/stories/<id>/narration            {narration:{voiceId, engine, speed, duck, gain, lines, mixes}, voices, inPrompts, status}
+  POST /api/stories/<id>/narration            {action: save|pull|write|speak|place|mix|strip, …} · multipart {lineId, file} = own recording
+  GET/POST/PATCH/DELETE /api/narration/voices narrator voice library (POST multipart file | JSON {story, sample} | {story, runId, start, end})
+  GET  /api/narration/file?voice=… | ?story=…&line=… | ?story=…&mix=<runId>.mp4|.narration.wav|.srt (&download=1)
+  Engines: IndicF5 (Indian languages) = my\\indic-tts service on :49430; Qwen3-TTS (English…) in ComfyUI.
 
 Published versions (intro + video + outro, set in Settings)
   GET/PATCH /api/branding      intros, outros and options / {fadeIn:{on,seconds}, fadeOut:{on,seconds}, outroLoops:{landscape,portrait}}

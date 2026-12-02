@@ -37,6 +37,7 @@ import { FAST_ENGINE_STEPS, ULTRA_STEPS, VIDEO_ENGINES, engineInfo, fastStorySiz
 import { UpdateCommentDialog } from "@/components/update-comment-dialog";
 import { SegmentStudio, chosenTake, segmentTakes, takeLabel, type SegmentTake } from "@/components/segment-studio";
 import { VoiceSamples } from "@/components/voice-samples";
+import { NarrationPanel } from "@/components/narration-panel";
 import { RerenderDialog } from "@/components/rerender-dialog";
 import {
   isFastOrV2,
@@ -297,7 +298,7 @@ function runLabelLines(run: VideoRun, story: Story, letter: string): string[] {
   return [
     `${letter} · ${engineInfo(run.engine).short} · ${quality}`,
     [
-      setNumber > 0 ? `set ${setNumber}${revision?.language ? ` (${revision.language})` : ""}` : "set deleted",
+      setNumber > 0 ? `set ${setNumber}${revision?.language ? ` (${revision.language})` : ""}${revision?.variant ? ` (${revision.variant})` : ""}` : "set deleted",
       durations.length ? `${durations.reduce((sum, value) => sum + value, 0)} s` : "",
       rangeLabel(run),
       `seed ${run.seed}`,
@@ -2731,6 +2732,31 @@ The file stays in ComfyUI output: ${run.video.subfolder}\${run.video.filename}` 
     }
   }
 
+  // Narration as a separate track: a new active prompt set without the narrator's lines (made on the server), then
+  // the Prompts step opens on it for review.
+  async function stripNarrator() {
+    const current = storyRef.current;
+    if (!current) return;
+    if (!window.confirm("Make a new prompt set without the narrator's lines? The current set is kept; the new one becomes active.")) return;
+    setError("");
+    try {
+      await persist(current);
+      const response = await request(`/api/stories/${current.id}/narration`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ action: "strip" }),
+      });
+      const data = await response.json();
+      if (!response.ok) throw new Error(data.error || "Could not take the narrator out.");
+      if (data.leftover?.length) {
+        window.alert(`Narrator taken out of ${data.removed} lines. Check these spots in the Prompts step:\n\n${data.leftover.join("\n")}`);
+      }
+      window.location.assign(storyPath(current, "prompts"));
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Could not take the narrator out.");
+    }
+  }
+
   async function voiceFromUpload(characterId: string, file: File) {
     const current = storyRef.current;
     if (!current) return;
@@ -4957,6 +4983,7 @@ ${text}`)) return;
                                 {`Set ${number + 1} of ${revisions.length}`}
                                 {revision.createdAt ? ` · ${when(revision.createdAt)}` : ""}
                                 {revision.language ? ` · ${revision.language}` : ""}
+                                {revision.variant ? ` · ${revision.variant}` : ""}
                                 {number === revisions.length - 1 ? " · newest" : ""}
                               </option>
                             ))
@@ -5413,7 +5440,7 @@ ${text}`)) return;
               const seconds = story.segments.reduce((sum, segment) => sum + segment.duration, 0);
               const loras = settings.loras.filter((lora) => lora.enabled);
               const setIndex = revisions.findIndex((item) => item.id === activeRevisionId);
-              const language = revisions[setIndex]?.language;
+              const language = [revisions[setIndex]?.language, revisions[setIndex]?.variant].filter(Boolean).join(", ");
               return (
                 <div className="space-y-4 rounded-2xl border border-line bg-card p-5">
                   <div>
@@ -5586,6 +5613,8 @@ ${text}`)) return;
                       working={voiceWorking}
                     />
                   )}
+
+                  {!story.imported && story.segments.length > 0 && <NarrationPanel story={story} onStrip={stripNarrator} />}
 
                   {/* Side by side only when both halves have room (narrow windows stack them). */}
                   <div className={`mb-6 grid gap-5 ${videoFormOpen ? "xl:grid-cols-[minmax(0,1fr)_minmax(0,1fr)]" : ""}`}>

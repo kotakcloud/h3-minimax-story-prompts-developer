@@ -211,6 +211,31 @@ now, because a run takes a single reference image.
     and sound are not copied into the video. The take's details say which voices it used.
   - Shouted lines and laughs still come out higher than the sample; write their delivery as "booming, low, never
     shrill" if that matters.
+- **Narration** (card on the Video step): for a narration-driven story, the narrator as a separate voice-over track
+  instead of spoken by H3 (H3 invents the narrator's voice again in every segment and squeezes the line into the clip).
+  - **Lines**: *From the prompts* takes the narrator's `<d>` lines (a voice-only character named Narrator) with their
+    timing; *Write with AI* writes lines into the gaps between the characters' own lines (for prompts without a
+    narrator; language box + an optional note); *+ Line* by hand. Each line has a segment and the seconds after that
+    segment starts. Edit freely, then *Save lines*; a line whose text changed shows *out of date*.
+  - **Make prompts without narrator** (shown while the active prompt set still has narrator lines): a new active prompt
+    set with the narrator's lines taken out (visuals, camera and other speakers word for word; "During the voiceover,"
+    framing removed; the soundscape says no speech when none is left). Spots it could not clean are listed. Review it
+    in the Prompts step, then render. The set shows as "(no narrator)".
+  - **Narrator voice**: a shared library (`data/narration/voices/`), so a series keeps one narrator. *Add a voice…* from
+    a file, a character's voice sample, or seconds of a take: 4-12 s of clean speech, trimmed, mono. *Recording says*
+    is its transcript (Whisper writes it when left blank; fix wrong words, the engines follow it closely).
+  - **Engines** (*Auto* picks by the line's language): **IndicF5** for Hindi, Gujarati and 9 more Indian languages, in
+    the local Indic TTS service (`my\indic-tts\start.ps1`, port 49430, `INDIC_TTS_URL`); **Qwen3-TTS** in ComfyUI
+    for English and other languages (at the front of the queue, still after a running render). The header shows whether
+    each is ready. *Speak N lines* speaks the lines that need audio one by one (~10 s a line on the GPU); *Again* redoes
+    one; *Upload* uses your own recording. *Pace* changes the speed (0.7-1.4).
+  - **Mix narration** onto a finished take: each line starts at its segment's real cut point + its seconds; a line
+    that would overlap the one before waits for it (listed as "waited", shorten it or raise the pace); the take's own
+    sound dips by *Dip video sound* dB (default 10, 0.3 s ramps) under each line; the last frame holds when the
+    narration runs past the end. Downloads: the video, the narration alone (WAV, the result's full length, for an
+    outside editor) and subtitles (SRT). Files: `data/narration/<story id>/` (`narration.json`, `lines/`, `mixes/`).
+    For Publish, upload the mixed video as the main part.
+  - MCP: `h3_narration {id, action: get|pull|write|save|speak|mix|strip|voices|add_voice}`.
 - **Compare**: press *Compare*, tick 2-4 finished videos (they become A, B, C, D in pick order), choose whose audio to
   keep and press *Create comparison*. ffmpeg stitches them side by side (2x2 for four), each under a header with its
   workflow, quality, prompt set, length, seed and LoRAs; shorter clips hold their last frame. Comparisons get their own

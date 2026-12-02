@@ -378,6 +378,8 @@ export type PromptRevision = {
   promptStyle?: PromptStyle;
   // Set on a copy whose spoken lines were translated (e.g. "Gujarati").
   language?: string;
+  // Set on a copy made for another purpose, e.g. "no narrator" (the narrator taken out for a separate voice-over).
+  variant?: string;
 };
 
 export const STORY_STEPS = ["gist", "cast", "image", "frames", "prompts", "export", "video"] as const;

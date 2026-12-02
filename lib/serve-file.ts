@@ -14,6 +14,10 @@ const TYPES: Record<string, string> = {
   ".png": "image/png",
   ".webm": "video/webm",
   ".webp": "image/webp",
+  ".wav": "audio/wav",
+  ".mp3": "audio/mpeg",
+  ".flac": "audio/flac",
+  ".srt": "text/plain; charset=utf-8",
 };
 
 // A file on this machine, with Range support so a video player can seek. Null when the file is not there.
