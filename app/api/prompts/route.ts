@@ -141,6 +141,8 @@ async function handlePost(request: Request) {
       narrationOutside?: boolean;
       // The selected reference image is a storyboard grid.
       grid?: { rows?: number; cols?: number; feed?: string };
+      // Write prompts only for these frame ids (all frames still go along as context), e.g. after splitting one segment.
+      only?: string[];
     };
     // The story's OpenRouter model chain; blank = the .env default.
     const chain = parseModelChain(body.model);
@@ -190,8 +192,10 @@ async function handlePost(request: Request) {
         : await readPrompt("prompts/h3-t2va-system.md", tips);
     const analysis = analysisBlock(body.analysis);
     const { aiCaching: caching } = await readAppSettings();
+    const only = Array.isArray(body.only) && body.only.length > 0 ? new Set(body.only.map(String)) : null;
     const perFrame = await Promise.all(
       breakdown.frames.map(async (frame, index) => {
+        if (only && !only.has(frame.id)) return [];
         // A cut (or the first segment) starts a fresh shot; everything else continues the take.
         const fresh = isFreshShot(index, frame.join);
         const storyboard =

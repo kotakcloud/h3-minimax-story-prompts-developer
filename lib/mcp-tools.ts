@@ -1204,7 +1204,7 @@ AI text steps (stateless: they return results, the caller saves them; h3_run_ste
   POST /api/breakdown          {gist, characters, location, layout, analysis, instructions, model}
   POST /api/grid/frames        {image, rows, cols, gist, characters, location, analysis, title, model}  frames from a storyboard grid
   POST /api/frames/split       {frame, frames, parts, splitDialogue, gist, characters, analysis, model}
-  POST /api/prompts            {gist, title, characters, frames, reference, location, layout, analysis, promptStyle, tips, grid, model}
+  POST /api/prompts            {gist, title, characters, frames, reference, location, layout, analysis, promptStyle, tips, grid, model, only?: frame ids to write (split one segment: /api/frames/split, then prompts with only = the new ids)}
   POST /api/prompts/update     {comment, targets, frames, ... same context} -> changed prompts (preview, not saved)
   POST /api/prompts/translate  {segments, language, context, model}
   GET  /api/openrouter-models  ·  GET/POST /api/openrouter-usage

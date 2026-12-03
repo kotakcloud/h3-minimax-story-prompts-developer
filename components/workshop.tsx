@@ -742,6 +742,8 @@ export function Workshop({
   const [splitOther, setSplitOther] = useState(false);
   // Split frame: let the AI cut long spoken lines between the new frames too (off each time the chooser opens).
   const [splitDialogue, setSplitDialogue] = useState(false);
+  // The prompt segment whose Split choices are open (Prompts step).
+  const [segSplitFor, setSegSplitFor] = useState<string | null>(null);
   const [hibernateTick, setHibernateTick] = useState(() => typeof window !== "undefined" && readHibernateTick(storyId));
   const [hibernateRuns, setHibernateRuns] = useState<string[]>(() => (typeof window !== "undefined" ? readHibernateRuns(storyId) : []));
   // A ticked video ended while others were still in progress: hibernate once none is left.
@@ -3061,6 +3063,95 @@ ${text}`)) return;
     }
   }
 
+  // Split one prompt segment: the AI splits its frame (as on Frames), then writes prompts only for the new
+  // frames. Saved as a new prompt set with every other segment unchanged; earlier sets stay.
+  async function splitSegment(id: string, parts: number | null) {
+    const current = storyRef.current;
+    const frame = current?.frames.find((item) => item.id === id);
+    setSegSplitFor(null);
+    if (!current || !frame) return;
+    if (hasPromptDrafts && !window.confirm("You have unsaved prompt edits. Split anyway? They are dropped.")) return;
+    setBusy("split");
+    setError("");
+    try {
+      const response = await request("/api/frames/split", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          model: stepModel(current, "frames"),
+          frame,
+          frames: current.frames,
+          characters: current.characters,
+          gist: effectiveGist(current),
+          analysis: current.analysis,
+          parts,
+          ...(splitDialogue ? { splitDialogue: true } : {}),
+        }),
+      });
+      const data = await response.json();
+      if (!response.ok) throw new Error(data.error || "Could not split the segment.");
+      const latest = storyRef.current;
+      const index = latest?.frames.findIndex((item) => item.id === id) ?? -1;
+      if (!latest || index < 0) throw new Error("The frame is gone.");
+      const made: Frame[] = [];
+      (data.frames as { title: string; summary: string; duration: number }[]).forEach((part, k) => {
+        made.push({
+          id: k === 0 ? frame.id : newFrameId([...latest.frames, ...made]),
+          title: part.title,
+          summary: part.summary,
+          duration: part.duration,
+          ...(frame.panel ? { panel: frame.panel } : {}),
+          ...(frame.cameraShot ? { cameraShot: frame.cameraShot } : {}),
+          ...(frame.cameraMove ? { cameraMove: frame.cameraMove } : {}),
+          ...(k === 0 ? (frame.join ? { join: frame.join } : {}) : frame.join || frame.panel ? { join: "continuous" as const } : {}),
+        });
+      });
+      const frames = [...latest.frames.slice(0, index), ...made, ...latest.frames.slice(index + 1)];
+      storyRef.current = { ...latest, frames, framesApproved: true };
+      const promptsResponse = await request("/api/prompts", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          model: stepModel(latest, "prompts"),
+          gist: effectiveGist(latest),
+          title: latest.title,
+          characters: latest.characters,
+          frames,
+          only: made.map((item) => item.id),
+          reference: Boolean(latest.selectedImageId),
+          location: latest.location,
+          layout: latest.imageLayout,
+          analysis: latest.analysis,
+          promptStyle: activePromptStyle(latest),
+          tips: latest.h3Tips,
+          grid: gridForPrompts(latest),
+          narrationOutside: Boolean(latest.narrationOutside),
+        }),
+      });
+      const promptsData = await promptsResponse.json();
+      if (!promptsResponse.ok) throw new Error(promptsData.error || "Prompt generation failed.");
+      const fresh = (promptsData.segments || []) as PromptSegment[];
+      if (fresh.length === 0) throw new Error("The AI wrote no prompts for the new segments.");
+      const base = storyRef.current || latest;
+      const at = base.segments.findIndex((segment) => segment.id === id);
+      const segments = at < 0 ? [...base.segments, ...fresh] : [...base.segments.slice(0, at), ...fresh, ...base.segments.slice(at + 1)];
+      // The segment's own picture goes to each new part.
+      const image = base.segmentImages?.[id];
+      if (image) {
+        const images = { ...(base.segmentImages || {}) };
+        for (const item of fresh) images[item.id] = image;
+        storyRef.current = { ...base, segmentImages: images };
+      }
+      setSegmentsDraft(null);
+      await saveRevision(segments, true, activePromptStyle(base));
+      if (storyRef.current?.narrationOutside) await moveNarratorOut(storyRef.current);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Could not split the segment.");
+    } finally {
+      setBusy(null);
+    }
+  }
+
   function removeFrame(id: string) {
     if (!story) return;
     patchStory({
@@ -3338,6 +3429,46 @@ ${text}`)) return;
                               </>
                             );
                           })()}
+                          {segSplitFor === segment.id ? (
+                            <span className="flex flex-wrap items-center gap-1 text-xs text-muted">
+                              Split into
+                              {[null, 2, 3, 4].map((parts) => (
+                                <button
+                                  key={parts ?? "auto"}
+                                  type="button"
+                                  onClick={() => void (splitOther ? viaOther(() => splitSegment(segment.id, parts)) : splitSegment(segment.id, parts))}
+                                  title={parts ? `${parts} segments` : "The AI chooses 2 to 4 segments"}
+                                  className="rounded-full border border-line px-2.5 py-1 text-foreground"
+                                >
+                                  {parts ?? "Auto"}
+                                </button>
+                              ))}
+                              <label className="ml-1 flex items-center gap-1.5" title="Also cut long spoken lines between the new segments at a natural break; the words stay exactly as written.">
+                                <input type="checkbox" checked={splitDialogue} onChange={(event) => setSplitDialogue(event.target.checked)} />
+                                Split the dialogue too
+                              </label>
+                              <label className="ml-1 flex items-center gap-1.5" title="Answer with another AI tool: copy the prompt, paste its reply back. No API call.">
+                                <input type="checkbox" checked={splitOther} onChange={(event) => setSplitOther(event.target.checked)} />
+                                with another AI tool
+                              </label>
+                              <button type="button" onClick={() => setSegSplitFor(null)} className="px-1.5 py-1">
+                                Cancel
+                              </button>
+                            </span>
+                          ) : (
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setSplitDialogue(false);
+                                setSegSplitFor(segment.id);
+                              }}
+                              disabled={busy !== null || !story.frames.some((item) => item.id === segment.id)}
+                              title="Split this segment into 2-4 consecutive segments with the AI (its frame is split, then prompts are written only for the new parts; a new prompt set, the rest unchanged)"
+                              className="rounded-full border border-line px-3 py-1 text-xs text-foreground disabled:opacity-50"
+                            >
+                              {busy === "split" ? "Splitting…" : "Split"}
+                            </button>
+                          )}
                           <IconButton label="Duplicate: a copy right below, to change (saved with Review & save)" onClick={() => duplicateSegment(segment)}>
                             {Icons.duplicate}
                           </IconButton>

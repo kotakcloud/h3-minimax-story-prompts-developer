@@ -667,6 +667,12 @@ through a camera move in its first second or two. Every on-screen speaker's face
 Weak models (e.g. gemini-2.5-flash-lite) follow moves well but can skip a close framing; gemini-3.7-flash followed both.
 Changing the camera clears the current prompts, like any frame edit; a split keeps the frame's camera on every part.
 
+**Split a single segment (Prompts step).** Each prompt segment card has a **Split** button with the same choices as on
+Frames (Auto / 2 / 3 / 4, "Split the dialogue too", "with another AI tool"). The AI splits that segment's frame, then
+writes prompts only for the new parts (the other frames go along as context). The result is saved as a new prompt set
+with every other segment unchanged, so earlier sets stay; the segment's own picture is copied to each new part. Over
+MCP: `POST /api/frames/split`, then `POST /api/prompts` with `only` = the new frame ids.
+
 ### Reviewed up to here
 
 Each prompt block on the Prompts step has a double-tick button, **Reviewed up to here** (the name shows on hover): it
