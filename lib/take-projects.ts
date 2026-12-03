@@ -54,24 +54,40 @@ export type TakeRef = { project: string; segmentCount: number; createdAt: string
 // Why the take's segments cannot be reused, or null when its folder still holds them. A kept take's folder is its own;
 // a shared one (takes from before kept folders) must still hold exactly this take: one active generation per segment,
 // each written while the take ran (a later run in the same folder replaces them).
-export async function takeProjectProblem(take: TakeRef): Promise<string | null> {
+// upTo: only the first upTo segments must be there (Resume of a stopped take: the rest is rendered now).
+export async function takeProjectProblem(take: TakeRef, upTo = take.segmentCount): Promise<string | null> {
   const manifest = await readManifest(take.project);
   if (!manifest) return "This take's segments are no longer stored (its Easy-Media project folder is gone).";
-  for (let index = 0; index < take.segmentCount; index += 1) {
-    const generation = activeGeneration(manifest, index);
-    if (!generation?.video) return `Segment ${index + 1} of this take is no longer stored.`;
-    const exists = await stat(path.join(projectDir(take.project), generation.video)).then(() => true, () => false);
-    if (!exists) return `Segment ${index + 1}'s video file is missing from the take's folder.`;
-    if (isKeptProject(take.project)) continue;
-    const written = (generation.updated_at || 0) * 1000;
-    const from = Date.parse(take.runningSince || take.createdAt) - 120_000;
-    const to = Date.parse(take.finishedAt || "") + 120_000 || Date.now();
-    if (!(written >= from && written <= to)) {
-      return "A later render replaced this take's segments in the shared project folder, so they cannot be reused. Takes made with \"Keep each take's segments\" on keep their own.";
-    }
+  for (let index = 0; index < Math.min(upTo, take.segmentCount); index += 1) {
+    const problem = await segmentProblem(take, manifest, index);
+    if (problem) return problem;
   }
   if (Object.keys(manifest.segments || {}).length > take.segmentCount) return "The take's folder holds more segments than the take.";
   return null;
+}
+
+async function segmentProblem(take: TakeRef, manifest: Manifest, index: number): Promise<string | null> {
+  const generation = activeGeneration(manifest, index);
+  if (!generation?.video) return `Segment ${index + 1} of this take is no longer stored.`;
+  const exists = await stat(path.join(projectDir(take.project), generation.video)).then(() => true, () => false);
+  if (!exists) return `Segment ${index + 1}'s video file is missing from the take's folder.`;
+  if (isKeptProject(take.project)) return null;
+  const written = (generation.updated_at || 0) * 1000;
+  const from = Date.parse(take.runningSince || take.createdAt) - 120_000;
+  const to = Date.parse(take.finishedAt || "") + 120_000 || Date.now();
+  if (!(written >= from && written <= to)) {
+    return "A later render replaced this take's segments in the shared project folder, so they cannot be reused. Takes made with \"Keep each take's segments\" on keep their own.";
+  }
+  return null;
+}
+
+// How many segments of a take, from the first, are stored and reusable: what a stopped take can resume from.
+export async function storedSegments(take: TakeRef): Promise<number> {
+  const manifest = await readManifest(take.project);
+  if (!manifest) return 0;
+  let count = 0;
+  while (count < take.segmentCount && !(await segmentProblem(take, manifest, count))) count += 1;
+  return count;
 }
 
 // Whether segment index (0-based) of the take has a context latent, which a continuing segment after it starts from.

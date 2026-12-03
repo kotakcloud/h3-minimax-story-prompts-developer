@@ -45,6 +45,8 @@ export async function POST(request: Request) {
         runningSince?: string;
         finishedAt?: string;
         ranges?: { start?: number; count?: number }[];
+        // Resume of a stopped take: only the segments before the first range must be stored.
+        resume?: boolean;
       };
     };
 
@@ -169,13 +171,16 @@ export async function POST(request: Request) {
       if (typeof base.project !== "string" || Number(base.segmentCount) !== segments.length) {
         return NextResponse.json({ error: "The take does not have this story's segments (its count changed since)." }, { status: 400 });
       }
-      const problem = await takeProjectProblem({
-        project: base.project,
-        segmentCount: segments.length,
-        createdAt: String(base.createdAt || ""),
-        runningSince: base.runningSince ? String(base.runningSince) : undefined,
-        finishedAt: base.finishedAt ? String(base.finishedAt) : undefined,
-      });
+      const problem = await takeProjectProblem(
+        {
+          project: base.project,
+          segmentCount: segments.length,
+          createdAt: String(base.createdAt || ""),
+          runningSince: base.runningSince ? String(base.runningSince) : undefined,
+          finishedAt: base.finishedAt ? String(base.finishedAt) : undefined,
+        },
+        base.resume === true ? ranges[0].start - 1 : segments.length,
+      );
       if (problem) return NextResponse.json({ error: problem }, { status: 409 });
       for (const range of ranges) {
         if (range.start > 1 && segments[range.start - 1].join === "continuous" && !(await hasContextLatent(base.project, range.start - 2))) {

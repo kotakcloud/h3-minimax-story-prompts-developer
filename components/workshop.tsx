@@ -44,6 +44,7 @@ import {
   isFastOrV2,
   otherOrientationRun,
   planRerender,
+  planResume,
   planVideo,
   renderRange,
   runOrientation,
@@ -672,6 +673,9 @@ export function Workshop({
   const [castCommentOpen, setCastCommentOpen] = useState(false);
   const [castComment, setCastComment] = useState("");
   const [queuePositions, setQueuePositions] = useState<Record<string, number>>({});
+  // Takes set to stop after a segment (runId -> segment), from GET /api/video/stop-after.
+  const [stopAfter, setStopAfter] = useState<Record<string, number>>({});
+  const [stopAfterTick, setStopAfterTick] = useState(0);
   const [clock, setClock] = useState(0);
   const [saveState, setSaveState] = useState("Saved");
   const skipSave = useRef(true);
@@ -1496,6 +1500,77 @@ The file stays in ComfyUI output: ${run.video.subfolder}\${run.video.filename}` 
     }
   }
 
+  // Stop the take once the segment rendering now is written (the server watches it), or keep going (undo).
+  async function stopAfterSegment(run: VideoRun, keepGoing = false) {
+    setError("");
+    try {
+      const response = keepGoing
+        ? await request(`/api/video/stop-after?runId=${encodeURIComponent(run.id)}`, { method: "DELETE" })
+        : await request("/api/video/stop-after", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ storyId, runId: run.id }),
+          });
+      const data = await response.json();
+      if (!response.ok) throw new Error(data.error || "Could not set the stop.");
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Could not set the stop.");
+    } finally {
+      setStopAfterTick((tick) => tick + 1);
+    }
+  }
+
+  // Continues a stopped or failed take from its first missing segment: the finished ones are reused.
+  async function resumeTake(run: VideoRun) {
+    const current = storyRef.current || story;
+    if (!current) return;
+    setError("");
+    try {
+      const storedResponse = await request(
+        `/api/video/stored?storyId=${encodeURIComponent(current.id)}&runId=${encodeURIComponent(run.id)}`,
+      );
+      const storedData = await storedResponse.json();
+      if (!storedResponse.ok) throw new Error(storedData.error || "Could not read the take's segments.");
+      const stored = Number(storedData.stored) || 0;
+      if (stored < 1) throw new Error("No segment of this take was finished, so there is nothing to resume from: render the video again.");
+      const from = Math.min(stored + 1, run.segmentCount);
+      const revisionChanged = run.revisionId !== current.activeRevisionId;
+      if (
+        !window.confirm(
+          `Resume this take from segment ${from} of ${run.segmentCount}?\n\nSegments 1–${from - 1} are reused as they are; ${
+            from === run.segmentCount ? "segment" : "segments"
+          } ${from === run.segmentCount ? from : `${from}–${run.segmentCount}`} render now with the same seed (${run.seed}), quality and workflow, and ComfyUI joins all ${run.segmentCount} into one video.${
+            revisionChanged ? "\n\nThe prompts changed since this take: the resumed segments use the current prompt set." : ""
+          }`,
+        )
+      )
+        return;
+      setBusy("video");
+      const { plan, rerendered } = await planResume(current, run, stored, async (ref) => {
+        const otherResponse = await request(`/api/stories/${ref.storyId}`);
+        const otherData = await otherResponse.json();
+        if (!otherResponse.ok || !otherData.story) throw new Error(`Could not load #${ref.code}.`);
+        return otherData.story as Story;
+      });
+      const response = await request("/api/video", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(plan.body),
+      });
+      const data = await response.json();
+      if (!response.ok) throw new Error(data.error || "Could not resume the take.");
+      const next: VideoRun = { ...videoRunRecord(plan, current, data), basedOn: { runId: run.id, resumed: true }, rerendered };
+      const latest = storyRef.current || current;
+      skipSave.current = true;
+      setStory(await persist({ ...latest, videos: [next, ...latest.videos], step: "video" }));
+      window.dispatchEvent(new Event("h3-video-queued"));
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Could not resume the take.");
+    } finally {
+      setBusy(null);
+    }
+  }
+
   // overrides: settings for this one run only (not saved on the story). True when the video was queued.
   // The request and the run record are built in lib/video-run.ts (shared with the MCP tools).
   // options.source: the story as a past video had it (its prompt set and picture), to render that video again;
@@ -1721,6 +1796,20 @@ The file stays in ComfyUI output: ${run.video.subfolder}\${run.video.filename}` 
       window.clearInterval(timer);
     };
   }, [activeRunKey]);
+
+  useEffect(() => {
+    if (!activeRunKey) return;
+    let stopped = false;
+    void fetch(`/api/video/stop-after?storyId=${encodeURIComponent(storyId)}`)
+      .then((response) => response.json())
+      .then((data: { requests?: { runId: string; after: number }[] }) => {
+        if (!stopped) setStopAfter(Object.fromEntries((data.requests || []).map((r) => [r.runId, r.after])));
+      })
+      .catch(() => undefined);
+    return () => {
+      stopped = true;
+    };
+  }, [activeRunKey, storyId, stopAfterTick]);
 
   function tickHibernate(on: boolean) {
     setHibernateTick(on);
@@ -6363,9 +6452,14 @@ ${text}`)) return;
                               ...(run.basedOn
                                 ? [
                                     [
-                                      "Re-render",
+                                      run.basedOn.resumed ? "Resumed" : "Re-render",
                                       (() => {
                                         const base = story.videos.find((item) => item.id === run.basedOn?.runId);
+                                        if (run.basedOn?.resumed) {
+                                          return `segments ${run.rerendered?.[0] ?? "?"}–${run.segmentCount} rendered now; 1–${(run.rerendered?.[0] ?? 1) - 1} reused from the stopped take of ${
+                                            base ? new Date(base.createdAt).toLocaleString() : "an earlier take (deleted)"
+                                          }`;
+                                        }
                                         return `segment${(run.rerendered?.length || 0) > 1 ? "s" : ""} ${(run.rerendered || []).join(", ")} rendered anew; the others reused from the take of ${
                                           base ? new Date(base.createdAt).toLocaleString() : "an earlier take (deleted)"
                                         }`;
@@ -6465,6 +6559,47 @@ ${text}`)) return;
                                         {run.status === "queued" ? "Remove" : "Stop"}
                                       </button>
                                     )}
+                                    {run.status === "running" && isFastOrV2(run.engine) && run.segmentCount > 1 &&
+                                      (stopAfter[run.id] ? (
+                                        <span className="ml-2 rounded-full border border-amber-400/50 px-2.5 py-0.5 text-amber-200">
+                                          Stops after segment {stopAfter[run.id]}
+                                          <button
+                                            type="button"
+                                            onClick={() => void stopAfterSegment(run, true)}
+                                            title="Cancel the stop: render the whole take"
+                                            className="ml-2 underline hover:text-foreground"
+                                          >
+                                            keep going
+                                          </button>
+                                        </span>
+                                      ) : (
+                                        run.segmentsDone + 1 < run.segmentCount && (
+                                          <button
+                                            type="button"
+                                            onClick={() => void stopAfterSegment(run)}
+                                            title={`Let segment ${run.segmentsDone + 1} finish, then stop and free ComfyUI. Resume the take later from segment ${run.segmentsDone + 2}: nothing finished is lost.`}
+                                            className="ml-2 rounded-full border border-amber-400/50 px-2.5 py-0.5 text-amber-200 hover:bg-amber-400/10"
+                                          >
+                                            Stop after segment {run.segmentsDone + 1}
+                                          </button>
+                                        )
+                                      ))}
+                                    {(run.status === "cancelled" || run.status === "error") &&
+                                      isFastOrV2(run.engine) &&
+                                      !run.continuedInto &&
+                                      !run.startedFrom &&
+                                      !(run.firstSegment && run.firstSegment > 1) &&
+                                      run.segmentCount > 1 && (
+                                        <button
+                                          type="button"
+                                          disabled={busy === "video"}
+                                          onClick={() => void resumeTake(run)}
+                                          title="Render only the segments this take did not finish (same seed and settings) and reuse the finished ones"
+                                          className="ml-2 rounded-full border border-accent/60 px-2.5 py-0.5 text-accent hover:bg-accent/10 disabled:opacity-50"
+                                        >
+                                          Resume…
+                                        </button>
+                                      )}
                                     {(() => {
                                       const orientation = runOrientation(run);
                                       if (!orientation) return null;

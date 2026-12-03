@@ -188,8 +188,11 @@ export function rerenderRanges(story: Story, numbers: number[]): { start: number
 }
 
 // Why a take cannot be re-rendered segment by segment, or null when it can (the server also checks its folder).
-export function rerenderProblem(story: Story, run: VideoRun): string | null {
-  if (run.status !== "done" || !run.video) return "Only a finished take can be re-rendered.";
+// resume: a stopped or failed take continued from its first missing segment (Resume) instead of a finished one.
+export function rerenderProblem(story: Story, run: VideoRun, resume = false): string | null {
+  if (resume) {
+    if (run.status !== "cancelled" && run.status !== "error") return "Only a stopped or failed take can be resumed.";
+  } else if (run.status !== "done" || !run.video) return "Only a finished take can be re-rendered.";
   if (!isFastOrV2(run.engine)) return "Only ref2va takes (Veda Turbo, Singularity Veda, Sage SLA, Story V2) can be re-rendered segment by segment.";
   if (run.continuedInto || run.startedFrom || (run.firstSegment && run.firstSegment > 1)) return "Only a take of the whole story (no test range, no other story) can be re-rendered segment by segment.";
   if (run.segmentCount !== story.segments.length) return "The story has a different number of segments than this take.";
@@ -207,8 +210,9 @@ export async function planRerender(
   numbers: number[],
   seed: number,
   loadStory: (ref: StoryRef) => Promise<Story>,
+  options: { resume?: boolean } = {},
 ): Promise<{ plan: VideoPlan; ranges: { start: number; count: number }[]; rerendered: number[] }> {
-  const problem = rerenderProblem(current, base);
+  const problem = rerenderProblem(current, base, options.resume);
   if (problem) throw new Error(problem);
   const ranges = rerenderRanges(current, numbers);
   if (!ranges.length) throw new Error("Choose the segments to re-render.");
@@ -237,9 +241,26 @@ export async function planRerender(
     runningSince: base.runningSince,
     finishedAt: base.finishedAt,
     ranges,
+    ...(options.resume ? { resume: true } : {}),
   };
   const rerendered = ranges.flatMap((range) => Array.from({ length: range.count }, (_, index) => range.start + index));
   return { plan, ranges, rerendered };
+}
+
+// Resume of a stopped or failed take: renders segments stored+1..N with the take's seed and settings into a copy of its
+// folder and reuses the first `stored` (from GET /api/video/stored). The story's current prompts are used for the rest.
+export async function planResume(
+  current: Story,
+  base: VideoRun,
+  stored: number,
+  loadStory: (ref: StoryRef) => Promise<Story>,
+): Promise<{ plan: VideoPlan; ranges: { start: number; count: number }[]; rerendered: number[]; from: number }> {
+  if (stored < 1) throw new Error("No segment of this take was finished, so there is nothing to resume from: render the video again.");
+  // All stored (stopped while joining): render the last segment again so the take gets its joined video.
+  const from = Math.min(stored + 1, base.segmentCount);
+  const numbers = Array.from({ length: base.segmentCount - from + 1 }, (_, index) => from + index);
+  const planned = await planRerender(current, base, numbers, base.seed, loadStory, { resume: true });
+  return { ...planned, from };
 }
 
 // The VideoRun kept on the story (newest first in story.videos) for a render /api/video accepted.

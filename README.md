@@ -196,6 +196,16 @@ now, because a run takes a single reference image.
     checks and says so).
   - Needs `COMFYUI_OUTPUT_DIR` (the server copies folders). MCP: `h3_rerender_segments {id, runId, segments: "6" or
     "2,6-7", seed?}`.
+- **Stop after segment N** (button next to *Stop* on a running ref2va take): lets the segment rendering now finish, then
+  stops the take, so ComfyUI is free for another story at a segment boundary and no finished work is lost (*Stop* cuts
+  the segment in progress). The server watches the take (`lib/stop-after.ts`, every 4 s, requests in
+  `data/stop-after.json`, so they survive a restart of this app); *keep going* cancels it. MCP:
+  `h3_cancel_video {id, runId, afterSegment: true | N}`, `keepGoing: true` to cancel.
+- **Resume…** (button on a stopped or failed take of the whole story, ref2va workflows): renders only the segments the
+  take did not finish, with its seed, quality and workflow, and reuses the finished ones (a re-render of segments
+  N+1..end through the same folder copy; GET `/api/video/stored` counts the stored segments). The result is a new take
+  of the whole video ("Resumed" row in its details). Uses the current prompts for the resumed segments (the dialog says
+  when they changed); the story must still have the take's segment count and lengths. MCP: `h3_resume_video {id, runId}`.
 - **Voice samples** (card on the Video step): every segment is rendered on its own, so H3 invents each character's
   voice again in every cut (a ghost measured 136–516 Hz across one story). A few seconds of each character's voice,
   given to every segment as a voice-timbre reference, keeps one voice per character (same ghost: 231–278 Hz).

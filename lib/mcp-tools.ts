@@ -26,7 +26,7 @@ import {
   type StoryStep,
   type VideoRun,
 } from "@/lib/types";
-import { planRerender, planVideo, videoRunChanges, videoRunRecord, videoStatusQuery, type VideoStatus } from "@/lib/video-run";
+import { planRerender, planResume, planVideo, videoRunChanges, videoRunRecord, videoStatusQuery, type VideoStatus } from "@/lib/video-run";
 import { nearestAspectRatio } from "@/lib/grid";
 import fs from "node:fs";
 import path from "node:path";
@@ -515,6 +515,30 @@ export function h3Tools(api: Api): McpTool[] {
     };
   }
 
+  // Continues a stopped or failed take from its first missing segment; the finished ones are reused (Resume).
+  async function resumeVideo(args: Record<string, unknown>) {
+    const story = await getStory(str(args, "id", true));
+    const runId = str(args, "runId", true);
+    const base = story.videos.find((run) => run.id === runId);
+    if (!base) throw new Error(`No take ${runId} on this story.`);
+    const stored = Number(
+      ((await api(`/api/video/stored?storyId=${encodeURIComponent(story.id)}&runId=${encodeURIComponent(runId)}`)) as { stored?: number }).stored,
+    ) || 0;
+    const { plan, rerendered, from } = await planResume(story, base, stored, async (ref) => getStory(ref.storyId));
+    const data = (await api("/api/video", { body: plan.body, storyId: story.id, step: "video" })) as Parameters<typeof videoRunRecord>[2];
+    const run: VideoRun = { ...videoRunRecord(plan, story, data), basedOn: { runId: base.id, resumed: true }, rerendered };
+    const latest = await getStory(story.id);
+    await save(latest, { videos: [run, ...latest.videos], step: "video" }, "video");
+    return {
+      ...runSummary(run),
+      resumedFrom: base.id,
+      reused: `segments 1-${from - 1}`,
+      rendering: from === base.segmentCount ? `segment ${from}` : `segments ${from}-${base.segmentCount}`,
+      ...(base.revisionId !== story.activeRevisionId ? { note: "The prompts changed since the stopped take: the resumed segments use the current prompt set." } : {}),
+      next: `Follow it with h3_video_status {id, runId: "${run.id}", wait} until done: the take is the whole video.`,
+    };
+  }
+
   // Reads ComfyUI's state for the story's queued / running takes (or one take) and saves it, like the open page's poll.
   async function refreshRuns(id: string, runId: string) {
     let story = await getStory(id);
@@ -574,6 +598,20 @@ export function h3Tools(api: Api): McpTool[] {
     const story = await getStory(id);
     const run = story.videos.find((item) => item.id === runId);
     if (!run) throw new Error(`No take ${runId} on this story.`);
+    if (args.keepGoing === true) {
+      await api(`/api/video/stop-after?runId=${encodeURIComponent(runId)}`, { method: "DELETE" });
+      return { runId, note: "The stop after a segment is cancelled: the take renders to the end." };
+    }
+    if (args.afterSegment !== undefined && args.afterSegment !== false) {
+      const after = typeof args.afterSegment === "number" ? args.afterSegment : undefined;
+      const data = (await api("/api/video/stop-after", { body: { storyId: story.id, runId, after } })) as { after: number; done: number };
+      return {
+        runId,
+        stopsAfterSegment: data.after,
+        segmentsDone: data.done,
+        note: `ComfyUI stops this take as soon as segment ${data.after} is written (the server watches it). Resume it later with h3_resume_video from segment ${data.after + 1}.`,
+      };
+    }
     const data = (await api("/api/video/cancel", { body: { promptIds: run.promptIds || [run.promptId] } })) as { result?: string };
     if (data.result === "not-found") return { note: "ComfyUI no longer has this job (it may have just finished); check h3_video_status." };
     const latest = await getStory(id);
@@ -862,9 +900,30 @@ export function h3Tools(api: Api): McpTool[] {
     },
     {
       name: "h3_cancel_video",
-      description: "Stops a queued or running take in ComfyUI and marks it cancelled on the story.",
-      inputSchema: { type: "object", properties: { id: { type: "string" }, runId: { type: "string" } }, required: ["id", "runId"] },
+      description: [
+        "Stops a queued or running take in ComfyUI and marks it cancelled on the story.",
+        "afterSegment: true = let the segment rendering now finish, then stop (nothing finished is lost; frees ComfyUI for",
+        "another story at a segment boundary); a number = stop once that many segments are done. keepGoing: true cancels such a stop.",
+        "Resume a stopped take later with h3_resume_video.",
+      ].join(" "),
+      inputSchema: {
+        type: "object",
+        properties: {
+          id: { type: "string" },
+          runId: { type: "string" },
+          afterSegment: { type: ["boolean", "number"], description: "true or a segment number: stop after it instead of now." },
+          keepGoing: { type: "boolean" },
+        },
+        required: ["id", "runId"],
+      },
       run: cancelVideo,
+    },
+    {
+      name: "h3_resume_video",
+      description:
+        "Resumes a stopped (cancelled) or failed take of the whole story (ref2va workflows): renders only the segments it did not finish, with the take's seed, quality and workflow, reuses the finished ones and gives a new take of the whole video. Uses the story's current prompts for the resumed segments. Follow it with h3_video_status {runId, wait}.",
+      inputSchema: { type: "object", properties: { id: { type: "string" }, runId: { type: "string", description: "The stopped take." } }, required: ["id", "runId"] },
+      run: resumeVideo,
     },
     {
       name: "h3_narration",

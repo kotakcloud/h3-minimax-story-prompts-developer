@@ -280,7 +280,8 @@ export type VideoRun = {
   // Rendered into a project folder of its own (project), which keeps its segments for later re-renders.
   keptSegments?: boolean;
   // A re-render: the take it was made from, and the segments rendered anew (1-based); the others are that take's.
-  basedOn?: { runId: string };
+  // resumed: a stopped or failed take continued from its first missing segment (Resume).
+  basedOn?: { runId: string; resumed?: boolean };
   rerendered?: number[];
 };
 

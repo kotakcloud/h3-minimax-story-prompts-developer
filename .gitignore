@@ -64,3 +64,4 @@ next-env.d.ts
 # ComfyUI Logs window settings
 /.data/
 /data/production/
+/data/stop-after.json

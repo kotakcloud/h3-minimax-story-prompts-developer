@@ -1,4 +1,5 @@
 import { longTakeStatus } from "@/lib/comfyui";
+import { ensureStopWatchers } from "@/lib/stop-after";
 
 export async function GET(request: Request) {
   const params = new URL(request.url).searchParams;
@@ -16,6 +17,8 @@ export async function GET(request: Request) {
   }
 
   try {
+    // "Stop after this segment" requests saved before a restart of this app start watching again.
+    await ensureStopWatchers();
     return Response.json(await longTakeStatus(promptId, project, segmentCount, startedAt, earlier, redo));
   } catch (error) {
     const message = error instanceof Error ? error.message : "Could not read the run status.";
