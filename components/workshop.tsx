@@ -14,6 +14,7 @@ import { LoraDialog } from "@/components/lora-dialog";
 import { ModelPicker } from "@/components/model-picker";
 import { PromptDiffConfirm, PromptDiffLink } from "@/components/prompt-diff";
 import { closePictureInPicture, VideoPlayer } from "@/components/video-player";
+import { Finish2k } from "@/components/finish-2k";
 import { TakePicker, type PickedTake } from "@/components/take-picker";
 import { GridScenePicker } from "@/components/grid-scene-picker";
 import { aspectNumber } from "@/lib/scene-join";
@@ -6972,6 +6973,21 @@ ${text}`)) return;
                                           <li key={warning}>{warning}</li>
                                         ))}
                                       </ul>
+                                    )}
+                                    {run.status === "done" && (
+                                      <Finish2k
+                                        storyId={storyId}
+                                        run={run}
+                                        seconds={(run.durations || []).reduce((sum, value) => sum + value, 0)}
+                                        onChange={(finish) => {
+                                          const latest = storyRef.current;
+                                          if (latest) {
+                                            patchStory({
+                                              videos: latest.videos.map((item) => (item.id === run.id ? { ...item, finish } : item)),
+                                            });
+                                          }
+                                        }}
+                                      />
                                     )}
                                     {run.status === "done" &&
                                       (() => {

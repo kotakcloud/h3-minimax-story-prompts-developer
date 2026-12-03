@@ -1228,6 +1228,9 @@ VideoRun on story.videos like the page (lib/video-run.ts). The raw endpoints:
                                re-render ranges of a take (use h3_rerender_segments); {…, keepSegments: true} = own folder
   POST /api/video/last-frame   {storyId, video}
   GET  /api/loras · GET /api/samplers
+  POST /api/video/finish       {storyId, runId, video, size: "1080p"|"1440p", seed?}  2K finish of a take (Open-H3 Regenerate 2K,
+                               ~2 min per video second at 1080p); save {promptId, size, width, height, status} as the take's finish
+  GET  /api/video/finish/status?promptId=…   queued / running / done {video} / error / cancelled  ·  stop: POST /api/video/cancel {promptId}
 
 Comparisons, joins, bridges
   POST/DELETE /api/compare     {storyId, tiles, audioFrom} / {storyId, id}   ·  GET /api/compare/file

@@ -1,0 +1,225 @@
+{
+  "4": {
+    "class_type": "VAELoader",
+    "inputs": {
+      "vae_name": "minimax-h3\\minimax_h3_video_vae_int8_convrot.safetensors"
+    }
+  },
+  "5": {
+    "class_type": "VAEEncode",
+    "inputs": {
+      "pixels": [
+        "1060",
+        0
+      ],
+      "vae": [
+        "4",
+        0
+      ]
+    }
+  },
+  "6": {
+    "class_type": "MiniMaxH3LatentUpscaleWithModel",
+    "inputs": {
+      "width": 1088,
+      "height": 1920,
+      "model": [
+        "30",
+        0
+      ],
+      "samples": [
+        "5",
+        0
+      ]
+    }
+  },
+  "7": {
+    "class_type": "VAELoader",
+    "inputs": {
+      "vae_name": "minimax-h3\\minimax_h3_audio_vae_fp32.safetensors"
+    }
+  },
+  "8": {
+    "class_type": "VAEEncodeAudio",
+    "inputs": {
+      "audio": [
+        "1060",
+        1
+      ],
+      "vae": [
+        "7",
+        0
+      ]
+    }
+  },
+  "9": {
+    "class_type": "LTXVConcatAVLatent",
+    "inputs": {
+      "video_latent": [
+        "6",
+        0
+      ],
+      "audio_latent": [
+        "8",
+        0
+      ]
+    }
+  },
+  "10": {
+    "class_type": "OpenH3LockAudioForRefine",
+    "inputs": {
+      "av_latent": [
+        "9",
+        0
+      ]
+    }
+  },
+  "12": {
+    "class_type": "TAOpenH3PromptEncodeRelease",
+    "inputs": {
+      "clip_name": "qwen\\qwen3vl_32b_minimax_h3_nvfp4_awq.safetensors",
+      "text": "integrated_multimodal_description:\nPreserve the supplied video's original content and visual style. Keep the same subjects, identities, proportions, objects, composition, colors, lighting, actions, camera movement, shot sequence, and timing. Refine only details supported by the source, maintaining consistent edges and textures across frames. Retain the original degree of stylization and existing text and graphics.\n\noverall_soundscape:\nPreserve the source soundtrack and its timing.\n\nnon_diegetic_music:\nPreserve any music already present in the source."
+    }
+  },
+  "20": {
+    "class_type": "RandomNoise",
+    "inputs": {
+      "noise_seed": 2026110101
+    }
+  },
+  "21": {
+    "class_type": "KSamplerSelect",
+    "inputs": {
+      "sampler_name": "res_multistep"
+    }
+  },
+  "22": {
+    "class_type": "OpenH3RegenerateSigmas",
+    "inputs": {
+      "steps": "2"
+    }
+  },
+  "24": {
+    "class_type": "LTXVSeparateAVLatent",
+    "inputs": {
+      "av_latent": [
+        "13",
+        0
+      ]
+    }
+  },
+  "25": {
+    "class_type": "TAOpenH3VAEDecodeLowMemory",
+    "inputs": {
+      "vae": [
+        "4",
+        0
+      ],
+      "samples": [
+        "24",
+        0
+      ]
+    }
+  },
+  "26": {
+    "class_type": "VHS_VideoCombine",
+    "inputs": {
+      "frame_rate": [
+        "1060",
+        4
+      ],
+      "loop_count": 0,
+      "filename_prefix": "H3_2K/story_2k",
+      "format": "video/h264-mp4",
+      "pix_fmt": "yuv420p",
+      "crf": 19,
+      "save_metadata": true,
+      "trim_to_audio": false,
+      "pingpong": false,
+      "save_output": true,
+      "images": [
+        "1061",
+        0
+      ],
+      "audio": [
+        "1060",
+        2
+      ]
+    }
+  },
+  "30": {
+    "class_type": "LatentUpscaleModelLoader",
+    "inputs": {
+      "model_name": "minimax-h3\\minimax_h3_latent_upscaler_3d_conv_v1_fp16.safetensors"
+    }
+  },
+  "13": {
+    "class_type": "TAOpenH3RefineRelease",
+    "inputs": {
+      "unet_name": "minimax-h3\\minimax_h3_ref2va_pruned_w4a8_mixed.safetensors",
+      "main_lora": "minimax-h3\\open_h3_regenerate_2k_lora.safetensors",
+      "curve_branches": "sharp_curve_branches.safetensors",
+      "strength": 1,
+      "head_chunks": 4,
+      "ff_chunks": 4,
+      "seq_threshold": 4096,
+      "enable_tiling": true,
+      "method": "gaussian",
+      "tile_width": 832,
+      "tile_height": 1024,
+      "tile_overlap": 224,
+      "av_latent": [
+        "10",
+        0
+      ],
+      "conditioning": [
+        "12",
+        0
+      ],
+      "noise": [
+        "20",
+        0
+      ],
+      "sampler": [
+        "21",
+        0
+      ],
+      "sigmas": [
+        "22",
+        0
+      ]
+    }
+  },
+  "1": {
+    "class_type": "LoadVideo",
+    "inputs": {
+      "file": "story2k_ref2va_veda_story_00010.mp4"
+    }
+  },
+  "1060": {
+    "class_type": "TAOpenH3AutoInput",
+    "inputs": {
+      "max_frames": 0,
+      "working_resolution": "source",
+      "source_scale": 1,
+      "video": [
+        "1",
+        0
+      ]
+    }
+  },
+  "1061": {
+    "class_type": "GetImageRangeFromBatch",
+    "inputs": {
+      "start_index": 0,
+      "num_frames": [
+        "1060",
+        3
+      ],
+      "images": [
+        "25",
+        0
+      ]
+    }
+  }
+}

@@ -331,6 +331,13 @@ now, because a run takes a single reference image.
   amber says when Settings changed since (only for one made with Settings' choices). Deleting the generation deletes
   its published version too. Not offered for square videos. Files: `data/published/<story id>/<generation id>.mp4`,
   its own files in `<generation id>-parts/` (deleted with the story).
+- **2K finish** (under every finished video): refines the take at 1080p or 1440p with Open-H3 Regenerate 2K
+  (`lib/finish2k.ts`, template `comfy/openh3-2k-finish.json`, `/api/video/finish` + `/api/video/finish/status`). The take
+  is latent-upscaled and refined in 2 tiled steps on the same ref2va pruned w4a8 model with the 12.5 GB Open-H3 LoRA and
+  Sharp curve branches; its sound is kept. Needs the ComfyUI packs ComfyUI-OpenH3-Regenerate2K and
+  ComfyUI-OpenH3-VideoTools. Measured on the 16 GB card: 13 s 768x1344 -> 1088x1920 in 27:30 (sharper hair, lashes,
+  skin and lace; same identity and motion). 1440p is untested (needs much more RAM). Output:
+  `output/h3-story/<story id>/finish_<size>_<run id>_NNNNN-audio.mp4`; the latest finish is saved on the take (`finish`).
 - **Prepare production files** (under every finished video): copies everything behind that generation into one backup
   folder, `data/production/<code>-<title>/<date>_<dev|final>_<generation id>/`: `video/` (and `published/` if made),
   `story/` (the story now, this generation's record, its exact prompt set as JSON and readable `prompts.md`, and

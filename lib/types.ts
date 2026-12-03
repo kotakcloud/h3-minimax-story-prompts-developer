@@ -283,6 +283,23 @@ export type VideoRun = {
   // resumed: a stopped or failed take continued from its first missing segment (Resume).
   basedOn?: { runId: string; resumed?: boolean };
   rerendered?: number[];
+  // "2K finish": the take refined at 1080p/1440p by Open-H3 Regenerate 2K (lib/finish2k.ts); the latest one only.
+  finish?: VideoFinish;
+};
+
+export type VideoFinish = {
+  promptId: string;
+  size: "1080p" | "1440p";
+  width: number;
+  height: number;
+  status: "queued" | "running" | "done" | "error" | "cancelled";
+  queuePosition?: number;
+  video?: { filename: string; subfolder: string; type: string } | null;
+  error?: string;
+  startedAt: string;
+  // When the app first saw it running (it may have waited behind other jobs).
+  runningSince?: string;
+  finishedAt?: string;
 };
 
 export type ProductionFiles = {
