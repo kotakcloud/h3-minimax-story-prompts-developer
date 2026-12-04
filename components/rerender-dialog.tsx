@@ -35,9 +35,9 @@ export function RerenderDialog({
   const changed = useMemo(() => changedSinceTake(story, run), [story, run]);
   const [picked, setPicked] = useState<number[]>(changed);
   const [newSeed, setNewSeed] = useState(true);
-  const problem = rerenderProblem(story, run);
   const ranges = rerenderRanges(story, picked);
   const rendered = new Set(ranges.flatMap((range) => Array.from({ length: range.count }, (_, index) => range.start + index)));
+  const problem = rerenderProblem(story, run, false, rendered);
   const seconds = story.segments.reduce((sum, segment, index) => sum + (rendered.has(index + 1) ? segment.duration : 0), 0);
   const total = story.segments.reduce((sum, segment) => sum + segment.duration, 0);
   const toggle = (number: number) =>

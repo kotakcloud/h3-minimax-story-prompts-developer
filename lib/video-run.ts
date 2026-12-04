@@ -189,14 +189,18 @@ export function rerenderRanges(story: Story, numbers: number[]): { start: number
 
 // Why a take cannot be re-rendered segment by segment, or null when it can (the server also checks its folder).
 // resume: a stopped or failed take continued from its first missing segment (Resume) instead of a finished one.
-export function rerenderProblem(story: Story, run: VideoRun, resume = false): string | null {
+// rendered: the 1-based segments this re-render renders again; they may have a new length, every other segment is
+// reused from the take and must keep its length.
+export function rerenderProblem(story: Story, run: VideoRun, resume = false, rendered?: Set<number>): string | null {
   if (resume) {
     if (run.status !== "cancelled" && run.status !== "error") return "Only a stopped or failed take can be resumed.";
   } else if (run.status !== "done" || !run.video) return "Only a finished take can be re-rendered.";
   if (!isFastOrV2(run.engine)) return "Only ref2va takes (Veda Turbo, Singularity Veda, Sage SLA, Story V2) can be re-rendered segment by segment.";
   if (run.continuedInto || run.startedFrom || (run.firstSegment && run.firstSegment > 1)) return "Only a take of the whole story (no test range, no other story) can be re-rendered segment by segment.";
   if (run.segmentCount !== story.segments.length) return "The story has a different number of segments than this take.";
-  const changed = story.segments.findIndex((segment, index) => run.durations && run.durations[index] !== segment.duration);
+  const changed = story.segments.findIndex(
+    (segment, index) => run.durations && run.durations[index] !== segment.duration && !rendered?.has(index + 1),
+  );
   if (changed >= 0) return `Segment ${changed + 1} is now ${story.segments[changed].duration} s long, not ${run.durations?.[changed]} s as in this take.`;
   return null;
 }
@@ -212,9 +216,10 @@ export async function planRerender(
   loadStory: (ref: StoryRef) => Promise<Story>,
   options: { resume?: boolean } = {},
 ): Promise<{ plan: VideoPlan; ranges: { start: number; count: number }[]; rerendered: number[] }> {
-  const problem = rerenderProblem(current, base, options.resume);
-  if (problem) throw new Error(problem);
   const ranges = rerenderRanges(current, numbers);
+  const rendered = new Set(ranges.flatMap((range) => Array.from({ length: range.count }, (_, index) => range.start + index)));
+  const problem = rerenderProblem(current, base, options.resume, rendered);
+  if (problem) throw new Error(problem);
   if (!ranges.length) throw new Error("Choose the segments to re-render.");
   const v2 = base.engine === "story-v2";
   const overrides: Partial<Story["videoSettings"]> = {
