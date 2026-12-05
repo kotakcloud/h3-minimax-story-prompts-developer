@@ -400,7 +400,7 @@ export function h3Tools(api: Api): McpTool[] {
       : {}),
   });
 
-  // "DEV + Open-H3 Regenerate": queues the 720p finish of a take that is done and was queued with autoFinish.
+  // "DEV + Open-H3 Regenerate": queues the 720p (or 720p + RTX VSR 1080p) finish of a take that is done and was queued with autoFinish.
   async function startAutoFinish(id: string, run: VideoRun) {
     const data = (await api(`/api/video/finish`, {
       method: "POST",

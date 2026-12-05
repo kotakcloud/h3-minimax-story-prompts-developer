@@ -176,6 +176,7 @@ function parseSettings(value: unknown): VideoPackage["settings"] {
     autoPlay: raw.autoPlay === true,
     autoPlayPip: raw.autoPlayPip === true,
     ...(raw.autoFinish720 === true ? { autoFinish720: true } : {}),
+    ...(raw.autoFinishSize === "1080p-vsr" ? { autoFinishSize: "1080p-vsr" as const } : {}),
     gridFeed: raw.gridFeed === "panels" ? "panels" : "whole",
   };
 }

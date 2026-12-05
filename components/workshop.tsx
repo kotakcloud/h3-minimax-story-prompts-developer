@@ -6377,7 +6377,18 @@ ${text}`)) return;
                               checked={Boolean(settings.autoFinish720)}
                               onChange={(event) => updateVideoSettings({ autoFinish720: event.target.checked })}
                             />
-                            DEV + Open-H3 Regenerate (720p finish when done)
+                            DEV + Open-H3 Regenerate when done:
+                            <select
+                              className="rounded border border-zinc-300 bg-white px-1 py-0.5 text-xs dark:border-zinc-600 dark:bg-zinc-900"
+                              value={settings.autoFinishSize || "720p"}
+                              onChange={(event) =>
+                                updateVideoSettings({ autoFinishSize: event.target.value === "1080p-vsr" ? "1080p-vsr" : "720p" })
+                              }
+                              title="720p: Regenerate only. 1080p fast: the same 720p Regenerate, then RTX Video Super Resolution scales each segment to 1080p (about 5 s more per segment)."
+                            >
+                              <option value="720p">720p</option>
+                              <option value="1080p-vsr">1080p fast (720p + RTX VSR)</option>
+                            </select>
                           </label>
                         )}
                         <label className="flex items-center gap-2" title="When a new video is done, the Video step opens and it plays (keep this story open)">

@@ -9,10 +9,11 @@ import { VideoPlayer } from "./video-player";
 
 // Minutes per second of video, measured at 720p (5 s segment in 2:15) and 1080p; 1440p has 1.78x the pixels of
 // 1080p (estimate, not measured).
-const MIN_PER_SECOND = { "720p": 0.45, "1080p": 2.1, "1440p": 4 } as const;
+const MIN_PER_SECOND = { "720p": 0.45, "1080p-vsr": 0.47, "1080p": 2.1, "1440p": 4 } as const;
 
 const SIZES: { value: VideoFinish["size"]; label: string }[] = [
   { value: "720p", label: "720p DEV finish (per segment, tested)" },
+  { value: "1080p-vsr", label: "1080p fast: 720p finish + RTX VSR (per segment)" },
   { value: "1080p", label: "1080p (tested)" },
   { value: "1440p", label: "1440p (more RAM, untested)" },
 ];

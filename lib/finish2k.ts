@@ -20,18 +20,33 @@ import type { VideoRun } from "./types";
 // 2:15. Keeps the approved DEV take (same poses, framing, lip sync) and re-draws face detail - unlike a FULL
 // re-render, which is a new take. Research: FableYatra 09 RESUME.md, video/compare/Ch11 upscale comparison*.mp4.
 
-export type FinishSize = "720p" | "1080p" | "1440p";
+// "1080p-vsr": the 720p finish, then each refined segment is scaled 1.5x to 1080p by NVIDIA RTX Video Super
+// Resolution (KJNodes ImageResizeKJv2, ~5 s per segment) inside the same job. Regenerate does the re-drawing at 720p;
+// VSR only sharpens the scale-up - far cheaper than refining at 1080p (about 2 min per second of video).
+export type FinishSize = "720p" | "1080p-vsr" | "1080p" | "1440p";
 
 export function finishSize(value: unknown): FinishSize {
-  return value === "720p" || value === "1440p" ? value : "1080p";
+  return value === "720p" || value === "1080p-vsr" || value === "1440p" ? value : "1080p";
 }
 
-// Long side of each size; the short side follows the take's shape, rounded to H3's 32-pixel grid.
-const LONG_SIDE: Record<FinishSize, number> = { "720p": 1280, "1080p": 1920, "1440p": 2560 };
+// Long side the Regenerate pass refines at; the short side follows the take's shape, rounded to H3's 32-pixel grid.
+const LONG_SIDE: Record<FinishSize, number> = { "720p": 1280, "1080p-vsr": 1280, "1080p": 1920, "1440p": 2560 };
 
-// 720p is finished segment by segment; the 2K sizes as one job (tested on 13 s takes).
+// Long side of the RTX VSR scale-up after the refine, for the sizes that have one.
+const VSR_LONG_SIDE: Partial<Record<FinishSize, number>> = { "1080p-vsr": 1920 };
+
+// 720p (and 720p + VSR) is finished segment by segment; the 2K sizes as one job (tested on 13 s takes).
 export function finishBySegments(size: FinishSize): boolean {
-  return size === "720p";
+  return size === "720p" || size === "1080p-vsr";
+}
+
+// The finished file's size: the refine canvas, scaled by the VSR step when there is one (even numbers for H.264).
+export function outputSize(canvas: { width: number; height: number }, size: FinishSize): { width: number; height: number } {
+  const long = VSR_LONG_SIDE[size];
+  if (!long) return canvas;
+  const scale = long / Math.max(canvas.width, canvas.height);
+  const even = (value: number) => Math.round((value * scale) / 2) * 2;
+  return { width: even(canvas.width), height: even(canvas.height) };
 }
 
 export function finishCanvas(width: number, height: number, size: FinishSize): { width: number; height: number } {
@@ -61,6 +76,7 @@ async function queueFinishJob(source: string, options: {
   canvas: { width: number; height: number };
   seed?: number;
   prefix: string;
+  vsrLongSide?: number;
 }): Promise<string> {
   // Top level of ComfyUI's input folder: the Prepare Video node only reads uploaded files from there.
   const inputName = await uploadInputFile(new Blob([new Uint8Array(await readFile(source))]), options.inputName);
@@ -72,6 +88,27 @@ async function queueFinishJob(source: string, options: {
   template["6"].inputs.height = options.canvas.height;
   template["20"].inputs.noise_seed = Math.max(0, Math.floor(options.seed ?? 2026110101));
   template["26"].inputs.filename_prefix = options.prefix;
+  if (options.vsrLongSide) {
+    // RTX VSR between the trimmed refined frames (1061) and Video Combine (26); the sound is untouched. The decoder
+    // gives half-precision frames and RTX VSR takes float32 only: H3ImageToFloat32 (node pack comfyui-h3-story-chain).
+    const landscape = options.canvas.width >= options.canvas.height;
+    template["1999"] = { class_type: "H3ImageToFloat32", inputs: { images: ["1061", 0] } } as ApiNode;
+    template["2000"] = {
+      class_type: "ImageResizeKJv2",
+      inputs: {
+        image: ["1999", 0],
+        width: landscape ? options.vsrLongSide : 0,
+        height: landscape ? 0 : options.vsrLongSide,
+        upscale_method: "nvidia_rtx_vsr",
+        keep_proportion: "resize",
+        pad_color: "0, 0, 0",
+        crop_position: "center",
+        divisible_by: 2,
+        device: "gpu",
+      },
+    } as ApiNode;
+    template["26"].inputs.images = ["2000", 0];
+  }
   return queueApiWorkflow(template);
 }
 
@@ -127,10 +164,11 @@ export async function queueSegmentFinish(options: {
         canvas,
         seed: options.seed,
         prefix: `h3-story/${storyId}/finish_${options.size}_${take.id}/seg_${String(index + 1).padStart(2, "0")}`,
+        vsrLongSide: VSR_LONG_SIDE[options.size],
       }),
     );
   }
-  return { promptIds, ...canvas, duration: durations.reduce((sum, value) => sum + value, 0) };
+  return { promptIds, ...outputSize(canvas, options.size), duration: durations.reduce((sum, value) => sum + value, 0) };
 }
 
 // The finished file among a done job's outputs: Video Combine saves the picture-only MP4 and the one with sound
