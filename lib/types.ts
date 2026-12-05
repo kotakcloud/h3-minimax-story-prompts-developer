@@ -310,6 +310,15 @@ export type VideoFinish = {
   promptIds?: string[];
   segmentsDone?: number;
   segments?: number;
+  // Which segments (1-based) this finish sent to ComfyUI and which it reused from an earlier finish ("-" in promptIds).
+  refined?: number[];
+  reused?: number[];
+  // The last finish that completed, kept while a newer one runs, or after it was stopped or failed (still on disk).
+  previous?: FinishedVersion;
+};
+
+export type FinishedVersion = Pick<VideoFinish, "size" | "width" | "height" | "finishedAt" | "refined" | "reused"> & {
+  video: { filename: string; subfolder: string; type: string };
 };
 
 export type ProductionFiles = {

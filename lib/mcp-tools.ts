@@ -405,10 +405,12 @@ export function h3Tools(api: Api): McpTool[] {
     const data = (await api(`/api/video/finish`, {
       method: "POST",
       body: { storyId: id, runId: run.id, video: run.video, size: run.autoFinish || "720p" },
-    })) as { promptId: string; promptIds?: string[]; width: number; height: number };
+    })) as { promptId: string; promptIds?: string[]; width: number; height: number; refined?: number[]; reused?: number[] };
     const finish: VideoFinish = {
       promptId: data.promptId,
       ...(data.promptIds ? { promptIds: data.promptIds, segments: data.promptIds.length, segmentsDone: 0 } : {}),
+      ...(data.refined ? { refined: data.refined } : {}),
+      ...(data.reused ? { reused: data.reused } : {}),
       size: run.autoFinish || "720p",
       width: data.width,
       height: data.height,
@@ -1311,9 +1313,12 @@ VideoRun on story.videos like the page (lib/video-run.ts). The raw endpoints:
                                re-render ranges of a take (use h3_rerender_segments); {…, keepSegments: true} = own folder
   POST /api/video/last-frame   {storyId, video}
   GET  /api/loras · GET /api/samplers
-  POST /api/video/finish       {storyId, runId, video, size: "1080p"|"1440p", seed?}  2K finish of a take (Open-H3 Regenerate 2K,
-                               ~2 min per video second at 1080p); save {promptId, size, width, height, status} as the take's finish
+  POST /api/video/finish       {storyId, runId, video, size: "720p"|"1080p-vsr"|"1080p"|"1440p", seed?, segments?: [n]}  finish of a take
+                               (Open-H3 Regenerate; 720p / 1080p-vsr = one job per segment -> promptIds, refined, reused). Segment sizes
+                               reuse segments a re-render kept from an earlier finished take ("-" in promptIds); segments: [n] refines
+                               only those again. Save {promptId, promptIds, size, width, height, status, refined, reused} as the take's finish
   GET  /api/video/finish/status?promptId=…   queued / running / done {video} / error / cancelled  ·  stop: POST /api/video/cancel {promptId}
+  GET  /api/video/finish/status?storyId&runId&size&promptIds=a,-,c   per-segment finish; joins (again when segments changed) when all done
 
 Comparisons, joins, bridges
   POST/DELETE /api/compare     {storyId, tiles, audioFrom} / {storyId, id}   ·  GET /api/compare/file

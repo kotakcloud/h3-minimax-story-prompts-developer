@@ -1,5 +1,5 @@
 import { execFile } from "node:child_process";
-import { access, copyFile, mkdir, mkdtemp, readFile, rename, rm, writeFile } from "node:fs/promises";
+import { access, copyFile, mkdir, mkdtemp, readdir, readFile, rename, rm, stat, writeFile } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import { promisify } from "node:util";
@@ -140,35 +140,128 @@ export async function queueFinish(options: {
   }
 }
 
-// One Regenerate job per segment of a finished take (cut with the segment studio's clipper, sound included).
+// Where a take's refined segments are saved: <ComfyUI output>/h3-story/<story>/finish_<size>_<take>/seg_NN_*.mp4.
+function segmentDir(storyId: string, size: FinishSize, runId: string): string | null {
+  const root = process.env.COMFYUI_OUTPUT_DIR;
+  return root ? path.join(root, "h3-story", storyId, `finish_${size}_${runId}`) : null;
+}
+
+const pad2 = (value: number) => String(value).padStart(2, "0");
+
+// The newest refined file of segment n (1-based) in a take's finish folder: Video Combine's "-audio" MP4 (with sound)
+// or a copy reused from an earlier take ("seg_NN_reused.mp4"). Null when there is none.
+async function latestSegmentFile(dir: string | null, n: number): Promise<string | null> {
+  if (!dir) return null;
+  const names = await readdir(dir).catch(() => [] as string[]);
+  const pattern = new RegExp(`^seg_${pad2(n)}_(\\d+-audio|reused)\\.mp4$`);
+  let best: { file: string; time: number } | null = null;
+  for (const name of names.filter((item) => pattern.test(item))) {
+    const file = path.join(dir, name);
+    const time = (await stat(file)).mtimeMs;
+    if (!best || time > best.time) best = { file, time };
+  }
+  return best?.file || null;
+}
+
+const sameLength = (a: number | undefined, b: number | undefined) =>
+  typeof a === "number" && typeof b === "number" && Math.abs(a - b) < 0.02;
+
+// The takes segment n (1-based) is the same picture in, nearest first: a re-render (basedOn + rerendered) keeps the
+// segments it did not render anew from the take it was made from, and so on back. Only followed while the segment's
+// length is the same. The take itself is not included.
+function segmentAncestors(take: VideoRun, n: number, takes: VideoRun[]): VideoRun[] {
+  const found: VideoRun[] = [];
+  let current = take;
+  for (let hop = 0; hop < 50; hop += 1) {
+    const baseId = current.basedOn?.runId;
+    if (!baseId || (current.rerendered || []).includes(n)) break;
+    const base = takes.find((item) => item.id === baseId);
+    if (!base || found.includes(base) || !sameLength(base.durations?.[n - 1], current.durations?.[n - 1])) break;
+    found.push(base);
+    current = base;
+  }
+  return found;
+}
+
+// Segment-by-segment finish of a finished take. Only the segments that need it go to ComfyUI:
+//  - segments (1-based) given: those are refined again; every other one keeps this take's own refined file.
+//  - otherwise every segment is refined, except the ones a re-render took unchanged from an earlier take whose
+//    refined file (same size) is still on disk: that file is reused, so after fixing one segment with "Re-render
+//    segments" only that segment is refined again.
+// A reused segment is copied into this take's finish folder as seg_NN_reused.mp4 and stands as "-" in promptIds.
 export async function queueSegmentFinish(options: {
   storyId: string;
   run: VideoRun;
+  takes?: VideoRun[];
   size: FinishSize;
   seed?: number;
-}): Promise<{ promptIds: string[]; width: number; height: number; duration: number }> {
-  const { storyId, run: take } = options;
+  segments?: number[];
+}): Promise<{ promptIds: string[]; width: number; height: number; duration: number; refined: number[]; reused: number[] }> {
+  const { storyId, run: take, size } = options;
   if (take.status !== "done" || !take.video) throw new Error("Only a finished take can be finished.");
   const durations = take.durations || [];
   if (!durations.length) throw new Error("This take has no segment lengths recorded, so it cannot be finished segment by segment.");
+  const only = (options.segments || []).filter((n) => Number.isInteger(n) && n >= 1 && n <= durations.length);
+  if (options.segments?.length && !only.length) throw new Error(`Pick a segment between 1 and ${durations.length}.`);
+  const ownDir = segmentDir(storyId, size, take.id);
+
+  // Decide every segment first, so a missing file fails before anything is queued.
+  const reuse = new Map<number, string>();
+  for (let n = 1; n <= durations.length; n += 1) {
+    if (only.length) {
+      if (only.includes(n)) continue;
+      const file = await latestSegmentFile(ownDir, n);
+      if (!file) throw new Error(`Segment ${n} has no ${size} finish yet; finish the whole take first.`);
+      reuse.set(n, file);
+      continue;
+    }
+    for (const ancestor of segmentAncestors(take, n, options.takes || [])) {
+      const file = await latestSegmentFile(segmentDir(storyId, size, ancestor.id), n);
+      if (file) {
+        reuse.set(n, file);
+        break;
+      }
+    }
+  }
+
   const info = await probe(await segmentClip(storyId, take.id, take.video, durations, 0));
   if (!info.width || !info.height) throw new Error("Could not read the take's size.");
-  const canvas = finishCanvas(info.width, info.height, options.size);
+  const canvas = finishCanvas(info.width, info.height, size);
   const tag = tagOf(storyId, take.id);
   const promptIds: string[] = [];
+  const refined: number[] = [];
   for (let index = 0; index < durations.length; index += 1) {
+    const n = index + 1;
+    const file = reuse.get(n);
+    if (file) {
+      if (!ownDir) throw new Error("COMFYUI_OUTPUT_DIR is not set, so finished segments cannot be reused.");
+      const copy = path.join(ownDir, `seg_${pad2(n)}_reused.mp4`);
+      if (path.resolve(file) !== path.resolve(copy)) {
+        await mkdir(ownDir, { recursive: true });
+        await copyFile(file, copy);
+      }
+      promptIds.push("-");
+      continue;
+    }
     const clip = await segmentClip(storyId, take.id, take.video, durations, index);
     promptIds.push(
       await queueFinishJob(clip, {
-        inputName: `h3finish_${tag}_s${index + 1}.mp4`,
+        inputName: `h3finish_${tag}_s${n}.mp4`,
         canvas,
         seed: options.seed,
-        prefix: `h3-story/${storyId}/finish_${options.size}_${take.id}/seg_${String(index + 1).padStart(2, "0")}`,
-        vsrLongSide: VSR_LONG_SIDE[options.size],
+        prefix: `h3-story/${storyId}/finish_${size}_${take.id}/seg_${pad2(n)}`,
+        vsrLongSide: VSR_LONG_SIDE[size],
       }),
     );
+    refined.push(n);
   }
-  return { promptIds, ...outputSize(canvas, options.size), duration: durations.reduce((sum, value) => sum + value, 0) };
+  return {
+    promptIds,
+    ...outputSize(canvas, size),
+    duration: durations.reduce((sum, value) => sum + value, 0),
+    refined,
+    reused: [...reuse.keys()].sort((a, b) => a - b),
+  };
 }
 
 // The finished file among a done job's outputs: Video Combine saves the picture-only MP4 and the one with sound
@@ -193,8 +286,10 @@ const exists = (file: string) =>
     () => false,
   );
 
-// Where a segment-by-segment finish stands; once every segment is refined, joins them (once) into
-// <ComfyUI output>/h3-story/<story>/finish_<size>_<take>.mp4 with each segment's sound.
+// Where a segment-by-segment finish stands; once every segment is refined, joins them into
+// <ComfyUI output>/h3-story/<story>/finish_<size>_<take>.mp4 with each segment's sound. The join is redone whenever
+// the segment files change (a re-finished or reused segment); finish_<size>_<take>.json records what was joined.
+// "-" in promptIds = a segment reused from an earlier finish (its file is already in the take's finish folder).
 export async function segmentFinishState(options: {
   storyId: string;
   runId: string;
@@ -204,8 +299,11 @@ export async function segmentFinishState(options: {
   const { storyId, runId, size, promptIds } = options;
   const result: ComfyImage = { filename: `finish_${size}_${runId}.mp4`, subfolder: `h3-story/${storyId}`, type: "output" };
   const segments = promptIds.length;
+  const dir = segmentDir(storyId, size, runId);
   const states = [];
-  for (const promptId of promptIds) states.push(await promptState(promptId));
+  for (const promptId of promptIds) {
+    states.push(promptId === "-" ? { status: "done" as const, queuePosition: 0, files: [] as ComfyImage[], error: "" } : await promptState(promptId));
+  }
   const failed = states.find((state) => state.status === "error" || state.status === "cancelled");
   const segmentsDone = states.filter((state) => state.status === "done").length;
   if (failed) {
@@ -226,15 +324,33 @@ export async function segmentFinishState(options: {
   const root = process.env.COMFYUI_OUTPUT_DIR;
   if (!root) throw new Error("COMFYUI_OUTPUT_DIR is not set, so the finished segments cannot be joined.");
   const target = path.join(root, "h3-story", storyId, result.filename);
-  if (await exists(target)) return { status: "done", queuePosition: 0, segmentsDone, segments, video: result, error: "" };
 
   const files: string[] = [];
   for (const [index, state] of states.entries()) {
     const video = finishedVideo(state.files);
-    const local = video ? await localOutputFile(video) : null;
+    // ComfyUI forgets its history on a restart: then the segment's newest file in the finish folder is used.
+    const local = (video ? await localOutputFile(video) : null) || (await latestSegmentFile(dir, index + 1));
     if (!local) throw new Error(`Segment ${index + 1}'s finished file is missing.`);
     files.push(local);
   }
+  const stamp = JSON.stringify(
+    await Promise.all(files.map(async (file) => [path.basename(file), Math.round((await stat(file)).mtimeMs)])),
+  );
+  const record = target.replace(/\.mp4$/, ".json");
+  if (await exists(target)) {
+    const joined = await readFile(record, "utf8").catch(() => "");
+    if (joined === stamp) return { status: "done", queuePosition: 0, segmentsDone, segments, video: result, error: "" };
+    if (!joined) {
+      // Joined before this record existed: still current when it is newer than every segment file.
+      const targetTime = (await stat(target)).mtimeMs;
+      const newest = Math.max(...(await Promise.all(files.map(async (file) => (await stat(file)).mtimeMs))));
+      if (targetTime >= newest) {
+        await writeFile(record, stamp);
+        return { status: "done", queuePosition: 0, segmentsDone, segments, video: result, error: "" };
+      }
+    }
+  }
+
   const inputs = files.flatMap((file) => ["-i", file]);
   const chain = files.map((_, index) => `[${index}:v]setsar=1,format=yuv420p[v${index}];[${index}:a]aresample=48000,aformat=channel_layouts=stereo[a${index}]`);
   const pairs = files.map((_, index) => `[v${index}][a${index}]`).join("");
@@ -252,5 +368,6 @@ export async function segmentFinishState(options: {
     { maxBuffer: 16 * 1024 * 1024 },
   );
   await rename(part, target);
+  await writeFile(record, stamp);
   return { status: "done", queuePosition: 0, segmentsDone, segments, video: result, error: "" };
 }

@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import type { VideoFinish, VideoRun } from "@/lib/types";
+import type { FinishedVersion, VideoFinish, VideoRun } from "@/lib/types";
 import { VideoPlayer } from "./video-player";
 
 // "2K finish" under a finished take: Open-H3 Regenerate 2K refines the take at 1080p or 1440p (lib/finish2k.ts), with
@@ -26,17 +26,34 @@ function statusQuery(storyId: string, runId: string, finish: VideoFinish): strin
 }
 
 // Starts a finish of a finished take; resolves to the finish state to save on the take.
-export async function startFinish(storyId: string, run: VideoRun, size: VideoFinish["size"]): Promise<VideoFinish> {
+// segments (1-based): refine only those again with a new seed (the others keep their refined files). Without it, the
+// server reuses segments a re-render took unchanged from an earlier finished take.
+export async function startFinish(
+  storyId: string,
+  run: VideoRun,
+  size: VideoFinish["size"],
+  segments?: number[],
+): Promise<VideoFinish> {
   const response = await fetch("/api/video/finish", {
     method: "POST",
     headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ storyId, runId: run.id, video: run.video, size }),
+    body: JSON.stringify({
+      storyId,
+      runId: run.id,
+      video: run.video,
+      size,
+      ...(segments?.length ? { segments, seed: Math.floor(Math.random() * 2 ** 31) } : {}),
+    }),
   });
   const data = await response.json();
   if (!response.ok) throw new Error(data.error || "Could not start the finish.");
+  const previous = lastFinished(run.finish);
   return {
+    ...(previous ? { previous } : {}),
     promptId: data.promptId,
     ...(Array.isArray(data.promptIds) ? { promptIds: data.promptIds, segments: data.promptIds.length, segmentsDone: 0 } : {}),
+    ...(Array.isArray(data.refined) ? { refined: data.refined } : {}),
+    ...(Array.isArray(data.reused) ? { reused: data.reused } : {}),
     size,
     width: data.width,
     height: data.height,
@@ -47,9 +64,39 @@ export async function startFinish(storyId: string, run: VideoRun, size: VideoFin
   };
 }
 
-function viewSrc(file: { filename: string; subfolder: string; type: string }) {
-  return `/api/image/view?${new URLSearchParams({ filename: file.filename, subfolder: file.subfolder, type: file.type })}`;
+// The newest completed finish of a take: the current one when done, else the one kept from before it.
+export function lastFinished(finish: VideoFinish | undefined): FinishedVersion | undefined {
+  if (!finish) return undefined;
+  if (finish.status === "done" && finish.video) {
+    const { size, width, height, finishedAt, refined, reused, video } = finish;
+    return { size, width, height, finishedAt, refined, reused, video };
+  }
+  return finish.previous;
 }
+
+// version: the finish time, so a re-joined file (same name) is not served from the browser's cache.
+function viewSrc(file: { filename: string; subfolder: string; type: string }, version = "") {
+  return `/api/image/view?${new URLSearchParams({ filename: file.filename, subfolder: file.subfolder, type: file.type, v: version })}`;
+}
+
+// "6" / "2, 5" / "1-4, 7": segment numbers for the finish summary.
+function segmentList(numbers: number[]): string {
+  const parts: string[] = [];
+  for (let index = 0; index < numbers.length; index += 1) {
+    let end = index;
+    while (end + 1 < numbers.length && numbers[end + 1] === numbers[end] + 1) end += 1;
+    parts.push(end > index ? `${numbers[index]}-${numbers[end]}` : String(numbers[index]));
+    index = end;
+  }
+  return parts.join(", ");
+}
+
+const SIZE_NAMES: Record<VideoFinish["size"], string> = {
+  "720p": "720p",
+  "1080p-vsr": "1080p fast",
+  "1080p": "1080p",
+  "1440p": "1440p",
+};
 
 export function Finish2k({
   storyId,
@@ -68,6 +115,7 @@ export function Finish2k({
   const [starting, setStarting] = useState(false);
   const [error, setError] = useState("");
   const [open, setOpen] = useState(false);
+  const [redo, setRedo] = useState(1);
   const finish = run.finish;
   const runId = run.id;
   // The poller reads the latest finish state and save callback (it lives across renders).
@@ -143,9 +191,23 @@ export function Finish2k({
     }
   }
 
+  // Refines one segment of a finished segment-by-segment finish again (new seed) and re-joins the take.
+  async function refinishSegment() {
+    if (!run.video || !finish || starting) return;
+    setStarting(true);
+    setError("");
+    try {
+      onChange(await startFinish(storyId, run, finish.size, [redo]));
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Could not start the 2K finish.");
+    } finally {
+      setStarting(false);
+    }
+  }
+
   async function stop() {
     if (!finish) return;
-    for (const promptId of finish.promptIds?.length ? finish.promptIds : [finish.promptId]) {
+    for (const promptId of (finish.promptIds?.length ? finish.promptIds : [finish.promptId]).filter((id) => /^[a-f0-9-]{8,}$/i.test(id))) {
       await fetch("/api/video/cancel", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
@@ -157,6 +219,7 @@ export function Finish2k({
 
   const estimate = seconds > 0 ? Math.round(seconds * MIN_PER_SECOND[size]) : 0;
   const busy = finish?.status === "queued" || finish?.status === "running";
+  const shown = lastFinished(finish);
 
   return (
     <div className="mt-2 rounded-lg border border-line px-3 py-2 text-xs text-muted">
@@ -225,16 +288,45 @@ export function Finish2k({
         )}
         {error && <span className="text-red-300">{error}</span>}
       </div>
-      {finish?.status === "done" && finish.video && (
+      {shown && (
         <>
           <p className="mt-1">
-            {finish.size} · {finish.width}x{finish.height}
-            {finish.runningSince && finish.finishedAt
+            <span className="rounded-full bg-accent/15 px-2 py-0.5 font-medium text-accent">{SIZE_NAMES[shown.size]} ✓</span>{" "}
+            {finish?.status !== "done" && <span className="text-foreground">earlier finish (the newest one {busy ? "is still running" : "did not complete"}) · </span>}
+            {shown.width}x{shown.height}
+            {shown.reused?.length
+              ? ` · segment${(shown.refined || []).length === 1 ? "" : "s"} ${segmentList(shown.refined || []) || "none"} refined anew, ${shown.reused.length} reused`
+              : ""}
+            {finish?.status === "done" && finish.runningSince && finish.finishedAt
               ? ` · ${Math.round((Date.parse(finish.finishedAt) - Date.parse(finish.runningSince)) / 60000)} min`
               : ""}{" "}
-            · <span className="break-all">{finish.video.subfolder}\{finish.video.filename}</span>
+            · <span className="break-all">{shown.video.subfolder}\{shown.video.filename}</span>
           </p>
-          <VideoPlayer src={viewSrc(finish.video)} layout="single" className="mt-2 w-full rounded-xl border border-line" />
+          {finish?.status === "done" && finish.segments && finish.segments > 1 && (
+            <div className="mt-1 flex flex-wrap items-center gap-2">
+              <span>Re-finish one segment (new seed; the others stay as they are):</span>
+              <select
+                value={redo}
+                onChange={(event) => setRedo(Number(event.target.value))}
+                className="rounded-md border border-line bg-background px-2 py-0.5 text-foreground"
+              >
+                {Array.from({ length: finish.segments }, (_, index) => (
+                  <option key={index + 1} value={index + 1}>
+                    segment {index + 1}
+                  </option>
+                ))}
+              </select>
+              <button
+                type="button"
+                disabled={starting}
+                onClick={() => void refinishSegment()}
+                className="rounded-full border border-accent/60 px-2.5 py-0.5 text-accent hover:bg-accent/10 disabled:opacity-50"
+              >
+                {starting ? "Queuing…" : "Re-finish segment"}
+              </button>
+            </div>
+          )}
+          <VideoPlayer src={viewSrc(shown.video, shown.finishedAt || "")} layout="single" className="mt-2 w-full rounded-xl border border-line" />
         </>
       )}
     </div>

@@ -9,9 +9,19 @@ type Ref = { filename?: unknown; subfolder?: unknown; type?: unknown };
 // POST { storyId, runId, video: {filename, subfolder, type}, size: "720p" | "1080p" | "1440p", seed? } — queues the
 // finish (Open-H3 Regenerate, lib/finish2k.ts) of a finished take in ComfyUI. 720p (the DEV finish) queues one job
 // per segment and returns all their prompt ids (promptIds); the 2K sizes queue one job. Returns the output size.
+// Segment sizes also take segments: [n, ...] (1-based) to refine only those again (the others keep their refined
+// files); without it, segments a re-render took unchanged from an earlier, already finished take are reused
+// ("-" in promptIds). refined / reused list which segments went which way.
 export async function POST(request: Request) {
   try {
-    const body = (await request.json()) as { storyId?: unknown; runId?: unknown; video?: Ref; size?: unknown; seed?: unknown };
+    const body = (await request.json()) as {
+      storyId?: unknown;
+      runId?: unknown;
+      video?: Ref;
+      size?: unknown;
+      seed?: unknown;
+      segments?: unknown;
+    };
     const storyId = /^[a-zA-Z0-9_-]+$/.test(String(body.storyId || "")) ? String(body.storyId) : "";
     const runId = /^[a-zA-Z0-9_-]+$/.test(String(body.runId || "")) ? String(body.runId) : "";
     if (!storyId || !runId) return NextResponse.json({ error: "Missing story or take." }, { status: 400 });
@@ -22,8 +32,11 @@ export async function POST(request: Request) {
       const story = await readStory(storyId);
       const run = story?.videos.find((item) => item.id === runId);
       if (!run) return NextResponse.json({ error: "No such take on this story." }, { status: 404 });
-      const plan = await queueSegmentFinish({ storyId, run, size, seed });
-      return NextResponse.json({ ...plan, promptId: plan.promptIds[plan.promptIds.length - 1], size });
+      const segments = Array.isArray(body.segments) ? body.segments.map(Number).filter(Number.isInteger) : undefined;
+      const plan = await queueSegmentFinish({ storyId, run, takes: story?.videos || [], size, seed, segments });
+      // promptId identifies the finish in the app: the last job sent to ComfyUI ("reused-…" when every segment was reused).
+      const queued = plan.promptIds.filter((id) => id !== "-");
+      return NextResponse.json({ ...plan, promptId: queued[queued.length - 1] || `reused-${Date.now()}`, size });
     }
 
     const filename = String(body.video?.filename || "");
