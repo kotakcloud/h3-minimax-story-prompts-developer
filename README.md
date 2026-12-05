@@ -338,6 +338,17 @@ now, because a run takes a single reference image.
   ComfyUI-OpenH3-VideoTools. Measured on the 16 GB card: 13 s 768x1344 -> 1088x1920 in 27:30 (sharper hair, lashes,
   skin and lace; same identity and motion). 1440p is untested (needs much more RAM). Output:
   `output/h3-story/<story id>/finish_<size>_<run id>_NNNNN-audio.mp4`; the latest finish is saved on the take (`finish`).
+  - **720p** and **1080p fast** (720p + RTX VSR) run **segment by segment**: refined segments are kept in
+    `output/h3-story/<story>/finish_<size>_<take>/seg_NN_*.mp4` and joined into `finish_<size>_<take>.mp4` (with
+    `finish_<size>_<take>.json` recording which segment files were joined; the join is redone whenever they change).
+  - **Fixing one segment**: after *Re-render segments*, finish the new take as usual: segments the re-render kept
+    unchanged reuse the refined file of the nearest earlier take with that finish (copied as `seg_NN_reused.mp4`, "-" in
+    `promptIds`), so only the re-rendered segments go to ComfyUI. Auto finish ("DEV + Open-H3 Regenerate when done")
+    does the same. The finish line says e.g. "1080p fast ✓ · segment 6 refined anew, 14 reused".
+  - **Re-finish segment** (on a done segment finish): refines just that segment again with a new seed and re-joins,
+    for when the DEV segment is fine but its refined version is not (`segments: [n]` on `/api/video/finish`).
+  - The last completed finish stays visible ("earlier finish") while a new one runs, or after it is stopped or fails
+    (`finish.previous`).
 - **Prepare production files** (under every finished video): copies everything behind that generation into one backup
   folder, `data/production/<code>-<title>/<date>_<dev|final>_<generation id>/`: `video/` (and `published/` if made),
   `story/` (the story now, this generation's record, its exact prompt set as JSON and readable `prompts.md`, and
