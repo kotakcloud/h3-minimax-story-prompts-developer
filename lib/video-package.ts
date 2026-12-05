@@ -175,6 +175,7 @@ function parseSettings(value: unknown): VideoPackage["settings"] {
     notifySound: raw.notifySound === true,
     autoPlay: raw.autoPlay === true,
     autoPlayPip: raw.autoPlayPip === true,
+    ...(raw.autoFinish720 === true ? { autoFinish720: true } : {}),
     gridFeed: raw.gridFeed === "panels" ? "panels" : "whole",
   };
 }

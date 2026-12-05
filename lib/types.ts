@@ -193,6 +193,8 @@ export type VideoSettings = {
   // New videos start playing when they are done (on this story's page), or play in picture in picture.
   autoPlay: boolean;
   autoPlayPip: boolean;
+  // New DEV takes get the 720p DEV finish (Open-H3 Regenerate, segment by segment) as soon as they are done.
+  autoFinish720?: boolean;
   // Give H3 the story's voice samples (story.voiceSamples) on every segment, so each character keeps one voice
   // across cut segments (ref2va workflows).
   useVoiceSamples?: boolean;
@@ -285,11 +287,13 @@ export type VideoRun = {
   rerendered?: number[];
   // "2K finish": the take refined at 1080p/1440p by Open-H3 Regenerate 2K (lib/finish2k.ts); the latest one only.
   finish?: VideoFinish;
+  // Queued with "Finish in 720p when done": the 720p DEV finish starts by itself once the take is done.
+  autoFinish?: "720p";
 };
 
 export type VideoFinish = {
   promptId: string;
-  size: "1080p" | "1440p";
+  size: "720p" | "1080p" | "1440p";
   width: number;
   height: number;
   status: "queued" | "running" | "done" | "error" | "cancelled";
@@ -300,6 +304,10 @@ export type VideoFinish = {
   // When the app first saw it running (it may have waited behind other jobs).
   runningSince?: string;
   finishedAt?: string;
+  // 720p DEV finish: one ComfyUI job per segment (promptId is the last), joined when all are done.
+  promptIds?: string[];
+  segmentsDone?: number;
+  segments?: number;
 };
 
 export type ProductionFiles = {

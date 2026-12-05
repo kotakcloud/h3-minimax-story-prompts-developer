@@ -24,6 +24,7 @@ import {
   type Story,
   type StorySummary,
   type StoryStep,
+  type VideoFinish,
   type VideoRun,
 } from "@/lib/types";
 import { planRerender, planResume, planVideo, videoRunChanges, videoRunRecord, videoStatusQuery, type VideoStatus } from "@/lib/video-run";
@@ -383,7 +384,71 @@ export function h3Tools(api: Api): McpTool[] {
     ...(run.finishedAt ? { finishedAt: run.finishedAt } : {}),
     ...(run.error ? { error: run.error } : {}),
     ...(run.video ? { video: videoFile(run.video) } : {}),
+    ...(run.autoFinish ? { autoFinish: run.autoFinish } : {}),
+    ...(run.finish
+      ? {
+          finish: {
+            size: run.finish.size,
+            status: run.finish.status,
+            width: run.finish.width,
+            height: run.finish.height,
+            ...(run.finish.segments ? { segmentsDone: run.finish.segmentsDone || 0, segments: run.finish.segments } : {}),
+            ...(run.finish.error ? { error: run.finish.error } : {}),
+            ...(run.finish.video ? { video: videoFile(run.finish.video) } : {}),
+          },
+        }
+      : {}),
   });
+
+  // "DEV + Open-H3 Regenerate": queues the 720p finish of a take that is done and was queued with autoFinish.
+  async function startAutoFinish(id: string, run: VideoRun) {
+    const data = (await api(`/api/video/finish`, {
+      method: "POST",
+      body: { storyId: id, runId: run.id, video: run.video, size: run.autoFinish || "720p" },
+    })) as { promptId: string; promptIds?: string[]; width: number; height: number };
+    const finish: VideoFinish = {
+      promptId: data.promptId,
+      ...(data.promptIds ? { promptIds: data.promptIds, segments: data.promptIds.length, segmentsDone: 0 } : {}),
+      size: run.autoFinish || "720p",
+      width: data.width,
+      height: data.height,
+      status: "queued",
+      queuePosition: 0,
+      video: null,
+      startedAt: new Date().toISOString(),
+    };
+    const story = await getStory(id);
+    await save(story, { videos: story.videos.map((item) => (item.id === run.id ? { ...item, finish } : item)) }, "video");
+  }
+
+  // Reads a running finish's state (one job or one per segment) and saves it on the take.
+  async function refreshFinish(id: string, run: VideoRun) {
+    const finish = run.finish;
+    if (!finish || (finish.status !== "queued" && finish.status !== "running")) return;
+    const query = finish.promptIds?.length
+      ? new URLSearchParams({ storyId: id, runId: run.id, size: finish.size, promptIds: finish.promptIds.join(",") })
+      : new URLSearchParams({ promptId: finish.promptId });
+    const data = (await api(`/api/video/finish/status?${query}`)) as {
+      status: VideoFinish["status"] | "unknown";
+      queuePosition?: number;
+      segmentsDone?: number;
+      video?: VideoFinish["video"];
+      error?: string;
+    };
+    if (data.status === "unknown") return;
+    const ended = data.status !== "queued" && data.status !== "running";
+    const next: VideoFinish = {
+      ...finish,
+      status: data.status,
+      queuePosition: data.queuePosition || 0,
+      ...(typeof data.segmentsDone === "number" ? { segmentsDone: data.segmentsDone } : {}),
+      ...(data.status === "running" && !finish.runningSince ? { runningSince: new Date().toISOString() } : {}),
+      ...(ended ? { video: data.video || null, error: data.error || "", finishedAt: new Date().toISOString() } : {}),
+    };
+    if (JSON.stringify(next) === JSON.stringify(finish)) return;
+    const story = await getStory(id);
+    await save(story, { videos: story.videos.map((item) => (item.id === run.id ? { ...item, finish: next } : item)) }, "video");
+  }
 
   // A storyboard grid from local PNG files, stored and selected the way the Image tab's grid upload does it.
   async function setStoryboard(args: Record<string, unknown>) {
@@ -561,6 +626,24 @@ export function h3Tools(api: Api): McpTool[] {
       story = await getStory(id);
       story = await save(story, { videos: story.videos.map((run) => (changes.has(run.id) ? { ...run, ...changes.get(run.id) } : run)) }, "video");
     }
+    // Finishes: start the ticked 720p finish of takes that just got done; read the progress of running ones.
+    let finishChanged = false;
+    for (const run of story.videos) {
+      const wanted = runId ? run.id === runId : changes.has(run.id) || run.finish?.status === "queued" || run.finish?.status === "running";
+      if (!wanted) continue;
+      try {
+        if (run.status === "done" && run.video && run.autoFinish && !run.finish) {
+          await startAutoFinish(id, run);
+          finishChanged = true;
+        } else if (run.finish?.status === "queued" || run.finish?.status === "running") {
+          await refreshFinish(id, run);
+          finishChanged = true;
+        }
+      } catch {
+        // ComfyUI or the app briefly unreachable: the next status reading tries again.
+      }
+    }
+    if (finishChanged) story = await getStory(id);
     const ids = new Set(targets.map((run) => run.id));
     return story.videos
       .filter((run) => ids.has(run.id))

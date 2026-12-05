@@ -307,6 +307,7 @@ export function videoRunRecord(
     ...(settings.notifySound ? { notifySound: true } : {}),
     ...(settings.autoPlay ? { autoPlay: true } : {}),
     ...(settings.autoPlayPip ? { autoPlayPip: true } : {}),
+    ...(settings.autoFinish720 && settings.devMode ? { autoFinish: "720p" as const } : {}),
     seed: settings.seed,
     engine: settings.engine,
     ...(settings.sampler ? { sampler: settings.sampler } : {}),

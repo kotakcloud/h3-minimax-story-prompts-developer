@@ -7,8 +7,44 @@ import { VideoPlayer } from "./video-player";
 // "2K finish" under a finished take: Open-H3 Regenerate 2K refines the take at 1080p or 1440p (lib/finish2k.ts), with
 // the take's own sound. Slow (measured: 13 s at 1080p in 27:30 on the 16 GB card), so it is a step for the keeper take.
 
-// Minutes per second of video, measured at 1080p; 1440p has 1.78x the pixels (estimate, not measured).
-const MIN_PER_SECOND = { "1080p": 2.1, "1440p": 4 } as const;
+// Minutes per second of video, measured at 720p (5 s segment in 2:15) and 1080p; 1440p has 1.78x the pixels of
+// 1080p (estimate, not measured).
+const MIN_PER_SECOND = { "720p": 0.45, "1080p": 2.1, "1440p": 4 } as const;
+
+const SIZES: { value: VideoFinish["size"]; label: string }[] = [
+  { value: "720p", label: "720p DEV finish (per segment, tested)" },
+  { value: "1080p", label: "1080p (tested)" },
+  { value: "1440p", label: "1440p (more RAM, untested)" },
+];
+
+// The finish's status query: one job, or one job per segment (720p).
+function statusQuery(storyId: string, runId: string, finish: VideoFinish): string {
+  return finish.promptIds?.length
+    ? new URLSearchParams({ storyId, runId, size: finish.size, promptIds: finish.promptIds.join(",") }).toString()
+    : new URLSearchParams({ promptId: finish.promptId }).toString();
+}
+
+// Starts a finish of a finished take; resolves to the finish state to save on the take.
+export async function startFinish(storyId: string, run: VideoRun, size: VideoFinish["size"]): Promise<VideoFinish> {
+  const response = await fetch("/api/video/finish", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ storyId, runId: run.id, video: run.video, size }),
+  });
+  const data = await response.json();
+  if (!response.ok) throw new Error(data.error || "Could not start the finish.");
+  return {
+    promptId: data.promptId,
+    ...(Array.isArray(data.promptIds) ? { promptIds: data.promptIds, segments: data.promptIds.length, segmentsDone: 0 } : {}),
+    size,
+    width: data.width,
+    height: data.height,
+    status: "queued",
+    queuePosition: 0,
+    video: null,
+    startedAt: new Date().toISOString(),
+  };
+}
 
 function viewSrc(file: { filename: string; subfolder: string; type: string }) {
   return `/api/image/view?${new URLSearchParams({ filename: file.filename, subfolder: file.subfolder, type: file.type })}`;
@@ -27,11 +63,12 @@ export function Finish2k({
   // Saves the new finish state on this take.
   onChange: (finish: VideoFinish | undefined) => void;
 }) {
-  const [size, setSize] = useState<VideoFinish["size"]>(run.finish?.size || "1080p");
+  const [size, setSize] = useState<VideoFinish["size"]>(run.finish?.size || (run.devMode ? "720p" : "1080p"));
   const [starting, setStarting] = useState(false);
   const [error, setError] = useState("");
   const [open, setOpen] = useState(false);
   const finish = run.finish;
+  const runId = run.id;
   // The poller reads the latest finish state and save callback (it lives across renders).
   const latest = useRef(finish);
   const onChangeRef = useRef(onChange);
@@ -46,16 +83,24 @@ export function Finish2k({
     let stopped = false;
     async function check() {
       try {
-        const response = await fetch(`/api/video/finish/status?${new URLSearchParams({ promptId: active })}`);
+        const first = latest.current;
+        if (!first || first.promptId !== active) return;
+        const response = await fetch(`/api/video/finish/status?${statusQuery(storyId, runId, first)}`);
         const data = await response.json();
         const current = latest.current;
         if (stopped || !response.ok || !current || current.promptId !== active) return;
         if (data.status === "queued" || data.status === "running") {
-          if (data.status !== current.status || (data.queuePosition || 0) !== (current.queuePosition || 0)) {
+          const done = typeof data.segmentsDone === "number" ? data.segmentsDone : current.segmentsDone;
+          if (
+            data.status !== current.status ||
+            (data.queuePosition || 0) !== (current.queuePosition || 0) ||
+            done !== current.segmentsDone
+          ) {
             onChangeRef.current({
               ...current,
               status: data.status,
               queuePosition: data.queuePosition || 0,
+              ...(typeof done === "number" ? { segmentsDone: done } : {}),
               ...(data.status === "running" && !current.runningSince ? { runningSince: new Date().toISOString() } : {}),
             });
           }
@@ -66,6 +111,7 @@ export function Finish2k({
           ...current,
           status: data.status,
           queuePosition: 0,
+          ...(typeof data.segmentsDone === "number" ? { segmentsDone: data.segmentsDone } : {}),
           video: data.video || null,
           error: data.error || "",
           finishedAt: new Date().toISOString(),
@@ -80,30 +126,14 @@ export function Finish2k({
       stopped = true;
       window.clearInterval(timer);
     };
-  }, [active]);
+  }, [active, storyId, runId]);
 
   async function start() {
     if (!run.video || starting) return;
     setStarting(true);
     setError("");
     try {
-      const response = await fetch("/api/video/finish", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ storyId, runId: run.id, video: run.video, size }),
-      });
-      const data = await response.json();
-      if (!response.ok) throw new Error(data.error || "Could not start the 2K finish.");
-      onChange({
-        promptId: data.promptId,
-        size,
-        width: data.width,
-        height: data.height,
-        status: "queued",
-        queuePosition: 0,
-        video: null,
-        startedAt: new Date().toISOString(),
-      });
+      onChange(await startFinish(storyId, run, size));
       setOpen(false);
     } catch (err) {
       setError(err instanceof Error ? err.message : "Could not start the 2K finish.");
@@ -114,11 +144,13 @@ export function Finish2k({
 
   async function stop() {
     if (!finish) return;
-    await fetch("/api/video/cancel", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ promptId: finish.promptId }),
-    }).catch(() => undefined);
+    for (const promptId of finish.promptIds?.length ? finish.promptIds : [finish.promptId]) {
+      await fetch("/api/video/cancel", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ promptId }),
+      }).catch(() => undefined);
+    }
     onChange({ ...finish, status: "cancelled", finishedAt: new Date().toISOString() });
   }
 
@@ -128,13 +160,15 @@ export function Finish2k({
   return (
     <div className="mt-2 rounded-lg border border-line px-3 py-2 text-xs text-muted">
       <div className="flex flex-wrap items-center gap-2">
-        <span className="font-medium text-foreground">2K finish</span>
+        <span className="font-medium text-foreground">Finish (Open-H3 Regenerate)</span>
         {busy ? (
           <>
             <span className="text-accent">
               {finish.status === "queued"
                 ? `Waiting in ComfyUI${finish.queuePosition ? ` (place ${finish.queuePosition})` : ""}…`
-                : `Refining at ${finish.width}x${finish.height}…`}
+                : `Refining at ${finish.width}x${finish.height}${
+                    finish.segments ? ` · segment ${Math.min(finish.segments, (finish.segmentsDone || 0) + 1)} of ${finish.segments}` : ""
+                  }…`}
               {finish.runningSince ? ` since ${new Date(finish.runningSince).toLocaleTimeString()}` : ""}
             </span>
             <button
@@ -151,21 +185,24 @@ export function Finish2k({
               <button
                 type="button"
                 onClick={() => setOpen(true)}
-                title="Refine this take at 1080p or 1440p with Open-H3 Regenerate 2K: sharper hair, eyes, skin and fabric, same people, motion and sound. Slow: about 2 minutes per second of video at 1080p."
+                title="Refine this take with Open-H3 Regenerate: sharper hair, eyes, skin and fabric, same people, motion and sound. 720p (for DEV takes): segment by segment, about half a minute per second of video. 1080p: about 2 minutes per second."
                 className="rounded-full border border-accent/60 px-2.5 py-0.5 text-accent hover:bg-accent/10"
               >
-                {finish?.status === "done" ? "Finish again…" : "Finish in 2K…"}
+                {finish?.status === "done" ? "Finish again…" : run.devMode ? "Finish (720p / 2K)…" : "Finish in 2K…"}
               </button>
             )}
             {open && (
               <>
                 <select
                   value={size}
-                  onChange={(event) => setSize(event.target.value === "1440p" ? "1440p" : "1080p")}
+                  onChange={(event) => setSize(SIZES.find((item) => item.value === event.target.value)?.value || "1080p")}
                   className="rounded-md border border-line bg-background px-2 py-0.5 text-foreground"
                 >
-                  <option value="1080p">1080p (tested)</option>
-                  <option value="1440p">1440p (more RAM, untested)</option>
+                  {SIZES.map((item) => (
+                    <option key={item.value} value={item.value}>
+                      {item.label}
+                    </option>
+                  ))}
                 </select>
                 {estimate > 0 && <span>about {estimate} min</span>}
                 <button

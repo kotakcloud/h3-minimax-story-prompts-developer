@@ -14,7 +14,7 @@ import { LoraDialog } from "@/components/lora-dialog";
 import { ModelPicker } from "@/components/model-picker";
 import { PromptDiffConfirm, PromptDiffLink } from "@/components/prompt-diff";
 import { closePictureInPicture, VideoPlayer } from "@/components/video-player";
-import { Finish2k } from "@/components/finish-2k";
+import { Finish2k, startFinish } from "@/components/finish-2k";
 import { TakePicker, type PickedTake } from "@/components/take-picker";
 import { GridScenePicker } from "@/components/grid-scene-picker";
 import { aspectNumber } from "@/lib/scene-join";
@@ -1873,6 +1873,17 @@ The file stays in ComfyUI output: ${run.video.subfolder}\${run.video.filename}` 
       .map((id) => storyRef.current?.videos.find((run) => run.id === id))
       .filter((run) => run && run.status !== "cancelled");
     if (ended.some((run) => run?.notifySound)) playDoneSound();
+    // "DEV + Open-H3 Regenerate": a ticked take that just finished gets its 720p finish queued.
+    for (const run of ended) {
+      if (!run || run.status !== "done" || !run.video || !run.autoFinish || run.finish) continue;
+      const take = run;
+      startFinish(storyId, take, take.autoFinish || "720p")
+        .then((finish) => {
+          const latest = storyRef.current;
+          if (latest) patchStory({ videos: latest.videos.map((item) => (item.id === take.id ? { ...item, finish } : item)) });
+        })
+        .catch((error) => console.error("720p finish did not start", error));
+    }
     // Auto-play: the newest finished video with the tick, on the Video step.
     const autoRun = ended.find((run) => run?.status === "done" && run.video && (run.autoPlay || run.autoPlayPip));
     if (autoRun) {
@@ -6356,6 +6367,19 @@ ${text}`)) return;
                           />
                           Keep each take&apos;s segments
                         </label>
+                        {story.videoSettings.devMode && (
+                          <label
+                            className="flex items-center gap-2"
+                            title="When a new DEV take is done, Open-H3 Regenerate refines it to 720p (1280 wide), segment by segment, and joins it into one video with the take's sound: the same take you approve in DEV (poses, framing, lip sync), with re-drawn faces, eyes and fabric. About half a minute per second of video (5 s segment in 2:15). The result shows under the take as Finish."
+                          >
+                            <input
+                              type="checkbox"
+                              checked={Boolean(settings.autoFinish720)}
+                              onChange={(event) => updateVideoSettings({ autoFinish720: event.target.checked })}
+                            />
+                            DEV + Open-H3 Regenerate (720p finish when done)
+                          </label>
+                        )}
                         <label className="flex items-center gap-2" title="When a new video is done, the Video step opens and it plays (keep this story open)">
                           <input
                             type="checkbox"
