@@ -138,7 +138,14 @@ export type ReferenceImage = {
   };
 };
 
-export type VideoEngine = "long-take" | "story-v2" | "veda-turbo" | "singularity-veda" | "sage-sla";
+export type VideoEngine =
+  | "long-take"
+  | "story-v2"
+  | "veda-turbo"
+  | "veda-turbo-mt"
+  | "veda-turbo8"
+  | "singularity-veda"
+  | "sage-sla";
 
 // How Ref2VA prompts are written: timestamped beats for the long take, or the
 // timestamp-free style the Story V2 workflow was proven with.

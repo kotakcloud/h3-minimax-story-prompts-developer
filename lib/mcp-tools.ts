@@ -932,14 +932,14 @@ export function h3Tools(api: Api): McpTool[] {
       description: [
         "Renders the story's active prompt set as a video in ComfyUI with the selected reference image, exactly like Generate video on the Video step, and records the take on the story (it shows on the Video step). Needs ComfyUI running. Returns at once with runId; follow it with h3_video_status.",
         "Settings not given keep the story's Video settings (default for new stories: veda-turbo, DEV). The ones given are saved on the story, unless onlyThisRun.",
-        "engine: veda-turbo (fastest) | singularity-veda | sage-sla | story-v2 | long-take. devMode true = DEV size, false = FULL. ultraFast (fast engines with DEV): a rough quick check.",
+        "engine: veda-turbo (fastest) | veda-turbo-mt (same + w4a8_convrot TE + mt int8 VAE, faster decode) | veda-turbo8 (MT + ref2v turbo 8-step LoRA, 8 steps) | singularity-veda | sage-sla | story-v2 | long-take. devMode true = DEV size, false = FULL. ultraFast (fast engines with DEV): a rough quick check.",
         "segments: render only some, e.g. \"3-6\", \"4\", \"3-\", \"-4\"; \"all\" clears it. Other VideoSettings (loras, continueInto, startFrom, v2Megapixels, notifySound…) go in settings.",
       ].join("\n"),
       inputSchema: {
         type: "object",
         properties: {
           id: { type: "string" },
-          engine: { type: "string", enum: ["veda-turbo", "singularity-veda", "sage-sla", "story-v2", "long-take"] },
+          engine: { type: "string", enum: ["veda-turbo", "veda-turbo-mt", "veda-turbo8", "singularity-veda", "sage-sla", "story-v2", "long-take"] },
           devMode: { type: "boolean" },
           ultraFast: { type: "boolean" },
           seed: { type: "number" },
@@ -1305,7 +1305,7 @@ VideoRun on story.videos like the page (lib/video-run.ts). The raw endpoints:
                                 grid?, loras:[{name,strength}], sampler?, scheduler?, devMode, ultra, seed, engine,
                                 aspectRatio, megapixels, steps, devMegapixels, devSteps}
                                 -> {promptId, project, size?, steps?}
-                                engine: veda-turbo | singularity-veda | sage-sla | story-v2 | long-take
+                                engine: veda-turbo | veda-turbo-mt | veda-turbo8 | singularity-veda | sage-sla | story-v2 | long-take
   GET  /api/video/status?promptId=…&…   progress / result of a render
   GET  /api/video/active                renders queued or running
   POST /api/video/cancel       {promptId} or {promptIds} (every job of a re-render)

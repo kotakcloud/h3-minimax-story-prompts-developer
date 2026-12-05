@@ -272,7 +272,7 @@
   },
   "42:19": {
     "inputs": {
-      "clip_name": "qwen\\qwen3vl_32b_minimax_h3-w4a8_convrot.safetensors",
+      "clip_name": "qwen\\qwen3vl_32b_minimax_h3_nvfp4_awq.safetensors",
       "type": "minimax",
       "device": "default"
     },
@@ -297,7 +297,7 @@
   },
   "42:26": {
     "inputs": {
-      "vae_name": "minimax-h3\\minimax_h3_mt_video_vae_int8_convrot.safetensors"
+      "vae_name": "minimax-h3\\minimax_h3_video_vae_fp16.safetensors"
     },
     "class_type": "VAELoader",
     "_meta": {

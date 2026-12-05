@@ -10,6 +10,18 @@ export const VIDEO_ENGINES: { id: VideoEngine; short: string; label: string; det
     detail: "Veda Turbo · ref2va (ref2va w4a8 mixed + Taomate 3-step LoRA, Veda sparse attention, single pass)",
   },
   {
+    id: "veda-turbo-mt",
+    short: "Veda Turbo MT · ref2va",
+    label: "Veda Turbo MT · ref2va (w4a8 mixed, 4 steps, fast decode)",
+    detail: "Veda Turbo MT · ref2va (Veda Turbo + qwen3vl w4a8_convrot text encoder + mt int8 video VAE: decode ~2.6x faster)",
+  },
+  {
+    id: "veda-turbo8",
+    short: "Veda Turbo8 · ref2va",
+    label: "Veda Turbo8 · ref2va (MT + ref2v turbo 8-step LoRA, 8 steps)",
+    detail: "Veda Turbo8 · ref2va (Veda Turbo MT with the ref2v turbo 8-step LoRA, 8 steps, no sigma shift)",
+  },
+  {
     id: "singularity-veda",
     short: "Singularity Veda · ref2va",
     label: "Singularity Veda · ref2va (Singularity v2, 3 steps)",
@@ -45,14 +57,22 @@ export function isVideoEngine(value: unknown): value is VideoEngine {
 }
 
 // The two "Story Speed Tests" workflows: same graph layout, single pass, fixed steps.
-export type FastStoryEngine = "veda-turbo" | "singularity-veda" | "sage-sla";
+export type FastStoryEngine = "veda-turbo" | "veda-turbo-mt" | "veda-turbo8" | "singularity-veda" | "sage-sla";
 
 export function isFastEngine(engine: unknown): engine is FastStoryEngine {
-  return engine === "veda-turbo" || engine === "singularity-veda" || engine === "sage-sla";
+  return (
+    engine === "veda-turbo" ||
+    engine === "veda-turbo-mt" ||
+    engine === "veda-turbo8" ||
+    engine === "singularity-veda" ||
+    engine === "sage-sla"
+  );
 }
 
 export const FAST_ENGINE_STEPS: Record<FastStoryEngine, number> = {
   "veda-turbo": 4,
+  "veda-turbo-mt": 4,
+  "veda-turbo8": 8,
   "singularity-veda": 3,
   "sage-sla": 10,
 };
@@ -61,6 +81,8 @@ export const FAST_ENGINE_STEPS: Record<FastStoryEngine, number> = {
 // they are. Veda Turbo and Singularity Veda keep their usual steps.
 export const ULTRA_STEPS: Record<FastStoryEngine, number> = {
   "veda-turbo": 4,
+  "veda-turbo-mt": 4,
+  "veda-turbo8": 8,
   "singularity-veda": 3,
   "sage-sla": 6,
 };
@@ -68,6 +90,8 @@ export const ULTRA_STEPS: Record<FastStoryEngine, number> = {
 // Short tag in the ComfyUI project folder name (h3s_<id>_<tag>[_dev]).
 export const FAST_ENGINE_TAG: Record<FastStoryEngine, string> = {
   "veda-turbo": "veda",
+  "veda-turbo-mt": "vedamt",
+  "veda-turbo8": "vturbo8",
   "singularity-veda": "sveda",
   "sage-sla": "sage",
 };

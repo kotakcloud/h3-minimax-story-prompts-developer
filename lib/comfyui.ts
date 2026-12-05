@@ -655,7 +655,9 @@ export async function queueStoryV2(options: StoryV2Options): Promise<{ promptId:
 
 // ---------------------------------------------------------------------------
 // H3 Story fast workflows (ComfyUI "Story Speed Tests", converted to API format):
-// comfy/h3-story-veda-turbo.json  ref2va w4a8 mixed + Taomate 3-step LoRA + Veda sparse attention, 4 steps; text encoder qwen3vl w4a8_convrot + mt int8 video VAE (decode 87 s -> 33 s, 2026-12-05; old: comfy/archived)
+// comfy/h3-story-veda-turbo.json  ref2va w4a8 mixed + Taomate 3-step LoRA + Veda sparse attention, 4 steps
+// comfy/h3-story-veda-turbo-mt.json  same + qwen3vl w4a8_convrot text encoder + mt int8 video VAE (decode 87 s -> 33 s)
+// comfy/h3-story-veda-turbo8.json  MT + ref2v turbo 8-step LoRA, 8 steps, no sigma shift
 // comfy/h3-story-sage-sla.json    ref2va w4a8 mixed + ref2v turbo 8-step LoRA + Sage + H3 SLA 0.85, 10 steps
 // Both: single pass, every segment a `ref` task (ref_image_size max). DEV only changes the
 // canvas (editor size preset) and the project folder, both through switches fed by primitives.
@@ -663,6 +665,8 @@ export async function queueStoryV2(options: StoryV2Options): Promise<{ promptId:
 
 const FAST_TEMPLATES: Record<FastStoryEngine, string> = {
   "veda-turbo": "h3-story-veda-turbo.json",
+  "veda-turbo-mt": "h3-story-veda-turbo-mt.json",
+  "veda-turbo8": "h3-story-veda-turbo8.json",
   "singularity-veda": "h3-story-singularity-veda.json",
   "sage-sla": "h3-story-sage-sla.json",
 };
