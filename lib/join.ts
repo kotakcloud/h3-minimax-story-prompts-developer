@@ -60,6 +60,8 @@ export async function joinVideos(
   id: string,
   videos: ComfyImage[],
   trims: ({ start: number; end: number } | null)[] = [],
+  // Fill: a take of another shape is scaled to cover the frame and cropped, instead of getting black bars.
+  fill = false,
 ): Promise<{ duration: number; width: number; height: number }> {
   if (videos.length < 2 || videos.length > 4) throw new Error("Join 2 to 4 videos.");
   const work = await mkdtemp(path.join(os.tmpdir(), "h3-join-"));
@@ -79,8 +81,8 @@ export async function joinVideos(
       const audioCut = trim ? `atrim=start=${(trim.start / 24).toFixed(4)}:end=${(trim.end / 24).toFixed(4)},asetpts=PTS-STARTPTS,` : "";
       const duration = trim ? (trim.end - trim.start) / 24 : item.duration;
       parts.push(
-        `[${index}:v]fps=24,${cut}scale=${width}:${height}:force_original_aspect_ratio=decrease,` +
-          `pad=${width}:${height}:(ow-iw)/2:(oh-ih)/2:color=black,setsar=1,format=yuv420p[v${index}]`,
+        `[${index}:v]fps=24,${cut}scale=${width}:${height}:force_original_aspect_ratio=${fill ? "increase" : "decrease"},` +
+          `${fill ? `crop=${width}:${height}` : `pad=${width}:${height}:(ow-iw)/2:(oh-ih)/2:color=black`},setsar=1,format=yuv420p[v${index}]`,
       );
       if (withAudio) {
         parts.push(

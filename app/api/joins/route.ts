@@ -15,7 +15,7 @@ const safeVideo = (item: unknown) => {
 // POST { storyId, id, videos: [first, second, ...] } — one video of the takes played one after another.
 export async function POST(request: Request) {
   try {
-    const body = (await request.json()) as { storyId?: string; id?: string; videos?: unknown[] };
+    const body = (await request.json()) as { storyId?: string; id?: string; videos?: unknown[]; fill?: boolean };
     const storyId = /^[a-zA-Z0-9_-]+$/.test(body.storyId || "") ? String(body.storyId) : "";
     const id = /^[a-zA-Z0-9_-]+$/.test(body.id || "") ? String(body.id) : "";
     if (!storyId || !id) return NextResponse.json({ error: "Missing story or join id." }, { status: 400 });
@@ -23,7 +23,7 @@ export async function POST(request: Request) {
     if (videos.length < 2 || videos.length > 4 || videos.some((video) => !video)) {
       return NextResponse.json({ error: "Pick 2 finished videos to join." }, { status: 400 });
     }
-    const result = await joinVideos(storyId, id, videos as NonNullable<(typeof videos)[number]>[]);
+    const result = await joinVideos(storyId, id, videos as NonNullable<(typeof videos)[number]>[], [], body.fill === true);
     return NextResponse.json(result);
   } catch (error) {
     const message = error instanceof Error ? error.message : "Could not join the videos.";
