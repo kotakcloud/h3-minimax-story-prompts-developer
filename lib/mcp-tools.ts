@@ -9,6 +9,7 @@ import { newId } from "@/lib/browser-safe";
 import { selectedGrid } from "@/lib/grid";
 import type { McpTool } from "@/lib/mcp";
 import { str } from "@/lib/mcp";
+import { IMAGE_ASPECT_RATIOS } from "@/lib/types";
 import { stepModel } from "@/lib/models";
 import { shortTakes, shortsInput, type ShortCut } from "@/lib/shorts";
 import { reviewReport, reviewTakes } from "@/lib/review";
@@ -535,13 +536,18 @@ export function h3Tools(api: Api): McpTool[] {
     if (args.onlyThisRun !== true && Object.keys(settings).length) {
       story = await save(story, { videoSettings: { ...story.videoSettings, ...settings } }, "video");
     }
+    // aspectRatio: a video shape other than the picture's for this take only (e.g. a portrait Short from landscape
+    // panels: they are references, not first frames). Exact names from IMAGE_ASPECT_RATIOS or just "9:16".
+    const shape = typeof args.aspectRatio === "string" ? args.aspectRatio.trim() : "";
+    const aspectRatio = shape ? IMAGE_ASPECT_RATIOS.find((name) => name === shape || name.split(" ")[0] === shape) : undefined;
+    if (shape && !aspectRatio) throw new Error(`Unknown aspectRatio ${shape}: use one of ${IMAGE_ASPECT_RATIOS.join(", ")}.`);
     const plan = await planVideo(story, args.onlyThisRun === true ? settings : {}, async (ref) => {
       try {
         return await getStory(ref.storyId);
       } catch {
         throw new Error(`Could not load #${ref.code}.`);
       }
-    });
+    }, aspectRatio);
     const data = (await api("/api/video", { body: plan.body, storyId: story.id, step: "video" })) as Parameters<typeof videoRunRecord>[2];
     const run = videoRunRecord(plan, story, data);
     const latest = await getStory(story.id);
@@ -933,7 +939,7 @@ export function h3Tools(api: Api): McpTool[] {
         "Renders the story's active prompt set as a video in ComfyUI with the selected reference image, exactly like Generate video on the Video step, and records the take on the story (it shows on the Video step). Needs ComfyUI running. Returns at once with runId; follow it with h3_video_status.",
         "Settings not given keep the story's Video settings (default for new stories: veda-turbo, DEV). The ones given are saved on the story, unless onlyThisRun.",
         "engine: veda-turbo (fastest) | veda-turbo-mt (same + w4a8_convrot TE + mt int8 VAE, faster decode) | veda-turbo8 (MT + ref2v turbo 8-step LoRA, 8 steps) | singularity-veda | sage-sla | story-v2 | long-take. devMode true = DEV size, false = FULL. ultraFast (fast engines with DEV): a rough quick check. settings.devPlus (fast engines with DEV): DEV+ canvas ~0.74 MP, made to be finished with 1080p fast.",
-        "segments: render only some, e.g. \"3-6\", \"4\", \"3-\", \"-4\"; \"all\" clears it. Other VideoSettings (loras, continueInto, startFrom, v2Megapixels, notifySound…) go in settings.",
+        "segments: render only some, e.g. \"3-6\", \"4\", \"3-\", \"-4\"; \"all\" clears it. aspectRatio \"9:16\": a portrait take (e.g. a Short regenerated in portrait). Other VideoSettings (loras, continueInto, startFrom, v2Megapixels, notifySound…) go in settings.",
       ].join("\n"),
       inputSchema: {
         type: "object",
@@ -948,6 +954,7 @@ export function h3Tools(api: Api): McpTool[] {
           segments: { type: "string" },
           settings: { type: "object", description: "Any other VideoSettings fields." },
           onlyThisRun: { type: "boolean", description: "Do not save these settings on the story." },
+          aspectRatio: { type: "string", description: "Video shape for this take only, e.g. \"9:16\" for a portrait Short from a landscape story (default: the picture's)." },
         },
         required: ["id"],
       },
