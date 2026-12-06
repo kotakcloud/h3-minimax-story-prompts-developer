@@ -45,6 +45,7 @@ export type VideoPlan = {
   body: Record<string, unknown>;
   settings: Story["videoSettings"];
   ultra: boolean;
+  devPlus: boolean;
   range: { from: number; to: number };
   image: ReferenceImage;
   loras: { name: string; strength: number }[];
@@ -73,6 +74,7 @@ export async function planVideo(
   if (!image) throw new Error("Select a reference image on the Image step first.");
   const settings = { ...current.videoSettings, ...overrides };
   const ultra = settings.ultraFast && settings.devMode && isFastEngine(settings.engine);
+  const devPlus = Boolean(settings.devPlus) && settings.devMode && isFastEngine(settings.engine) && !ultra;
   // Test mode: only a range of segments; enhancement LoRAs from the LoRA popup.
   const range = renderRange(settings, current.segments.length);
   const renderSegments = current.segments.slice(range.from - 1, range.to);
@@ -148,6 +150,7 @@ export async function planVideo(
     scheduler: settings.scheduler || undefined,
     devMode: settings.devMode,
     ultra,
+    devPlus,
     seed: settings.seed,
     engine: settings.engine,
     aspectRatio: videoAspect,
@@ -159,7 +162,7 @@ export async function planVideo(
     // Each take in a folder of its own (ref2va workflows), so its segments can be re-rendered later.
     ...(settings.keepTakeSegments !== false && isFastOrV2(settings.engine) ? { keepSegments: true } : {}),
   };
-  return { body, settings, ultra, range, image, loras, voices, renderSegments, beforeSegments, intoSegments, beforePart, intoPart, aspectRatio: videoAspect };
+  return { body, settings, ultra, devPlus, range, image, loras, voices, renderSegments, beforeSegments, intoSegments, beforePart, intoPart, aspectRatio: videoAspect };
 }
 
 // The ranges a re-render of some segments needs (1-based, sorted): each chosen segment and every segment after it that
@@ -226,6 +229,7 @@ export async function planRerender(
     engine: base.engine,
     devMode: base.devMode,
     ultraFast: Boolean(base.ultraFast),
+    devPlus: Boolean(base.devPlus),
     seed,
     onlyFrom: 0,
     onlyFirst: 0,
@@ -281,7 +285,7 @@ export function videoRunRecord(
     kept?: unknown;
   },
 ): VideoRun {
-  const { settings, ultra, range, image, loras, voices, renderSegments, beforeSegments, intoSegments, beforePart, intoPart } = plan;
+  const { settings, ultra, devPlus, range, image, loras, voices, renderSegments, beforeSegments, intoSegments, beforePart, intoPart } = plan;
   const v2 = settings.engine === "story-v2";
   // Long take: the workflow's fixed DEV / FINAL resolution and steps.
   const longTake = settings.devMode ? { megapixels: 0.47, steps: 10 } : { megapixels: 0.8, steps: 16 };
@@ -304,6 +308,7 @@ export function videoRunRecord(
     ...(data.kept === true ? { keptSegments: true } : {}),
     devMode: settings.devMode,
     ...(ultra ? { ultraFast: true } : {}),
+    ...(devPlus ? { devPlus: true } : {}),
     ...(settings.notifySound ? { notifySound: true } : {}),
     ...(settings.autoPlay ? { autoPlay: true } : {}),
     ...(settings.autoPlayPip ? { autoPlayPip: true } : {}),
@@ -409,6 +414,7 @@ export function otherOrientationRun(
     engine: run.engine,
     devMode: run.devMode,
     ultraFast: Boolean(run.ultraFast),
+    devPlus: Boolean(run.devPlus),
     seed: run.seed,
     sampler: run.sampler,
     scheduler: run.scheduler,

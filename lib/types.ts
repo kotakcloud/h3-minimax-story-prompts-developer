@@ -174,6 +174,9 @@ export type VideoSettings = {
   devMode: boolean;
   // Fast workflows only, on top of DEV: a small preview canvas and fewer steps, for trying out a story.
   ultraFast: boolean;
+  // Fast workflows only, with DEV: DEV+ = a larger draft canvas (~0.74 MP, 1152x640 at 16:9) that is good enough to
+  // finish with "1080p fast", so the approved take itself becomes the final (no FULL re-roll).
+  devPlus?: boolean;
   seed: number;
   engine: VideoEngine;
   // Story V2 only: pass-1 megapixels and steps for FULL and DEV renders.
@@ -231,6 +234,7 @@ export type VideoRun = {
   project: string;
   devMode: boolean;
   ultraFast?: boolean;
+  devPlus?: boolean;
   // Queued with "Play a sound when done".
   notifySound?: boolean;
   // Play when done (opens the Video step), or play in picture in picture.

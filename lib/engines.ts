@@ -106,6 +106,8 @@ const FAST_PRESETS: Record<string, { size: string; devSize: string }> = {
 const FULL_PIXELS = 768 * 1344;
 const DEV_PIXELS = 544 * 960;
 const ULTRA_PIXELS = 256 * 448;
+// DEV+: between DEV and FULL, sharp enough for the "1080p fast" finish (16:9 -> 1152x640).
+const DEV_PLUS_PIXELS = 1152 * 640;
 // What 16 GB of VRAM holds, in pixels x seconds. Past this H3 spills into system RAM and sampling stalls: at 1344x768 a
 // 15 s clip showed no progress after 21 min (15.6 GB VRAM + 4.7 GB spilled); at 1152x640 it sampled in 4.5 min.
 const VRAM_PIXEL_SECONDS = 1152 * 640 * 16.5;
@@ -128,8 +130,10 @@ export function fastStorySize(
   devMode: boolean,
   ultra = false,
   longestSegment = 0,
+  plus = false,
 ): { preset: string | null; size: Size; reduced?: boolean } {
   if (ultra) return { preset: null, size: customSize(aspectRatio, ULTRA_PIXELS) };
+  if (plus && devMode) return { preset: null, size: customSize(aspectRatio, DEV_PLUS_PIXELS) };
   const fitting = VRAM_PIXEL_SECONDS / (longestSegment + OVERLAP_SECONDS);
   if (!devMode && longestSegment > 0 && fitting < FULL_PIXELS) {
     return { preset: null, size: customSize(aspectRatio, fitting), reduced: true };

@@ -377,7 +377,7 @@ export function h3Tools(api: Api): McpTool[] {
     segmentsDone: run.segmentsDone,
     segmentCount: run.segmentCount,
     engine: run.engine,
-    quality: run.ultraFast ? "ultra fast" : run.devMode ? "DEV" : "FULL",
+    quality: run.ultraFast ? "ultra fast" : run.devPlus ? "DEV+" : run.devMode ? "DEV" : "FULL",
     seed: run.seed,
     createdAt: run.createdAt,
     ...(run.runningSince ? { runningSince: run.runningSince } : {}),
@@ -527,7 +527,7 @@ export function h3Tools(api: Api): McpTool[] {
     let story = await getStory(str(args, "id", true));
     if (story.segments.length === 0) throw new Error("This story has no prompts yet: run h3_run_step prompts first.");
     const settings: Partial<Story["videoSettings"]> = { ...((args.settings as Partial<Story["videoSettings"]>) || {}) };
-    for (const key of ["engine", "devMode", "ultraFast", "seed", "sampler", "scheduler"] as const) {
+    for (const key of ["engine", "devMode", "ultraFast", "devPlus", "seed", "sampler", "scheduler"] as const) {
       if (args[key] !== undefined) (settings as Record<string, unknown>)[key] = args[key];
     }
     if (typeof args.segments === "string") Object.assign(settings, parseRange(args.segments));
@@ -932,7 +932,7 @@ export function h3Tools(api: Api): McpTool[] {
       description: [
         "Renders the story's active prompt set as a video in ComfyUI with the selected reference image, exactly like Generate video on the Video step, and records the take on the story (it shows on the Video step). Needs ComfyUI running. Returns at once with runId; follow it with h3_video_status.",
         "Settings not given keep the story's Video settings (default for new stories: veda-turbo, DEV). The ones given are saved on the story, unless onlyThisRun.",
-        "engine: veda-turbo (fastest) | veda-turbo-mt (same + w4a8_convrot TE + mt int8 VAE, faster decode) | veda-turbo8 (MT + ref2v turbo 8-step LoRA, 8 steps) | singularity-veda | sage-sla | story-v2 | long-take. devMode true = DEV size, false = FULL. ultraFast (fast engines with DEV): a rough quick check.",
+        "engine: veda-turbo (fastest) | veda-turbo-mt (same + w4a8_convrot TE + mt int8 VAE, faster decode) | veda-turbo8 (MT + ref2v turbo 8-step LoRA, 8 steps) | singularity-veda | sage-sla | story-v2 | long-take. devMode true = DEV size, false = FULL. ultraFast (fast engines with DEV): a rough quick check. settings.devPlus (fast engines with DEV): DEV+ canvas ~0.74 MP, made to be finished with 1080p fast.",
         "segments: render only some, e.g. \"3-6\", \"4\", \"3-\", \"-4\"; \"all\" clears it. Other VideoSettings (loras, continueInto, startFrom, v2Megapixels, notifySound…) go in settings.",
       ].join("\n"),
       inputSchema: {

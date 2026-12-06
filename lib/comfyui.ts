@@ -690,6 +690,8 @@ export type FastStoryOptions = {
   devMode: boolean;
   // On top of DEV: the small preview canvas and fewer steps.
   ultra?: boolean;
+  // With DEV: the larger DEV+ canvas.
+  plus?: boolean;
   seed: number;
   aspectRatio: string;
   projectBase: string;
@@ -724,7 +726,7 @@ export async function buildFastStory(
 
   const longest = Math.max(...options.segments.map((segment) => segment.duration));
   const full = fastStorySize(options.aspectRatio, false, false, longest);
-  const dev = fastStorySize(options.aspectRatio, true, options.ultra);
+  const dev = fastStorySize(options.aspectRatio, true, options.ultra, 0, options.plus && !options.ultra);
   const devMode = options.devMode || Boolean(options.ultra);
   const size = (devMode ? dev : full).size;
   if (full.preset && dev.preset) {
@@ -741,7 +743,7 @@ export async function buildFastStory(
   }
 
   const fullProject = options.projectBase;
-  const devProject = `${options.projectBase}_${options.ultra ? "ultra" : "dev"}`;
+  const devProject = `${options.projectBase}_${options.ultra ? "ultra" : options.plus ? "devplus" : "dev"}`;
   workflow[STORY_FAST.devMode].inputs.value = devMode;
   workflow[STORY_FAST.projectName].inputs.value = options.project?.name || fullProject;
   workflow[STORY_FAST.devProjectName].inputs.value = options.project?.name || devProject;

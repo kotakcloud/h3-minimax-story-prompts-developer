@@ -292,7 +292,7 @@ function runLabelLines(run: VideoRun, story: Story, letter: string): string[] {
   const revision = revisions[setNumber - 1];
   const durations = run.durations || revision?.segments.map((segment) => segment.duration) || [];
   const quality = [
-    run.ultraFast ? "ULTRA FAST" : run.devMode ? "DEV" : run.engine === "long-take" || !run.engine ? "Final" : "FULL",
+    run.ultraFast ? "ULTRA FAST" : run.devPlus ? "DEV+" : run.devMode ? "DEV" : run.engine === "long-take" || !run.engine ? "Final" : "FULL",
     run.width && run.height ? `${run.width}×${run.height}` : run.megapixels ? `${run.megapixels} MP` : "",
     run.steps ? `${run.steps} steps` : "",
   ]
@@ -2439,7 +2439,7 @@ The file stays in ComfyUI output: ${run.video.subfolder}\${run.video.filename}` 
     const own = current?.videos.find((run) => run.id === runId);
     if (!current || !own?.video) return;
     const label = (run: VideoRun) =>
-      `${engineInfo(run.engine).short} · ${run.ultraFast ? "ULTRA FAST" : run.devMode ? "DEV" : "FULL"} · ${new Date(run.createdAt).toLocaleString()}`;
+      `${engineInfo(run.engine).short} · ${run.ultraFast ? "ULTRA FAST" : run.devPlus ? "DEV+" : run.devMode ? "DEV" : "FULL"} · ${new Date(run.createdAt).toLocaleString()}`;
     const mine = { storyId: current.id, code: current.code, title: current.title, runId: own.id, label: label(own), video: own.video };
     const theirs = { storyId: take.story.id, code: take.story.code, title: take.story.title, runId: take.run.id, label: label(take.run), video: take.run.video };
     const parts = thisFirst ? [mine, theirs] : [theirs, mine];
@@ -5770,7 +5770,7 @@ ${text}`)) return;
                         {language ? ` (${language})` : ""}: {story.segments.length} segments · {seconds}s
                       </p>
                       <p>
-                        {engineInfo(settings.engine).short} · {settings.ultraFast && settings.devMode && isFastEngine(settings.engine) ? "ULTRA FAST" : settings.devMode ? "DEV" : "FULL"} · seed {settings.seed}
+                        {engineInfo(settings.engine).short} · {settings.ultraFast && settings.devMode && isFastEngine(settings.engine) ? "ULTRA FAST" : settings.devMode && settings.devPlus && isFastEngine(settings.engine) ? "DEV+" : settings.devMode ? "DEV" : "FULL"} · seed {settings.seed}
                       </p>
                       <p>LoRAs: {loras.length ? loras.map((lora) => `${lora.name} @ ${lora.strength}`).join(", ") : "none"}</p>
                       {image?.grid && <p>Storyboard grid with {image.grid.panels.length} panels, feed: {story.gridFeed}</p>}
@@ -5818,8 +5818,9 @@ ${text}`)) return;
               const fastEngine = isFastEngine(settings.engine) ? settings.engine : null;
               const videoAspect = image?.grid?.panelAspectRatio ?? image?.aspectRatio ?? "16:9";
               const ultra = Boolean(fastEngine) && settings.devMode && settings.ultraFast;
+              const devPlus = Boolean(fastEngine) && settings.devMode && Boolean(settings.devPlus) && !ultra;
               const longestSegment = Math.max(0, ...story.segments.map((segment) => segment.duration));
-              const fastFit = fastStorySize(videoAspect, settings.devMode, ultra, longestSegment);
+              const fastFit = fastStorySize(videoAspect, settings.devMode, ultra, longestSegment, devPlus);
               const fastCanvas = fastFit.size;
               const gridLongTake = Boolean(image?.grid) && settings.engine === "long-take";
               // Fast workflows: learn the time from this story's finished runs (same workflow and mode).
@@ -5829,6 +5830,7 @@ ${text}`)) return;
                   run.engine === settings.engine &&
                   run.devMode === settings.devMode &&
                   Boolean(run.ultraFast) === ultra &&
+                  Boolean(run.devPlus) === devPlus &&
                   run.finishedAt &&
                   (run.durations?.length || 0) > 0,
               );
@@ -5941,7 +5943,7 @@ ${text}`)) return;
                               const only = range.from > 1 || range.to < story.segments.length;
                               return [
                                 engineInfo(settings.engine).short,
-                                ultra ? "ULTRA FAST" : settings.devMode ? "DEV" : "FULL",
+                                ultra ? "ULTRA FAST" : devPlus ? "DEV+" : settings.devMode ? "DEV" : "FULL",
                                 only ? `segments ${range.from}-${range.to} of ${story.segments.length}` : `${story.segments.length} segments`,
                                 `seed ${settings.seed}`,
                                 running ? "a video is running" : "",
@@ -6028,7 +6030,7 @@ ${text}`)) return;
                           <span className="whitespace-nowrap">DEV MODE</span>
                           <span className="text-xs text-muted">
                             {fastEngine
-                              ? `${ultra ? "preview" : settings.devMode ? "draft" : "full"} · ${fastCanvas.width}×${fastCanvas.height} · ${ultra ? ULTRA_STEPS[fastEngine] : FAST_ENGINE_STEPS[fastEngine]} steps · single pass`
+                              ? `${ultra ? "preview" : devPlus ? "draft+ (for 1080p fast)" : settings.devMode ? "draft" : "full"} · ${fastCanvas.width}×${fastCanvas.height} · ${ultra ? ULTRA_STEPS[fastEngine] : FAST_ENGINE_STEPS[fastEngine]} steps · single pass`
                               : v2
                               ? `${settings.devMode ? "draft" : "full"} · ${v2Mp} MP · ${v2Steps} steps · x1.25 refine`
                               : settings.devMode
@@ -6047,6 +6049,19 @@ ${text}`)) return;
                               onChange={(event) => updateVideoSettings({ ultraFast: event.target.checked })}
                             />
                             <span className="whitespace-nowrap">ULTRA FAST</span>
+                          </label>
+                        )}
+                        {fastEngine && settings.devMode && (
+                          <label
+                            className="flex items-center gap-2 text-sm text-foreground"
+                            title="DEV+: a larger draft (about 0.74 MP, 1152x640 at 16:9). Review and fix it, then make the final with 1080p fast: the finish keeps the approved take exactly, so no FULL re-roll (no new duplicates)."
+                          >
+                            <input
+                              type="checkbox"
+                              checked={Boolean(settings.devPlus)}
+                              onChange={(event) => updateVideoSettings({ devPlus: event.target.checked, ...(event.target.checked ? { ultraFast: false } : {}) })}
+                            />
+                            <span className="whitespace-nowrap">DEV+</span>
                           </label>
                         )}
                         {v2 && (
