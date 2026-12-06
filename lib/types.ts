@@ -144,6 +144,7 @@ export type VideoEngine =
   | "veda-turbo"
   | "veda-turbo-mt"
   | "veda-turbo8"
+  | "pika-flex"
   | "singularity-veda"
   | "sage-sla";
 

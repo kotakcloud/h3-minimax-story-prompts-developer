@@ -1,7 +1,7 @@
 import { access, readFile } from "node:fs/promises";
 import path from "node:path";
 import { randomUUID } from "node:crypto";
-import { ULTRA_STEPS, fastStorySize, type FastStoryEngine, type Size } from "./engines";
+import { FAST_ENGINE_STEPS, ULTRA_STEPS, fastStorySize, type FastStoryEngine, type Size } from "./engines";
 
 export const COMFYUI_URL = (process.env.COMFYUI_URL || "http://127.0.0.1:8188").replace(/\/+$/, "");
 
@@ -658,6 +658,7 @@ export async function queueStoryV2(options: StoryV2Options): Promise<{ promptId:
 // comfy/h3-story-veda-turbo.json  ref2va w4a8 mixed + Taomate 3-step LoRA + Veda sparse attention, 4 steps
 // comfy/h3-story-veda-turbo-mt.json  same + qwen3vl w4a8_convrot text encoder + mt int8 video VAE (decode 87 s -> 33 s)
 // comfy/h3-story-veda-turbo8.json  MT + ref2v turbo 8-step LoRA, 8 steps, no sigma shift
+// comfy/h3-story-pika-flex.json   ref2va w4a8 mixed + Pika H3 Flex LoRA, Pika's fixed 6-step sigmas (ManualSigmas as node 21), lcm
 // comfy/h3-story-sage-sla.json    ref2va w4a8 mixed + ref2v turbo 8-step LoRA + Sage + H3 SLA 0.85, 10 steps
 // Both: single pass, every segment a `ref` task (ref_image_size max). DEV only changes the
 // canvas (editor size preset) and the project folder, both through switches fed by primitives.
@@ -667,6 +668,7 @@ const FAST_TEMPLATES: Record<FastStoryEngine, string> = {
   "veda-turbo": "h3-story-veda-turbo.json",
   "veda-turbo-mt": "h3-story-veda-turbo-mt.json",
   "veda-turbo8": "h3-story-veda-turbo8.json",
+  "pika-flex": "h3-story-pika-flex.json",
   "singularity-veda": "h3-story-singularity-veda.json",
   "sage-sla": "h3-story-sage-sla.json",
 };
@@ -760,8 +762,9 @@ export async function buildFastStory(
     clips: [],
     auto_combine: true,
   });
-  if (options.ultra) workflow[STORY_FAST.steps].inputs.steps = ULTRA_STEPS[options.engine];
-  const steps = Number(workflow[STORY_FAST.steps]?.inputs.steps) || 0;
+  // Pika Flex has fixed sigmas (no step count to change).
+  if (options.ultra && "steps" in workflow[STORY_FAST.steps].inputs) workflow[STORY_FAST.steps].inputs.steps = ULTRA_STEPS[options.engine];
+  const steps = Number(workflow[STORY_FAST.steps]?.inputs.steps) || FAST_ENGINE_STEPS[options.engine];
   return { workflow, project: activeProject, steps, size };
 }
 

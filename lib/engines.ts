@@ -22,6 +22,12 @@ export const VIDEO_ENGINES: { id: VideoEngine; short: string; label: string; det
     detail: "Veda Turbo8 · ref2va (Veda Turbo MT with the ref2v turbo 8-step LoRA, 8 steps, no sigma shift)",
   },
   {
+    id: "pika-flex",
+    short: "Pika Flex · ref2va",
+    label: "Pika H3 Flex · ref2va (Pika Flex LoRA, 6 steps)",
+    detail: "Pika H3 Flex · ref2va (ref2va w4a8 mixed + Pika H3 Flex LoRA 1.0, Pika's 6-step lcm schedule, MT TE + VAE, no other speed LoRA)",
+  },
+  {
     id: "singularity-veda",
     short: "Singularity Veda · ref2va",
     label: "Singularity Veda · ref2va (Singularity v2, 3 steps)",
@@ -57,13 +63,14 @@ export function isVideoEngine(value: unknown): value is VideoEngine {
 }
 
 // The two "Story Speed Tests" workflows: same graph layout, single pass, fixed steps.
-export type FastStoryEngine = "veda-turbo" | "veda-turbo-mt" | "veda-turbo8" | "singularity-veda" | "sage-sla";
+export type FastStoryEngine = "veda-turbo" | "veda-turbo-mt" | "veda-turbo8" | "pika-flex" | "singularity-veda" | "sage-sla";
 
 export function isFastEngine(engine: unknown): engine is FastStoryEngine {
   return (
     engine === "veda-turbo" ||
     engine === "veda-turbo-mt" ||
     engine === "veda-turbo8" ||
+    engine === "pika-flex" ||
     engine === "singularity-veda" ||
     engine === "sage-sla"
   );
@@ -73,6 +80,7 @@ export const FAST_ENGINE_STEPS: Record<FastStoryEngine, number> = {
   "veda-turbo": 4,
   "veda-turbo-mt": 4,
   "veda-turbo8": 8,
+  "pika-flex": 6,
   "singularity-veda": 3,
   "sage-sla": 10,
 };
@@ -83,6 +91,7 @@ export const ULTRA_STEPS: Record<FastStoryEngine, number> = {
   "veda-turbo": 4,
   "veda-turbo-mt": 4,
   "veda-turbo8": 8,
+  "pika-flex": 6,
   "singularity-veda": 3,
   "sage-sla": 6,
 };
@@ -92,6 +101,7 @@ export const FAST_ENGINE_TAG: Record<FastStoryEngine, string> = {
   "veda-turbo": "veda",
   "veda-turbo-mt": "vedamt",
   "veda-turbo8": "vturbo8",
+  "pika-flex": "pika",
   "singularity-veda": "sveda",
   "sage-sla": "sage",
 };
