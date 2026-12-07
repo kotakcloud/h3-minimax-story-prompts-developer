@@ -1,4 +1,4 @@
-import { copyFile, mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
+import { copyFile, mkdir, mkdtemp, rm, stat, writeFile } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import { localOutputFile, promptState, type ComfyImage } from "./comfyui";
@@ -336,6 +336,31 @@ export async function publishProduction(project: Project, production: Production
     copiedTo = path.join(dir, `${title} - PUBLISH.mp4`);
     await copyFile(publishedFile(first, `prod-${join.id}`), copiedTo);
     await writeFile(path.join(dir, "chapters.txt"), chapters + "\n", "utf8");
+    // A YouTube upload sheet to fill in (kept when it already exists: the owner may have edited it).
+    const sheet = path.join(dir, "youtube.md");
+    if (!(await stat(sheet).then(() => true, () => false))) {
+      const lines = [
+        `# ${production.title || project.name}`,
+        "",
+        "- Title: ",
+        "- Made for kids: **No** (never mark FableYatra uploads Made for kids)",
+        "- Playlist / series: ",
+        "- Tags: ",
+        "",
+        "## Description",
+        "",
+        "",
+        "## Chapters",
+        "",
+        chapters,
+        "",
+      ];
+      await writeFile(sheet, lines.join("\n"), "utf8");
+    }
   }
-  return { published: publishedFile(first, `prod-${join.id}`), duration: published.duration, chapters, introSeconds: intro, joinFile: file, ...(copiedTo ? { copiedTo } : {}) };
+  return {
+    next: "after the upload: /fy-ship-cleanup (catalog, series bible, folder tidy)",
+    published: publishedFile(first, `prod-${join.id}`),
+    duration: published.duration,
+    chapters, introSeconds: intro, joinFile: file, ...(copiedTo ? { copiedTo } : {}) };
 }
