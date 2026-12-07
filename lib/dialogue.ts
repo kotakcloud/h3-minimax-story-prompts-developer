@@ -53,6 +53,18 @@ export function quotedLines(text: string): string[] {
   return [...text.matchAll(QUOTED)].map((match) => match[2]);
 }
 
+// Quoted lines with the words that lead into them ("Narrator speaks off-screen: '…'"), from the end of the previous quote,
+// at most 120 characters.
+export function leadQuotedLines(text: string): { lead: string; text: string }[] {
+  let previousEnd = 0;
+  return [...text.matchAll(QUOTED)].map((match) => {
+    const index = match.index ?? 0;
+    const lead = text.slice(Math.max(previousEnd, index - 120), index + 1);
+    previousEnd = index + match[0].length;
+    return { lead, text: match[2] };
+  });
+}
+
 // Lines quoted in a frame summary that a written prompt left out.
 export function missingLines(summary: string, prompt: string): string[] {
   const squeeze = (text: string) => text.replace(/\s+/g, " ").trim();

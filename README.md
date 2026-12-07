@@ -1087,7 +1087,12 @@ Built to be cheap for AI tools with small credit budgets (replies are compact JS
 - `h3_video_status`: reads ComfyUI for the story's queued / running takes and saves their progress, as an open Video
   step does; `wait` (up to 1800 s) keeps checking until they finish. A finished take gives its file's URL and its path
   on disk (with `COMFYUI_OUTPUT_DIR`). Without it or an open page, a take stays *queued* on the story.
-- `h3_cancel_video`, `h3_rate_video`: stop a take; stars and note.
+- `h3_script_check {id}`: free check (no AI, no GPU) that every line quoted in the approved frames is spoken once, in
+  its own segment, nothing invented or repeated, no narrator line inside a prompt when the narration is added outside;
+  plus cut-off risk and speaker problems. `h3_what_next` stops at it before the first render when it finds hard issues.
+- `h3_cancel_video`, `h3_rate_video`: stop a take; stars and note. 4+ stars are refused while the take has open
+  hard review notes (A2, A3, B1, B2, B3, F1: missing line, wrong speaker, extra or missing person, hidden cut) unless
+  `force: true`. `h3_review_report` ends with a verdict (BLOCKED / fixable) and a prompt patch per failed check.
 - `h3_set_storyboard`: makes a storyboard grid the reference from local PNGs (the grid picture plus one panel per
   scene, up to 4x4), stored and selected exactly like *Upload image* with *Storyboard grid of scenes*; feed `panels`
   (default, each segment gets its own panel) or `whole`. Switches a long-take story to Veda Turbo.

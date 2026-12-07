@@ -12,7 +12,8 @@ import { str } from "@/lib/mcp";
 import { IMAGE_ASPECT_RATIOS } from "@/lib/types";
 import { stepModel } from "@/lib/models";
 import { shortTakes, shortsInput, type ShortCut } from "@/lib/shorts";
-import { reviewReport, reviewTakes } from "@/lib/review";
+import { hardFailures, reviewReport, reviewTakes } from "@/lib/review";
+import { scriptCheck, scriptCheckText } from "@/lib/script-check";
 import { projectDir } from "@/lib/take-projects";
 import {
   activePromptStyle,
@@ -148,6 +149,9 @@ export function whatNext(story: Story, base = "http://localhost:38217"): string 
   done.push(`frames ${story.frames.length}`);
   if (!(story.segments || []).length) return out("no H3 prompts.", `h3_run_step {id, step:"prompts"}`);
   done.push(`prompts ${story.segments.length} segs`);
+  const script = scriptCheck(story).issues.filter((x) => x.hard);
+  if (script.length && !videos.length)
+    return out(`script check: ${script.length} hard issue(s) (missing / invented / repeated lines).`, `h3_script_check {id}, fix those segments' prompts, then check again before any render`);
   if (!story.promptsReviewed) return out("prompts not reviewed yet.", `review them in Dialogue view at ${url("prompts")} (or tell the owner)`);
   if (active.length) return out(`${active.length} take(s) rendering: ${active.map(takeLine).join(" ; ")}`, `h3_wait {runs:[{id, runId:"${active[0].id}"}]}`);
   const finished = videos.filter((v) => v.status === "done");
@@ -156,6 +160,13 @@ export function whatNext(story: Story, base = "http://localhost:38217"): string 
   const dev = finished.find((v) => v.devMode);
   done.push(`takes ${finished.length}`);
   const notes = (story.reviewNotes || []).length;
+  const blocked = dev ? hardFailures(story, dev.id) : [];
+  if (!full && blocked.length) {
+    return out(
+      `DEV take ${dev?.id} is BLOCKED by ${blocked.length} hard failure note(s) (duplicate, wrong speaker, missing line, hidden cut…).`,
+      `h3_review_report {id, runId:"${dev?.id}"} → fix those segments → h3_rerender_segments; no FULL until they pass`,
+    );
+  }
   if (!full) {
     return out(
       `newest DEV take ${dev?.id} is done${notes ? `, ${notes} review notes` : ""}.`,
@@ -1177,6 +1188,12 @@ export function h3Tools(api: Api): McpTool[] {
       run: videoStatus,
     },
     {
+      name: "h3_script_check",
+      description: "Checks the active prompts against the approved frames (the script), without AI: every quoted line spoken exactly once in its segment, nothing invented or repeated, narrator kept out when narration is outside, enough time per line, speaker visible. Run it before every render; HARD issues must be fixed first.",
+      inputSchema: { type: "object", properties: { id: { type: "string" } }, required: ["id"] },
+      run: async (args) => scriptCheckText(await getStory(str(args, "id", true))),
+    },
+    {
       name: "h3_what_next",
       description: "Says in a few lines what is done on a story, what blocks it, and the exact next tool call. Cheapest way to drive a story: call this instead of reading the story.",
       inputSchema: { type: "object", properties: { id: { type: "string" } }, required: ["id"] },
@@ -1437,7 +1454,7 @@ export function h3Tools(api: Api): McpTool[] {
       description: "Gives a finished take 1-5 stars (0 clears) and/or a note, as on the Video step.",
       inputSchema: {
         type: "object",
-        properties: { id: { type: "string" }, runId: { type: "string" }, rating: { type: "number" }, note: { type: "string" } },
+        properties: { id: { type: "string" }, runId: { type: "string" }, rating: { type: "number" }, note: { type: "string" }, force: { type: "boolean", description: "Rate 4-5 despite open hard failures (owner's call only)." } },
         required: ["id", "runId"],
       },
       run: async (args) => {
@@ -1445,6 +1462,9 @@ export function h3Tools(api: Api): McpTool[] {
         const runId = str(args, "runId", true);
         if (!story.videos.some((run) => run.id === runId)) throw new Error(`No take ${runId} on this story.`);
         const rating = typeof args.rating === "number" ? Math.max(0, Math.min(5, Math.round(args.rating))) : undefined;
+        const hard = hardFailures(story, runId);
+        if (rating !== undefined && rating >= 4 && hard.length && args.force !== true)
+          throw new Error(`Take has ${hard.length} open hard-failure review note(s) (${[...new Set(hard.flatMap((n) => n.checks))].join(", ")}): fix them (h3_review_report) or mark them fixed before rating it 4-5. force: true only when the owner says so.`);
         await save(story, {
           videos: story.videos.map((run) =>
             run.id === runId
