@@ -24,8 +24,8 @@ export const VIDEO_ENGINES: { id: VideoEngine; short: string; label: string; det
   {
     id: "pika-flex",
     short: "Pika Flex · ref2va",
-    label: "Pika H3 Flex · ref2va (Pika Flex LoRA, 6 steps)",
-    detail: "Pika H3 Flex · ref2va (ref2va w4a8 mixed + Pika H3 Flex LoRA 1.0, Pika's 6-step lcm schedule, MT TE + VAE, no other speed LoRA)",
+    label: "Pika H3 Flex · ref2va (Pika Flex LoRA + Veda, 6 steps)",
+    detail: "Pika H3 Flex · ref2va (ref2va w4a8 mixed + Pika H3 Flex LoRA 1.0 (Kijai avg rank 55), Pika's 6-step lcm schedule, shift 12/3, Veda sparse attention, MT TE + VAE)",
   },
   {
     id: "singularity-veda",

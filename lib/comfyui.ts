@@ -658,7 +658,7 @@ export async function queueStoryV2(options: StoryV2Options): Promise<{ promptId:
 // comfy/h3-story-veda-turbo.json  ref2va w4a8 mixed + Taomate 3-step LoRA + Veda sparse attention, 4 steps
 // comfy/h3-story-veda-turbo-mt.json  same + qwen3vl w4a8_convrot text encoder + mt int8 video VAE (decode 87 s -> 33 s)
 // comfy/h3-story-veda-turbo8.json  MT + ref2v turbo 8-step LoRA, 8 steps, no sigma shift
-// comfy/h3-story-pika-flex.json   ref2va w4a8 mixed + Pika H3 Flex LoRA, Pika's fixed 6-step sigmas (ManualSigmas as node 21), lcm
+// comfy/h3-story-pika-flex.json   ref2va w4a8 mixed + Pika H3 Flex LoRA (avg rank 55) + shift 12/3 + Veda, Pika's fixed 6-step sigmas (ManualSigmas as node 21), lcm
 // comfy/h3-story-sage-sla.json    ref2va w4a8 mixed + ref2v turbo 8-step LoRA + Sage + H3 SLA 0.85, 10 steps
 // Both: single pass, every segment a `ref` task (ref_image_size max). DEV only changes the
 // canvas (editor size preset) and the project folder, both through switches fed by primitives.

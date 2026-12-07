@@ -312,7 +312,7 @@
   "42:25": {
     "inputs": {
       "model": [
-        "42:24",
+        "42:41",
         0
       ],
       "clip": [
@@ -337,7 +337,7 @@
   },
   "42:24": {
     "inputs": {
-      "lora_name": "minimax-h3\\pika_h3_flex_ref2va_comfy_bf16.safetensors",
+      "lora_name": "minimax-h3\\pika_h3_flex_ref2va_v1_avg_rank_55_bf16.safetensors",
       "strength_model": 1,
       "model": [
         "42:22",
@@ -349,6 +349,42 @@
       "title": "Taomate 3-step LoRA",
       "cnr_id": "comfy-core",
       "ver": "0.32.0"
+    }
+  },
+  "42:40": {
+    "inputs": {
+      "shift_video": 12,
+      "shift_audio": 3,
+      "model": [
+        "42:24",
+        0
+      ]
+    },
+    "class_type": "MiniMaxH3SigmaShift",
+    "_meta": {
+      "title": "Sigma shift (video 12 / audio 3)",
+      "cnr_id": "comfy-core",
+      "ver": "0.37.4"
+    }
+  },
+  "42:41": {
+    "inputs": {
+      "predictor": "minimax_h3_r2va_veda_preview_fp8.safetensors",
+      "generated_sparsity": "32",
+      "reference_sparsity": "32",
+      "full_attention_layers": "",
+      "full_attention_steps": "",
+      "verbose": false,
+      "model": [
+        "42:40",
+        0
+      ]
+    },
+    "class_type": "VedaSparseAttention",
+    "_meta": {
+      "title": "Veda sparse attention",
+      "cnr_id": "veda-sparse-attention",
+      "ver": "67e4eb5541b648555563144401ebaba832bd73ec"
     }
   }
 }
