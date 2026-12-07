@@ -12,9 +12,9 @@ import { VideoPlayer } from "./video-player";
 const MIN_PER_SECOND = { "720p": 0.45, "1080p-vsr": 0.47, "1080p": 2.1, "1440p": 4 } as const;
 
 const SIZES: { value: VideoFinish["size"]; label: string }[] = [
-  { value: "720p", label: "720p DEV finish (per segment, tested)" },
-  { value: "1080p-vsr", label: "1080p fast: 720p finish + RTX VSR (per segment)" },
-  { value: "1080p", label: "1080p (tested)" },
+  { value: "720p", label: "720p DEV finish (per segment; can draw double outlines on faces)" },
+  { value: "1080p-vsr", label: "1080p fast: 720p finish + RTX VSR (per segment; can draw double outlines on faces)" },
+  { value: "1080p", label: "1080p (recommended for DEV+ takes: clean, ~9 min per 10 s)" },
   { value: "1440p", label: "1440p (more RAM, untested)" },
 ];
 
