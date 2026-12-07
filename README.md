@@ -1081,6 +1081,12 @@ Built to be cheap for AI tools with small credit budgets (replies are compact JS
   chapter final lacking it; `join` plays all finals into `<ComfyUI output>/h3-production/<project>/<id>.mp4` with the
   YouTube chapter list (copied to the production folder's `video\`); `publish` adds the channel intro/outro and writes
   `published\<title> - PUBLISH.mp4` + `chapters.txt` (times moved by the intro). Open hard review notes block `join`.
+  `music` lists the background-music library (`BGM_DIR`, default `E:\ml-appsi-assetsackground music`); `set
+  {bgm: {sections: [{chapter, track}]}}` then `bgm` mixes one track per chapter section under the newest join (looped
+  with cross-fades, ducked under the dialogue, quieter at the end); `publish` uses the music version.
+- `h3_replace_panels {id, panels: {"11": "…png"}, runId?}`: one-step panel fix. New storyboard panels (from the Scene
+  Prompter's `ssp_fix_scenes`) become the picture of every segment that plays them; with `runId` those segments are
+  re-rendered at once.
 - `h3_create_story`, `h3_update_story` (any story field; note, archive and move go through `h3_api`).
 - `h3_run_step`: `analyze`, `cast`, `image_prompt`, `frames`, `prompts`, `translate`. Each calls the same route as the
   button and saves the result the way the page does (a new active prompt set for prompts / translate), with the AI

@@ -1,5 +1,7 @@
 import { NextResponse } from "next/server";
+import { listMusic } from "@/lib/bgm";
 import {
+  bgmProduction,
   chapterRows,
   joinProduction,
   productionOf,
@@ -55,6 +57,7 @@ export async function GET(request: Request, context: RouteContext) {
   const current = await state(id);
   if (!current) return NextResponse.json({ error: "Project not found." }, { status: 404 });
   const text = productionText(current.project, current.rows);
+  if (new URL(request.url).searchParams.get("music") === "1") return NextResponse.json({ music: await listMusic() });
   if (new URL(request.url).searchParams.get("format") === "text") return new NextResponse(text, { headers: { "Content-Type": "text/plain; charset=utf-8" } });
   return NextResponse.json({ production: current.production, rows: current.rows.map(slim), text });
 }
@@ -73,6 +76,16 @@ export async function PATCH(request: Request, context: RouteContext) {
       if (body.finishSize === "" || body.finishSize === null) delete next.finishSize;
       else if (SIZES.includes(body.finishSize as (typeof SIZES)[number])) next.finishSize = body.finishSize as Production["finishSize"];
       else throw new Error(`finishSize is one of ${SIZES.join(", ")} or "".`);
+    }
+    if (body.bgm !== undefined) {
+      const raw = (body.bgm || {}) as { sections?: unknown[]; lufs?: unknown };
+      const sections = (Array.isArray(raw.sections) ? raw.sections : []).map((item) => {
+        const s = (item || {}) as Record<string, unknown>;
+        if (!(Number(s.chapter) >= 1) || typeof s.track !== "string" || !s.track) throw new Error("Every music section needs chapter (1-based) and track.");
+        return { chapter: Math.round(Number(s.chapter)), track: s.track, ...(Number(s.tempo) > 0 ? { tempo: Number(s.tempo) } : {}) };
+      });
+      if (sections.length) next.bgm = { sections, ...(Number(raw.lufs) < 0 ? { lufs: Number(raw.lufs) } : {}) };
+      else delete next.bgm;
     }
     if (Array.isArray(body.chapters)) {
       next.chapters = body.chapters.map((raw) => {
@@ -95,6 +108,7 @@ export async function PATCH(request: Request, context: RouteContext) {
 
 // POST { action: "finish" } queues the finish size for every chapter final that lacks it;
 // { action: "join", id?, allowUnready? } joins the finals into one video (+ YouTube chapter list);
+// { action: "bgm", joinId? } mixes production.bgm's music under a join (ducked under the dialogue);
 // { action: "publish", joinId?, choice? } adds the channel intro and outro to a join (newest by default).
 export async function POST(request: Request, context: RouteContext) {
   const { id } = await context.params;
@@ -108,11 +122,12 @@ export async function POST(request: Request, context: RouteContext) {
     if (body.action === "join") {
       return NextResponse.json({ join: await joinProduction(current.project, current.production, current.stories, { id: body.id, allowUnready: body.allowUnready === true }) });
     }
+    if (body.action === "bgm") return NextResponse.json({ bgm: await bgmProduction(current.project, current.production, body.joinId) });
     if (body.action === "publish") {
       const fresh = await readProject(id);
       return NextResponse.json(await publishProduction(current.project, fresh?.production || current.production, body.joinId, body.choice));
     }
-    return NextResponse.json({ error: "action is finish, join or publish." }, { status: 400 });
+    return NextResponse.json({ error: "action is finish, join, bgm or publish." }, { status: 400 });
   } catch (error) {
     const message = error instanceof Error ? error.message : "Production step failed.";
     return NextResponse.json({ error: message.slice(0, 800) }, { status: 500 });

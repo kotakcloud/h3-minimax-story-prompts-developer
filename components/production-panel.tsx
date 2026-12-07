@@ -38,6 +38,7 @@ export function ProductionPanel({ projectId, projectName }: { projectId: string;
   const [error, setError] = useState("");
   const [message, setMessage] = useState("");
   const [allowUnready, setAllowUnready] = useState(false);
+  const [music, setMusic] = useState<string[]>([]);
 
   const load = useCallback(async () => {
     const response = await fetch(base, { cache: "no-store" });
@@ -50,6 +51,10 @@ export function ProductionPanel({ projectId, projectName }: { projectId: string;
   useEffect(() => {
     // eslint-disable-next-line react-hooks/set-state-in-effect -- loads the production once from the server
     load().catch((err) => setError(err instanceof Error ? err.message : String(err)));
+    fetch(`${base}?music=1`, { cache: "no-store" })
+      .then((response) => response.json())
+      .then((data) => setMusic(data.music || []))
+      .catch(() => undefined);
     fetch("/api/stories", { cache: "no-store" })
       .then((response) => response.json())
       .then((data) => setStories(data.stories || []))
@@ -80,7 +85,7 @@ export function ProductionPanel({ projectId, projectName }: { projectId: string;
     }
   }
 
-  async function act(action: "finish" | "join" | "publish") {
+  async function act(action: "finish" | "join" | "bgm" | "publish") {
     setBusy(action);
     setError("");
     setMessage("");
@@ -94,6 +99,7 @@ export function ProductionPanel({ projectId, projectName }: { projectId: string;
       if (!response.ok) throw new Error(data.error || `Could not ${action}.`);
       if (action === "finish") setMessage(`Finish: ${(data.queued as string[]).join(" · ")}`);
       if (action === "join") setMessage(`Joined ${data.join.id}: ${clock(data.join.duration)}${data.join.copiedTo ? ` → ${data.join.copiedTo}` : ""}`);
+      if (action === "bgm") setMessage(`Music mixed${data.bgm.copiedTo ? ` → ${data.bgm.copiedTo}` : ""}`);
       if (action === "publish") setMessage(`Published (intro ${Number(data.introSeconds).toFixed(1)} s)${data.copiedTo ? ` → ${data.copiedTo}` : ""}\n${data.chapters}`);
       await load();
     } catch (err) {
@@ -280,6 +286,15 @@ export function ProductionPanel({ projectId, projectName }: { projectId: string;
         </label>
         <button
           type="button"
+          disabled={!!busy || !(production.joins || []).length || !production.bgm?.sections.length}
+          onClick={() => void act("bgm")}
+          title="Mix the music below under the newest join, ducked under the dialogue"
+          className="rounded-full border border-line px-4 py-1.5 text-sm disabled:opacity-40"
+        >
+          {busy === "bgm" ? "Mixing…" : "Add music"}
+        </button>
+        <button
+          type="button"
           disabled={!!busy || !(production.joins || []).length}
           onClick={() => void act("publish")}
           title="The newest join with the channel intro and outro (Settings)"
@@ -288,6 +303,57 @@ export function ProductionPanel({ projectId, projectName }: { projectId: string;
           {busy === "publish" ? "Publishing…" : "Publish newest join"}
         </button>
       </div>
+      <div className="space-y-2 rounded-2xl border border-line bg-card p-4 text-sm">
+        <h2 className="text-xs uppercase tracking-wider text-muted">Background music (from chapter → track)</h2>
+        {(production.bgm?.sections || []).map((section, index, all) => (
+          <div key={index} className="flex flex-wrap items-center gap-2">
+            <span className="text-xs text-muted">from chapter</span>
+            <input
+              type="number"
+              min={1}
+              max={Math.max(1, rows.length)}
+              defaultValue={section.chapter}
+              onBlur={(event) =>
+                void save({ bgm: { ...production.bgm!, sections: all.map((s, i) => (i === index ? { ...s, chapter: Number(event.target.value) || 1 } : s)) } })
+              }
+              className="w-16 rounded-md border border-line bg-background px-2 py-1"
+            />
+            <select
+              value={section.track}
+              onChange={(event) => void save({ bgm: { ...production.bgm!, sections: all.map((s, i) => (i === index ? { ...s, track: event.target.value } : s)) } })}
+              className="min-w-0 flex-1 rounded-md border border-line bg-background px-2 py-1 text-xs"
+            >
+              {!music.includes(section.track) && <option value={section.track}>{section.track}</option>}
+              {music.map((track) => (
+                <option key={track} value={track}>
+                  {track}
+                </option>
+              ))}
+            </select>
+            <button
+              type="button"
+              onClick={() => void save({ bgm: { ...production.bgm!, sections: all.filter((_, i) => i !== index) } })}
+              className="px-1 text-muted hover:text-red-400"
+            >
+              ✕
+            </button>
+          </div>
+        ))}
+        <button
+          type="button"
+          disabled={!music.length || !!busy}
+          onClick={() => {
+            const sections = production.bgm?.sections || [];
+            const chapter = sections.length ? Math.min(rows.length, sections[sections.length - 1].chapter + 1) : 1;
+            void save({ bgm: { ...(production.bgm || {}), sections: [...sections, { chapter, track: music[0] }] } });
+          }}
+          className="rounded-full border border-line px-3 py-1 text-xs disabled:opacity-40"
+        >
+          + Music section
+        </button>
+        <p className="text-xs text-muted">One track per section, looped and cross-faded at chapter starts, ducked under the dialogue. Publish uses the music version.</p>
+      </div>
+
       {message && <pre className="whitespace-pre-wrap rounded-xl border border-line bg-card p-3 text-xs">{message}</pre>}
       {error && <p className="text-sm text-red-400">{error}</p>}
 
@@ -296,12 +362,13 @@ export function ProductionPanel({ projectId, projectName }: { projectId: string;
           <h2 className="text-sm font-medium uppercase tracking-wider text-muted">Joins</h2>
           {(production.joins || []).slice(0, 3).map((join) => (
             <div key={join.id} className="grid gap-3 rounded-2xl border border-line bg-card p-4 md:grid-cols-[2fr_1fr]">
-              <video src={viewUrl(join.video)} controls preload="metadata" className="w-full rounded-lg" />
+              <video src={viewUrl(join.bgm?.video || join.video)} controls preload="metadata" className="w-full rounded-lg" />
               <div className="space-y-2 text-xs">
                 <p>
                   {join.id} · {clock(join.duration)} · {join.width}×{join.height} · {new Date(join.createdAt).toLocaleString()}
                 </p>
                 {join.copiedTo && <p className="break-all font-mono text-muted">{join.copiedTo}</p>}
+                {join.bgm && <p className="text-muted">with music: {join.bgm.tracks.join(" · ")}</p>}
                 <p className="text-muted">{join.sources.join(" · ")}</p>
                 <pre className="whitespace-pre-wrap rounded-md bg-background p-2">{join.chapters}</pre>
                 <button type="button" onClick={() => void navigator.clipboard.writeText(join.chapters)} className="rounded-full border border-line px-3 py-1">

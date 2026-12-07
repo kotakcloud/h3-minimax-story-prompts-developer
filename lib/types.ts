@@ -540,7 +540,14 @@ export type ProductionJoin = {
   // Which chapter files went in (chapter number -> "DEV 1080p-vsr" etc.).
   sources: string[];
   copiedTo?: string;
+  // Each chapter's start in the joined video (seconds).
+  starts?: number[];
+  // The join with the background music mixed in (Production bgm).
+  bgm?: { video: { filename: string; subfolder: string; type: string }; createdAt: string; tracks: string[]; copiedTo?: string };
 };
+// Background music for a production: the track from each listed chapter on (chapter 1 first); tracks are paths under
+// the music library (lib/bgm.ts MUSIC_DIR) or absolute.
+export type ProductionBgm = { sections: { chapter: number; track: string; tempo?: number }[]; lufs?: number };
 export type Production = {
   title?: string;
   // The production folder on disk (e.g. G:\My Drive\FableYatra - Video Productions/09 - Title); joins are copied to its video folder.
@@ -548,6 +555,7 @@ export type Production = {
   chapters: ProductionChapter[];
   // The finish every chapter gets before joining (missing = none: the takes as rendered).
   finishSize?: "720p" | "1080p-vsr" | "1080p" | "1440p";
+  bgm?: ProductionBgm;
   joins?: ProductionJoin[];
 };
 

@@ -751,6 +751,41 @@ export function h3Tools(api: Api): McpTool[] {
     };
   }
 
+  // A fixed storyboard panel (e.g. from ssp_fix_scenes): becomes the picture of every segment that plays that panel
+  // (segmentImages, like "Pick from grid" on the Prompts step); with runId, those segments are re-rendered at once.
+  async function replacePanels(args: Record<string, unknown>) {
+    const story = await getStory(str(args, "id", true));
+    const panels = (args.panels && typeof args.panels === "object" ? args.panels : {}) as Record<string, string>;
+    const entries = Object.entries(panels).map(([n, file]) => [Math.round(Number(n)), String(file)] as const);
+    if (!entries.length || entries.some(([n]) => !(n >= 1))) throw new Error('panels is {"<panel number>": "<png path>", ...}.');
+    const images = { ...(story.segmentImages || {}) };
+    const noReference = new Set(story.noReference || []);
+    const touched: number[] = [];
+    for (const [n, file] of entries) {
+      const bytes = fs.readFileSync(file);
+      if (!pngSize(bytes)) throw new Error(`${file} is not a PNG.`);
+      const numbers = story.frames.map((frame, index) => (frame.panel === n ? index : -1)).filter((index) => index >= 0 && story.segments[index]);
+      if (!numbers.length) throw new Error(`No segment plays panel ${n}.`);
+      for (const index of numbers) {
+        const segment = story.segments[index];
+        const form = new FormData();
+        form.append("storyId", story.id);
+        form.append("image", new Blob([new Uint8Array(bytes)], { type: "image/png" }), "upload.png");
+        form.append("suffix", `_s${index + 1}`);
+        const { image } = (await api("/api/image/upload", { form, storyId: story.id, step: "prompts" })) as { image: { filename: string; subfolder: string; type: string } };
+        images[segment.id] = { ...image, originalName: path.basename(file) };
+        noReference.delete(segment.id);
+        touched.push(index + 1);
+      }
+    }
+    const latest = await getStory(story.id);
+    await save(latest, { segmentImages: images, noReference: [...noReference] }, "prompts");
+    const segments = [...new Set(touched)].sort((a, b) => a - b);
+    const runId = str(args, "runId");
+    if (!runId) return { segments, next: `h3_rerender_segments {id, runId, segments:"${segments.join(",")}"}` };
+    return { segments, rerender: await rerenderSegments({ id: story.id, runId, segments: segments.join(","), ...(typeof args.seed === "number" ? { seed: args.seed } : {}) }) };
+  }
+
   // Continues a stopped or failed take from its first missing segment; the finished ones are reused (Resume).
   async function resumeVideo(args: Record<string, unknown>) {
     const story = await getStory(str(args, "id", true));
@@ -1237,6 +1272,22 @@ export function h3Tools(api: Api): McpTool[] {
       },
     },
     {
+      name: "h3_replace_panels",
+      description:
+        'One-step panel fix: new storyboard panel PNGs (e.g. ssp_fix_scenes output) become the picture of every segment that plays that panel; with runId those segments are re-rendered at once (h3_rerender_segments). panels: {"11": "C:/…/scene_11.png"}.',
+      inputSchema: {
+        type: "object",
+        properties: {
+          id: { type: "string" },
+          panels: { type: "object", additionalProperties: { type: "string" } },
+          runId: { type: "string", description: "Take to re-render the affected segments of (optional)." },
+          seed: { type: "number" },
+        },
+        required: ["id", "panels"],
+      },
+      run: replacePanels,
+    },
+    {
       name: "h3_production",
       description: [
         "A long video made of a project's stories as chapters (e.g. a 12-chapter YouTube video). action:",
@@ -1245,13 +1296,16 @@ export function h3Tools(api: Api): McpTool[] {
         "chapters?: [{storyId, title? (YouTube chapter name), runId? (the final take; default best-rated, else newest)}]} |",
         "finish (queues finishSize for every chapter final lacking it; follow with status) |",
         "join {joinId?, allowUnready?} (all finals into one video + YouTube chapter times) |",
+        "music (lists the background music library) | set {bgm: {sections: [{chapter, track, tempo?}], lufs?}} then",
+        "bgm {joinId?} (that music per chapter section, ducked under the dialogue; publish then uses it) |",
         "publish {joinId?} (adds the channel intro/outro; writes published\\ in the folder, chapter times moved by the intro).",
       ].join(" "),
       inputSchema: {
         type: "object",
         properties: {
           projectId: { type: "string" },
-          action: { type: "string", enum: ["status", "set", "finish", "join", "publish"] },
+          action: { type: "string", enum: ["status", "set", "finish", "join", "music", "bgm", "publish"] },
+          bgm: { type: "object", description: "{sections: [{chapter: 1, track: \"<file under the music library>\"}, ...], lufs?: -22}" },
           title: { type: "string" },
           folder: { type: "string" },
           finishSize: { type: "string" },
@@ -1267,8 +1321,13 @@ export function h3Tools(api: Api): McpTool[] {
         if (action === "status") return ((await api(base)) as { text: string }).text;
         if (action === "set") {
           const body: Record<string, unknown> = {};
-          for (const key of ["title", "folder", "finishSize", "chapters"]) if (args[key] !== undefined) body[key] = args[key];
+          for (const key of ["title", "folder", "finishSize", "chapters", "bgm"]) if (args[key] !== undefined) body[key] = args[key];
           return ((await api(base, { method: "PATCH", body })) as { text: string }).text;
+        }
+        if (action === "music") return ((await api(`${base}?music=1`)) as { music: string[] }).music.join("\n");
+        if (action === "bgm") {
+          const { bgm } = (await api(base, { body: { action, joinId: str(args, "joinId") || undefined } })) as { bgm: { video: VideoRun["video"]; tracks: string[]; copiedTo?: string } };
+          return [`Music mixed (${bgm.tracks.join("; ")})`, `file: ${videoFile(bgm.video)?.path || videoFile(bgm.video)?.url}`, ...(bgm.copiedTo ? [`copied to ${bgm.copiedTo}`] : [])].join("\n");
         }
         if (action === "finish") return `Queued:\n${((await api(base, { body: { action } })) as { queued: string[] }).queued.join("\n")}`;
         if (action === "join") {
@@ -1281,7 +1340,7 @@ export function h3Tools(api: Api): McpTool[] {
           const r = (await api(base, { body: { action, joinId: str(args, "joinId") || undefined } })) as { published: string; duration: number; chapters: string; introSeconds: number; copiedTo?: string };
           return [`Published ${Math.round(r.duration)} s (intro ${r.introSeconds.toFixed(1)} s): ${r.copiedTo || r.published}`, "YouTube chapters:", r.chapters].join("\n");
         }
-        throw new Error("action is status, set, finish, join or publish.");
+        throw new Error("action is status, set, finish, join, music, bgm or publish.");
       },
     },
     {

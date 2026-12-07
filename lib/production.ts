@@ -2,6 +2,7 @@ import { copyFile, mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import { localOutputFile, promptState, type ComfyImage } from "./comfyui";
+import { mixBgm } from "./bgm";
 import { probe } from "./compare";
 import { finishBySegments, finishedVideo, queueFinish, queueSegmentFinish, segmentFinishState } from "./finish2k";
 import { fetchVideo, joinLocalFiles } from "./join";
@@ -250,7 +251,7 @@ export async function joinProduction(project: Project, production: Production, s
     }
     const result = await joinLocalFiles(work, rows.length, output, [], true);
     const chapters = rows.map((row, index) => `${clock(starts[index])} ${row.title}`).join("\n");
-    const join: ProductionJoin = { id, createdAt: new Date().toISOString(), ...result, video, chapters, sources };
+    const join: ProductionJoin = { id, createdAt: new Date().toISOString(), ...result, video, chapters, sources, starts: starts.map((s) => Math.round(s * 1000) / 1000) };
     if (production.folder) {
       const title = (production.title || project.name).replace(/[<>:"/\\|?*]/g, "").trim();
       const dir = path.join(production.folder, "video");
@@ -267,6 +268,37 @@ export async function joinProduction(project: Project, production: Production, s
   }
 }
 
+// The join with background music under it: production.bgm's track per chapter section, ducked under the dialogue.
+// Saved next to the join (<id>-bgm.mp4) and copied to the production folder's video\ when set.
+export async function bgmProduction(project: Project, production: Production, joinId?: string): Promise<NonNullable<ProductionJoin["bgm"]>> {
+  const joins = production.joins || [];
+  const join = joins.find((item) => !joinId || item.id === joinId);
+  if (!join) throw new Error("Join the production first.");
+  const sections = production.bgm?.sections || [];
+  if (!sections.length) throw new Error('Set the music first: bgm {sections: [{chapter: 1, track: "<file>"}, ...]}.');
+  if (!join.starts?.length) throw new Error("This join is older than chapter times: join again.");
+  const source = await localOutputFile(join.video);
+  if (!source) throw new Error("The joined video is not on this machine (COMFYUI_OUTPUT_DIR).");
+  const video = { ...join.video, filename: `${join.id}-bgm.mp4` };
+  const output = path.join(path.dirname(source), video.filename);
+  await mixBgm(
+    source,
+    output,
+    sections.map((s) => ({ start: join.starts![Math.min(Math.max(1, s.chapter), join.starts!.length) - 1], track: s.track, tempo: s.tempo })),
+    production.bgm?.lufs ? { lufs: production.bgm.lufs } : {},
+  );
+  const bgm: NonNullable<ProductionJoin["bgm"]> = { video, createdAt: new Date().toISOString(), tracks: sections.map((s) => `${s.chapter}: ${path.basename(s.track)}`) };
+  if (production.folder) {
+    const title = (production.title || project.name).replace(/[<>:"/\\|?*]/g, "").trim();
+    const dir = path.join(production.folder, "video");
+    await mkdir(dir, { recursive: true });
+    bgm.copiedTo = path.join(dir, `${title} - ${join.id} + BGM.mp4`);
+    await copyFile(output, bgm.copiedTo);
+  }
+  await setProjectProduction(project.id, { ...production, joins: joins.map((item) => (item.id === join.id ? { ...item, bgm } : item)) });
+  return bgm;
+}
+
 // The joined video with the channel's intro and outro (Settings), stored as a published version on chapter 1's story;
 // the chapter times move by the intro's length.
 export async function publishProduction(project: Project, production: Production, joinId?: string, choice?: unknown) {
@@ -274,7 +306,8 @@ export async function publishProduction(project: Project, production: Production
   if (!join) throw new Error("Join the production first.");
   const first = production.chapters[0]?.storyId;
   if (!first) throw new Error("The production has no chapters.");
-  const published = await publishVideo(first, `prod-${join.id}`, join.video, choice);
+  // The version with background music when one was made.
+  const published = await publishVideo(first, `prod-${join.id}`, join.bgm?.video || join.video, choice);
   // How long the intro plays: an image's seconds, else the intro video's length.
   let intro = 0;
   if (published.intro) {
