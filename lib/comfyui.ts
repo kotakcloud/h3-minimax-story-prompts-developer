@@ -1,7 +1,7 @@
 import { access, readFile } from "node:fs/promises";
 import path from "node:path";
 import { randomUUID } from "node:crypto";
-import { FAST_ENGINE_STEPS, ULTRA_STEPS, fastStorySize, type FastStoryEngine, type Size } from "./engines";
+import { FAST_ENGINE_STEPS, TWO_PASS_UPSCALE, ULTRA_STEPS, fastStorySize, twoPassSizes, type FastStoryEngine, type Size } from "./engines";
 
 export const COMFYUI_URL = (process.env.COMFYUI_URL || "http://127.0.0.1:8188").replace(/\/+$/, "");
 
@@ -673,6 +673,8 @@ const FAST_TEMPLATES: Record<FastStoryEngine, string> = {
   "sage-sla": "h3-story-sage-sla.json",
 };
 
+const TWO_PASS_UPSCALER = "minimax-h3\\minimax_h3_latent_upscaler_3d_conv_v1_fp16.safetensors";
+
 const STORY_FAST = {
   project: "32",
   combine: "29",
@@ -694,6 +696,8 @@ export type FastStoryOptions = {
   ultra?: boolean;
   // With DEV: the larger DEV+ canvas.
   plus?: boolean;
+  // FULL only: the render node's second pass (see twoPassSizes).
+  twoPass?: "fast" | "sharp";
   seed: number;
   aspectRatio: string;
   projectBase: string;
@@ -730,8 +734,17 @@ export async function buildFastStory(
   const full = fastStorySize(options.aspectRatio, false, false, longest);
   const dev = fastStorySize(options.aspectRatio, true, options.ultra, 0, options.plus && !options.ultra);
   const devMode = options.devMode || Boolean(options.ultra);
-  const size = (devMode ? dev : full).size;
-  if (full.preset && dev.preset) {
+  let size = (devMode ? dev : full).size;
+  const twoPass = !devMode && options.twoPass ? twoPassSizes(options.aspectRatio, options.twoPass, longest) : null;
+  if (twoPass) {
+    // The editor canvas is the first pass; the render node upscales it.
+    editor.resolution = "width x height (custom)";
+    editor["resolution.width"] = twoPass.first.width;
+    editor["resolution.height"] = twoPass.first.height;
+    workflow[STORY_FAST.size].inputs.value = "width x height (custom)";
+    workflow[STORY_FAST.devSize].inputs.value = "width x height (custom)";
+    size = twoPass.final;
+  } else if (full.preset && dev.preset) {
     workflow[STORY_FAST.size].inputs.value = full.preset;
     workflow[STORY_FAST.devSize].inputs.value = dev.preset;
   } else {
@@ -744,7 +757,7 @@ export async function buildFastStory(
     workflow[STORY_FAST.devSize].inputs.value = "width x height (custom)";
   }
 
-  const fullProject = options.projectBase;
+  const fullProject = `${options.projectBase}${twoPass ? (options.twoPass === "sharp" ? "_2ps" : "_2pf") : ""}`;
   const devProject = `${options.projectBase}_${options.ultra ? "ultra" : options.plus ? "devplus" : "dev"}`;
   workflow[STORY_FAST.devMode].inputs.value = devMode;
   workflow[STORY_FAST.projectName].inputs.value = options.project?.name || fullProject;
@@ -755,6 +768,15 @@ export async function buildFastStory(
   project.segment_start_number = options.project?.start || 1;
   project.segment_count = options.project?.count || -1;
   project.seed = options.seed;
+  if (twoPass) {
+    project.sampling_mode = "dual";
+    project.upscale_model = TWO_PASS_UPSCALER;
+    project.upscale_by = TWO_PASS_UPSCALE;
+    if (twoPass.tiles) {
+      project.enabled_tiling = "true";
+      project["enabled_tiling.tile_count"] = twoPass.tiles;
+    }
+  }
 
   const activeProject = options.project?.name || (devMode ? devProject : fullProject);
   workflow[STORY_FAST.combine].inputs.project_data = JSON.stringify({

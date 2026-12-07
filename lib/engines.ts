@@ -135,6 +135,25 @@ function customSize(aspectRatio: string, pixels: number): Size {
 // The canvas for an aspect ratio: the editor preset when there is one, else a custom size with
 // the same pixel count.
 // FULL shrinks when the longest segment would not fit in VRAM.
+// 2-pass (fast engines, FULL): the render node samples a first pass, upscales the latent x TWO_PASS_UPSCALE with the
+// H3 latent upscaler and refines it. "fast": the first pass is FULL / 2.25 pixels, so the final is about FULL size.
+// "sharp": the first pass is FULL size, the final x1.5. tiles: H3 spatial tiling for the high-res pass when the final
+// canvas would not fit in VRAM (0 = off).
+export const TWO_PASS_UPSCALE = 1.5;
+export function twoPassSizes(
+  aspectRatio: string,
+  mode: "fast" | "sharp",
+  longestSegment = 0,
+): { first: Size; final: Size; tiles: number } {
+  const full = fastStorySize(aspectRatio, false, false, longestSegment).size;
+  const first =
+    mode === "sharp" ? full : customSize(aspectRatio, (full.width * full.height) / (TWO_PASS_UPSCALE * TWO_PASS_UPSCALE));
+  const final = { width: Math.round((first.width * TWO_PASS_UPSCALE) / 16) * 16, height: Math.round((first.height * TWO_PASS_UPSCALE) / 16) * 16 };
+  const load = (final.width * final.height * (longestSegment + OVERLAP_SECONDS)) / VRAM_PIXEL_SECONDS;
+  const tiles = load > 1 ? Math.min(8, Math.max(2, Math.ceil(load))) : 0;
+  return { first, final, tiles };
+}
+
 export function fastStorySize(
   aspectRatio: string,
   devMode: boolean,

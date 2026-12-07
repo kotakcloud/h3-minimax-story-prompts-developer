@@ -171,6 +171,8 @@ export function activePromptStyle(story: Pick<Story, "segments" | "promptRevisio
   return story.segments.some((segment) => promptTimestamps(segment.prompt).length > 0) ? "long-take" : "story-v2";
 }
 
+export type TwoPassMode = "" | "fast" | "sharp";
+
 export type VideoSettings = {
   devMode: boolean;
   // Fast workflows only, on top of DEV: a small preview canvas and fewer steps, for trying out a story.
@@ -178,6 +180,9 @@ export type VideoSettings = {
   // Fast workflows only, with DEV: DEV+ = a larger draft canvas (~0.74 MP, 1152x640 at 16:9) that is good enough to
   // finish with "1080p fast", so the approved take itself becomes the final (no FULL re-roll).
   devPlus?: boolean;
+  // Fast workflows only, FULL only: the render node's second pass (latent upscale x1.5 + a short refine).
+  // "fast" = first pass at FULL/2.25 pixels, same final size as FULL; "sharp" = first pass at FULL size, final x1.5.
+  twoPass?: TwoPassMode;
   seed: number;
   engine: VideoEngine;
   // Story V2 only: pass-1 megapixels and steps for FULL and DEV renders.
@@ -236,6 +241,7 @@ export type VideoRun = {
   devMode: boolean;
   ultraFast?: boolean;
   devPlus?: boolean;
+  twoPass?: "fast" | "sharp";
   // Queued with "Play a sound when done".
   notifySound?: boolean;
   // Play when done (opens the Video step), or play in picture in picture.

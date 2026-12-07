@@ -75,6 +75,7 @@ export async function planVideo(
   const settings = { ...current.videoSettings, ...overrides };
   const ultra = settings.ultraFast && settings.devMode && isFastEngine(settings.engine);
   const devPlus = Boolean(settings.devPlus) && settings.devMode && isFastEngine(settings.engine) && !ultra;
+  const twoPass = !settings.devMode && isFastEngine(settings.engine) && (settings.twoPass === "fast" || settings.twoPass === "sharp") ? settings.twoPass : undefined;
   // Test mode: only a range of segments; enhancement LoRAs from the LoRA popup.
   const range = renderRange(settings, current.segments.length);
   const renderSegments = current.segments.slice(range.from - 1, range.to);
@@ -151,6 +152,7 @@ export async function planVideo(
     devMode: settings.devMode,
     ultra,
     devPlus,
+    ...(twoPass ? { twoPass } : {}),
     seed: settings.seed,
     engine: settings.engine,
     aspectRatio: videoAspect,
@@ -230,6 +232,7 @@ export async function planRerender(
     devMode: base.devMode,
     ultraFast: Boolean(base.ultraFast),
     devPlus: Boolean(base.devPlus),
+    twoPass: base.twoPass || "",
     seed,
     onlyFrom: 0,
     onlyFirst: 0,
@@ -309,6 +312,7 @@ export function videoRunRecord(
     devMode: settings.devMode,
     ...(ultra ? { ultraFast: true } : {}),
     ...(devPlus ? { devPlus: true } : {}),
+    ...(!settings.devMode && isFastEngine(settings.engine) && (settings.twoPass === "fast" || settings.twoPass === "sharp") ? { twoPass: settings.twoPass } : {}),
     ...(settings.notifySound ? { notifySound: true } : {}),
     ...(settings.autoPlay ? { autoPlay: true } : {}),
     ...(settings.autoPlayPip ? { autoPlayPip: true } : {}),
@@ -415,6 +419,7 @@ export function otherOrientationRun(
     devMode: run.devMode,
     ultraFast: Boolean(run.ultraFast),
     devPlus: Boolean(run.devPlus),
+    twoPass: run.twoPass || "",
     seed: run.seed,
     sampler: run.sampler,
     scheduler: run.scheduler,
