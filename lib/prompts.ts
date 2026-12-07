@@ -8,9 +8,15 @@ export { promptTimestamps } from "./types";
 // tips: kept (without the markers) when tips are on, dropped when they are off.
 const TIPS_BLOCK = /<!-- h3-tips -->\r?\n([\s\S]*?)<!-- \/h3-tips -->\r?\n(?:\r?\n)?/g;
 
+// Lessons from shipped videos, added to every H3 prompt-writing and prompt-fixing system prompt (always on).
+const LESSONS_FOR = /^prompts\/h3-[\w-]+-(system|update)\.md$/;
+
 export async function readPrompt(relativePath: string, options: { tips?: boolean } = {}): Promise<string> {
   const text = await readFile(path.join(process.cwd(), relativePath), "utf8");
-  return text.replace(TIPS_BLOCK, (_match, body: string) => (options.tips === false ? "" : `${body}\n`));
+  const body = text.replace(TIPS_BLOCK, (_match, tip: string) => (options.tips === false ? "" : `${tip}\n`));
+  if (!LESSONS_FOR.test(relativePath.replace(/\\/g, "/"))) return body;
+  const lessons = await readFile(path.join(process.cwd(), "prompts/h3-production-lessons.md"), "utf8");
+  return `${body.trimEnd()}\n\n${lessons}`;
 }
 
 // System prompt plus the shared story-format catalogue.

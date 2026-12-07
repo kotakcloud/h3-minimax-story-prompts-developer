@@ -73,6 +73,99 @@ export function apiCaller(origin: string): Api {
 
 const HEAVY = ["promptRevisions", "videos", "comparisons", "joins", "promptNoteHistory"] as const;
 
+const cut = (text: string, n: number) => {
+  const t = (text || "").replace(/\s+/g, " ").trim();
+  return t.length > n ? `${t.slice(0, n - 1)}…` : t;
+};
+
+// One line for a take: what an agent needs to decide its next call.
+export function takeLine(v: VideoRun): string {
+  const kind = v.devMode ? (v.devPlus ? "DEV+" : "DEV") : "FULL";
+  const fin = v.finish ? ` finish:${v.finish.size}/${v.finish.status}` : "";
+  const rr = v.rerendered?.length ? ` rerendered:${v.rerendered.join(",")}` : "";
+  const err = v.error ? ` error:${cut(v.error, 80)}` : "";
+  return `${v.id} ${v.status} ${kind} ${v.engine || "-"} segs ${v.segmentsDone}/${v.segmentCount}${rr}${fin} rating:${v.rating || 0} ${v.createdAt.slice(0, 16)}${err}`;
+}
+
+// The default view of a story for agents: small (~1-2k tokens) and enough to pick the next call; the full text of
+// prompts, frames and lists stays one `fields` call away.
+function briefStory(story: Story) {
+  const segments = story.segments || [];
+  const videos = story.videos || [];
+  const newest = [...videos].sort((a, b) => b.createdAt.localeCompare(a.createdAt)).slice(0, 3);
+  return {
+    id: story.id,
+    code: story.code,
+    title: story.title,
+    projectId: story.projectId,
+    step: story.step,
+    storyType: story.storyType,
+    completedAt: story.completedAt || null,
+    archived: story.archived,
+    narrationOutside: Boolean(story.narrationOutside),
+    gist: cut(story.gist, 300),
+    characters: (story.characters || []).map((c) => `${c.id} ${c.name}`),
+    frames: { count: story.frames?.length || 0, approved: story.framesApproved },
+    prompts: {
+      activeRevisionId: story.activeRevisionId,
+      revisions: story.promptRevisions?.length || 0,
+      reviewed: story.promptsReviewed,
+      totalSeconds: segments.reduce((s, x) => s + (Number(x.duration) || 0), 0),
+      segments: segments.map((s, i) => `${i + 1}. ${s.duration}s${s.panel ? ` p${s.panel}` : ""}${s.join ? ` ${s.join}` : ""} | ${cut(s.prompt, 90)}`),
+    },
+    storyboard: story.referenceImages?.find((r) => r.id === story.selectedImageId) ? "selected" : story.referenceImages?.length ? "not selected" : "none",
+    takes: { count: videos.length, newest: newest.map(takeLine) },
+    shorts: story.shortsCheck ? `${story.shortsCheck.count} Shorts (7+)` : "not checked",
+    reviewNotes: story.reviewNotes?.length || 0,
+    more: "Full data: fields [\"segments\"], [\"frames\"], [\"videos\"], [\"analysis\"], [\"shortsCheck\"], [\"characters\"], or view \"detail\".",
+  };
+}
+
+// What is done, what blocks, and the one next call, from the story's saved state alone (no AI, no ComfyUI): lets a
+// cheap agent drive a story without reading it.
+export function whatNext(story: Story, base = "http://localhost:38217"): string {
+  const url = (step: string) => `${base}/stories/${story.id}/${step}`;
+  const done: string[] = [];
+  const out = (now: string, call: string) =>
+    [`#${story.code} ${story.title} (step ${story.step})`, done.length ? `done: ${done.join(", ")}` : "done: nothing yet", `now: ${now}`, `next: ${call}`].join("\n");
+  const videos = [...(story.videos || [])].sort((a, b) => b.createdAt.localeCompare(a.createdAt));
+  const active = videos.filter((v) => v.status === "queued" || v.status === "running");
+  if (story.completedAt) return out("story is marked complete (shipped).", "nothing; for Shorts use h3_run_step shorts / h3_cut_short");
+  if (!story.analysis) return out("the gist has no analysis yet.", `h3_run_step {id, step:"analyze"}`);
+  done.push("analysis");
+  if (!story.shortsCheck) return out("Shorts not counted yet (channel needs 3+ per story).", `h3_run_step {id, step:"shorts"}`);
+  done.push(`shorts ${story.shortsCheck.count}`);
+  if (story.storyType === "regular" && !(story.characters || []).length) return out("no cast.", `h3_run_step {id, step:"cast"}`);
+  if ((story.characters || []).length) done.push(`cast ${story.characters.length}`);
+  if (!(story.referenceImages || []).length)
+    return out("no reference image / storyboard.", `storyboard route: ssp_* then h3_set_storyboard; or h3_run_step image_prompt then h3_generate_image`);
+  done.push("image");
+  if (!(story.frames || []).length) {
+    const grid = story.referenceImages.find((r) => r.id === story.selectedImageId)?.grid;
+    return out("no frames.", grid ? `h3_run_step {id, step:"frames_from_grid"}` : `h3_run_step {id, step:"frames"}`);
+  }
+  if (!story.framesApproved) return out(`${story.frames.length} frames wait for the owner's approval.`, `ask the owner to approve frames at ${url("frames")}`);
+  done.push(`frames ${story.frames.length}`);
+  if (!(story.segments || []).length) return out("no H3 prompts.", `h3_run_step {id, step:"prompts"}`);
+  done.push(`prompts ${story.segments.length} segs`);
+  if (!story.promptsReviewed) return out("prompts not reviewed yet.", `review them in Dialogue view at ${url("prompts")} (or tell the owner)`);
+  if (active.length) return out(`${active.length} take(s) rendering: ${active.map(takeLine).join(" ; ")}`, `h3_wait {runs:[{id, runId:"${active[0].id}"}]}`);
+  const finished = videos.filter((v) => v.status === "done");
+  if (!finished.length) return out("no take yet.", `h3_start_video {id, devMode:true} (DEV first; owner reviews before FULL)`);
+  const full = finished.find((v) => !v.devMode);
+  const dev = finished.find((v) => v.devMode);
+  done.push(`takes ${finished.length}`);
+  const notes = (story.reviewNotes || []).length;
+  if (!full) {
+    return out(
+      `newest DEV take ${dev?.id} is done${notes ? `, ${notes} review notes` : ""}.`,
+      `review it: h3_review_report {id, runId:"${dev?.id}"} + AI-CHECKLIST-video-review.md; fix with h3_rerender_segments; when the owner approves, h3_start_video {id, devMode:false}`,
+    );
+  }
+  done.push("FULL");
+  return out(`FULL take ${full.id} is done.`, `publish from the Video step (${url("video")}), cut Shorts (h3_run_step shorts, h3_cut_short), then /fy-ship-cleanup`);
+}
+
 // A story without its long lists (they can be asked for with `fields`).
 function compactStory(story: Story) {
   const out: Record<string, unknown> = { ...story };
@@ -82,6 +175,65 @@ function compactStory(story: Story) {
     else if (value && typeof value === "object") out[key] = `[${Object.keys(value).length} entries: ask with fields]`;
   }
   return out;
+}
+
+// Full help for h3_narration (served by h3_guide topic narration, kept out of the tool list to save tokens).
+const NARRATION_HELP = [
+        "Narration as a separate voice-over track (Video step › Narration) for a narration-driven story: the narrator is NOT",
+        "spoken by H3 but by a TTS engine in one narrator voice (IndicF5 for Hindi/Gujarati/other Indian languages, local",
+        "service my\\indic-tts on :49430; Qwen3-TTS in the same service for English), then mixed over a take with the take's own sound",
+        "dipped under each line. Actions: get (default: lines, voices, engine status, narrator lines in the prompts);",
+        "pull (lines from the narrator's <d> lines in the prompts, with their timing); write {language, instructions?} (AI",
+        "writes lines into the gaps between the characters' dialogue: for stories whose prompts have no narrator); save",
+        "{voiceId?, engine?, speed?, duck?, gain?, lines?:[{id?, segment, at, text, language}]}; speak {ids?, force?} (TTS for",
+        "lines that need audio; ~10 s a line on the GPU, slower while ComfyUI renders); mix {runId} (default newest finished",
+        "take) -> mixed MP4 + narration-only WAV + SRT, with where each line landed; kit {runId} -> a folder for an outside editor",
+        "(take, numbered line WAVs, SRT, placement.json with start times and volume points): for OpenReel, the owner drags the",
+        "files into the project (its MCP cannot import local files), then place them with add_track / add_clip /",
+        "add_audio_automation / import_srt from placement.json; strip (new ACTIVE prompt set without the",
+        "narrator's lines, so the next render has no narrator: tell the owner to review it in the Prompts step);",
+        "narrator_out (pull + strip in one: the active set's narrator lines become the track with timing and tone, and a new",
+        "active set has none, on-screen mouths closed while the narration plays); script {runId?} -> the NARRATION SCRIPT",
+        "(Markdown + JSON files: per line when to start in the video, max seconds before the next speech, text, tone, file",
+        "name, plus the voice and how to hand the WAVs back): give it to any AI tool with TTS; upload_line {lineId, path}",
+        "puts a WAV made outside (absolute path on this PC) on a line, then mix. Story flag narrationOutside (h3_update_story",
+        "patch {narrationOutside: true}, or the checkbox on the Gist step / Narration card): H3 must not speak the",
+        "narrator; h3_run_step prompts then runs narrator_out by itself, and a render whose prompts still have narrator",
+        "lines is refused. translate {language, instructions?, runId?}: ALL lines into another language in ONE AI call",
+        "(the whole narration as one text, each line within its time, tone and timing kept); the lines then need speak;",
+        "undo_translation puts the previous lines back. review_report {runId?, includeFixed?}: the owner's review of a",
+        "MIXED video (Narration card, under the mix: problems by time with the narration line, section-N check ids and a",
+        "note) as a fix report: which line, what is wrong, how to fix it (save / speak force / mix again; N1-N2 are",
+        "video fixes); read it before fixing a narration the owner reviewed, and fix only what is listed. Voices:",
+        "voices lists the library; add_voice {name, language, text?, sample:\"S3\"} or {…, runId, start, end} makes one from",
+        "a voice sample or seconds of a take (text = what it says; Whisper writes it when missing). Ask the owner which",
+        "narrator voice to use when the library has none or several.",
+      ].join(" ");
+
+// h3_guide: one topic, or one section of it (split at "## " headings), from the shared handoff docs.
+const HANDOFFS = path.resolve(process.cwd(), "..", "ai-handoffs");
+const GUIDE_FILES: Record<string, string> = {
+  start: path.join(HANDOFFS, "START-HERE.md"),
+  lessons: path.join(process.cwd(), "prompts", "h3-production-lessons.md"),
+  checklist: path.join(HANDOFFS, "AI-CHECKLIST-video-review.md"),
+  pipeline: path.join(HANDOFFS, "AI-HANDOFF-story-to-video-pipeline.md"),
+};
+
+export function guideText(topic: string, section = ""): string {
+  const text = topic === "narration" ? NARRATION_HELP : (() => {
+    const file = GUIDE_FILES[topic];
+    if (!file) throw new Error(`Unknown topic ${topic}: use start, lessons, narration, checklist or pipeline.`);
+    return fs.readFileSync(file, "utf8");
+  })();
+  const parts = text.split(/\n(?=## )/);
+  if (!section) {
+    if (text.length < 6000) return text;
+    return [`${topic}: ${parts.length} sections; ask with section (part of a heading):`, ...parts.map((p) => `- ${p.split("\n")[0].replace(/^#+\s*/, "")} (${Math.round(p.length / 4)} tokens)`)].join("\n");
+  }
+  const want = section.toLowerCase();
+  const hits = parts.filter((p) => p.split("\n")[0].toLowerCase().includes(want));
+  if (!hits.length) return `No section of ${topic} matches "${section}". Call without section for the list.`;
+  return hits.join("\n\n");
 }
 
 export function h3Tools(api: Api): McpTool[] {
@@ -716,6 +868,19 @@ export function h3Tools(api: Api): McpTool[] {
 
   const tools: McpTool[] = [
     {
+      name: "h3_guide",
+      description: "Returns one section of the pipeline guides, so you read only what you need. topic: start (read first, short), lessons (H3 prompt lessons), narration, checklist (video review checklist), pipeline (full handoff). Without section: the section list of that topic.",
+      inputSchema: {
+        type: "object",
+        properties: {
+          topic: { type: "string", enum: ["start", "lessons", "narration", "checklist", "pipeline"] },
+          section: { type: "string", description: "Part of a section heading, e.g. \"Shorts\" or \"B\"." },
+        },
+        required: ["topic"],
+      },
+      run: async (args) => guideText(str(args, "topic", true), str(args, "section")),
+    },
+    {
       name: "h3_api_catalog",
       description:
         "Lists every HTTP endpoint of the H3 Story Prompt Workshop with what it takes, for use with h3_api (video renders, comparisons, joins, bridges, video files, projects…). Read this before calling h3_api.",
@@ -753,40 +918,60 @@ export function h3Tools(api: Api): McpTool[] {
     },
     {
       name: "h3_list_stories",
-      description: "Lists stories (newest first) with id, code, title, step, counts, model, note and AI cost. Archived stories are left out unless asked.",
+      description: "Lists stories, newest first, one line each: code, title, step, frames/segments, newest take, id. Filter with query (title or code), projectId, step. Archived and completed stories are left out unless asked.",
       inputSchema: {
         type: "object",
         properties: {
+          query: { type: "string", description: "Part of the title or the code, case-insensitive." },
           projectId: { type: "string", description: "Only this project's stories." },
+          step: { type: "string", description: "Only stories at this step (gist, cast, image, frames, prompts, video)." },
           includeArchived: { type: "boolean" },
-          limit: { type: "number", description: "Default 50." },
+          includeCompleted: { type: "boolean" },
+          limit: { type: "number", description: "Default 20." },
+          json: { type: "boolean", description: "Full objects instead of lines (costs ~10x more tokens)." },
         },
       },
       run: async (args) => {
         const { stories } = (await api("/api/stories")) as { stories: StorySummary[] };
         const projectId = str(args, "projectId");
-        return stories
-          .filter((s) => (args.includeArchived ? true : !s.archived) && (!projectId || s.projectId === projectId))
-          .slice(0, Number(args.limit) || 50)
-          .map(({ latestVideo, ...rest }) => ({ ...rest, hasVideo: Boolean(latestVideo), rating: latestVideo?.rating || 0 }));
+        const q = str(args, "query").toLowerCase();
+        const step = str(args, "step");
+        const list = stories
+          .filter((s) => (args.includeArchived ? true : !s.archived))
+          .filter((s) => (args.includeCompleted || args.includeArchived || q ? true : !s.completedAt))
+          .filter((s) => !projectId || s.projectId === projectId)
+          .filter((s) => !step || s.step === step)
+          .filter((s) => !q || s.title.toLowerCase().includes(q) || s.code === q)
+          .slice(0, Number(args.limit) || 20);
+        if (args.json) return list.map(({ latestVideo, ...rest }) => ({ ...rest, hasVideo: Boolean(latestVideo), rating: latestVideo?.rating || 0 }));
+        if (!list.length) return "No stories match.";
+        return list
+          .map((s) => {
+            const v = s.latestVideo;
+            const take = v ? `${v.devMode ? "DEV" : "FULL"} ${v.createdAt.slice(0, 10)}` : "no video";
+            const flags = `${s.archived ? " archived" : ""}${s.completedAt ? " done" : ""}`;
+            return `#${s.code} ${s.title} | ${s.step} | f${s.frameCount}/s${s.segmentCount} | ${take}${flags} | ${s.id}`;
+          })
+          .join("\n");
       },
     },
     {
       name: "h3_get_story",
       description:
-        "Reads one story. Without `fields`, long lists (promptRevisions, videos, comparisons, joins, promptNoteHistory) are replaced by their counts; name them in `fields` to get them, e.g. [\"videos\"] or [\"segments\",\"frames\"].",
+        "Reads one story. Default = a short brief (step, cast, one line per prompt segment, newest takes). Ask for full data with `fields` (e.g. [\"segments\"], [\"videos\"]) or view \"detail\" (everything except long lists).",
       inputSchema: {
         type: "object",
         properties: {
           id: { type: "string" },
           fields: { type: "array", items: { type: "string" }, description: "Only these Story fields (plus id, code, title)." },
+          view: { type: "string", enum: ["brief", "detail"], description: "Without fields: brief (default) or detail." },
         },
         required: ["id"],
       },
       run: async (args) => {
         const story = await getStory(str(args, "id", true));
         const fields = Array.isArray(args.fields) ? (args.fields as string[]) : [];
-        if (!fields.length) return compactStory(story);
+        if (!fields.length) return str(args, "view") === "detail" ? compactStory(story) : briefStory(story);
         const out: Record<string, unknown> = { id: story.id, code: story.code, title: story.title };
         for (const f of fields) out[f] = story[f as keyof Story];
         return out;
@@ -822,7 +1007,7 @@ export function h3Tools(api: Api): McpTool[] {
           ...(title ? { title, titleEdited: true } : {}),
           ...(str(args, "aiModel") ? { aiModel: str(args, "aiModel") } : {}),
         });
-        return compactStory(saved);
+        return briefStory(saved);
       },
     },
     {
@@ -838,7 +1023,7 @@ export function h3Tools(api: Api): McpTool[] {
         const story = await getStory(str(args, "id", true));
         const patch = (args.patch as Partial<Story>) || {};
         if (typeof patch.title === "string" && !("titleEdited" in patch)) patch.titleEdited = true;
-        return compactStory(await save(story, patch));
+        return briefStory(await save(story, patch));
       },
     },
     {
@@ -992,6 +1177,49 @@ export function h3Tools(api: Api): McpTool[] {
       run: videoStatus,
     },
     {
+      name: "h3_what_next",
+      description: "Says in a few lines what is done on a story, what blocks it, and the exact next tool call. Cheapest way to drive a story: call this instead of reading the story.",
+      inputSchema: { type: "object", properties: { id: { type: "string" } }, required: ["id"] },
+      run: async (args) => whatNext(await getStory(str(args, "id", true))),
+    },
+    {
+      name: "h3_wait",
+      description: "Waits for several takes at once (any stories) and returns one line per take when any (default) or all of them have ended, or when wait runs out. Use instead of polling h3_video_status.",
+      inputSchema: {
+        type: "object",
+        properties: {
+          runs: { type: "array", items: { type: "object", properties: { id: { type: "string", description: "story id" }, runId: { type: "string" } }, required: ["id", "runId"] } },
+          until: { type: "string", enum: ["any", "all"], description: "Default any." },
+          wait: { type: "number", description: "Seconds, default 1800 (max 3600)." },
+        },
+        required: ["runs"],
+      },
+      run: async (args) => {
+        const runs = (Array.isArray(args.runs) ? args.runs : []) as { id: string; runId: string }[];
+        if (!runs.length) throw new Error("runs is empty.");
+        const all = str(args, "until") === "all";
+        const until = Date.now() + Math.min(Math.max(10, Number(args.wait) || 1800), 3600) * 1000;
+        const ended = (s: string) => s === "done" || s === "error" || s === "cancelled";
+        for (;;) {
+          const lines: string[] = [];
+          let endedCount = 0;
+          for (const r of runs) {
+            try {
+              const [run] = await refreshRuns(r.id, r.runId);
+              if (ended(run.status)) endedCount += 1;
+              const file = (run as { video?: { path?: string } }).video?.path;
+              lines.push(`${r.id} ${run.runId} ${run.status} ${run.quality} segs ${run.segmentsDone}/${run.segmentCount}${run.error ? ` error: ${run.error}` : ""}${file ? ` file: ${file}` : ""}`);
+            } catch (e) {
+              lines.push(`${r.id} ${r.runId} unknown: ${e instanceof Error ? e.message : String(e)}`);
+            }
+          }
+          const finished = all ? endedCount === runs.length : endedCount > 0;
+          if (finished || Date.now() >= until) return `${finished ? "ended" : "still rendering (call again)"}:\n${lines.join("\n")}`;
+          await new Promise((resolve) => setTimeout(resolve, Math.min(15_000, Math.max(1000, until - Date.now()))));
+        }
+      },
+    },
+    {
       name: "h3_cancel_video",
       description: [
         "Stops a queued or running take in ComfyUI and marks it cancelled on the story.",
@@ -1020,37 +1248,8 @@ export function h3Tools(api: Api): McpTool[] {
     },
     {
       name: "h3_narration",
-      description: [
-        "Narration as a separate voice-over track (Video step › Narration) for a narration-driven story: the narrator is NOT",
-        "spoken by H3 but by a TTS engine in one narrator voice (IndicF5 for Hindi/Gujarati/other Indian languages, local",
-        "service my\\indic-tts on :49430; Qwen3-TTS in the same service for English), then mixed over a take with the take's own sound",
-        "dipped under each line. Actions: get (default: lines, voices, engine status, narrator lines in the prompts);",
-        "pull (lines from the narrator's <d> lines in the prompts, with their timing); write {language, instructions?} (AI",
-        "writes lines into the gaps between the characters' dialogue: for stories whose prompts have no narrator); save",
-        "{voiceId?, engine?, speed?, duck?, gain?, lines?:[{id?, segment, at, text, language}]}; speak {ids?, force?} (TTS for",
-        "lines that need audio; ~10 s a line on the GPU, slower while ComfyUI renders); mix {runId} (default newest finished",
-        "take) -> mixed MP4 + narration-only WAV + SRT, with where each line landed; kit {runId} -> a folder for an outside editor",
-        "(take, numbered line WAVs, SRT, placement.json with start times and volume points): for OpenReel, the owner drags the",
-        "files into the project (its MCP cannot import local files), then place them with add_track / add_clip /",
-        "add_audio_automation / import_srt from placement.json; strip (new ACTIVE prompt set without the",
-        "narrator's lines, so the next render has no narrator: tell the owner to review it in the Prompts step);",
-        "narrator_out (pull + strip in one: the active set's narrator lines become the track with timing and tone, and a new",
-        "active set has none, on-screen mouths closed while the narration plays); script {runId?} -> the NARRATION SCRIPT",
-        "(Markdown + JSON files: per line when to start in the video, max seconds before the next speech, text, tone, file",
-        "name, plus the voice and how to hand the WAVs back): give it to any AI tool with TTS; upload_line {lineId, path}",
-        "puts a WAV made outside (absolute path on this PC) on a line, then mix. Story flag narrationOutside (h3_update_story",
-        "patch {narrationOutside: true}, or the checkbox on the Gist step / Narration card): H3 must not speak the",
-        "narrator; h3_run_step prompts then runs narrator_out by itself, and a render whose prompts still have narrator",
-        "lines is refused. translate {language, instructions?, runId?}: ALL lines into another language in ONE AI call",
-        "(the whole narration as one text, each line within its time, tone and timing kept); the lines then need speak;",
-        "undo_translation puts the previous lines back. review_report {runId?, includeFixed?}: the owner's review of a",
-        "MIXED video (Narration card, under the mix: problems by time with the narration line, section-N check ids and a",
-        "note) as a fix report: which line, what is wrong, how to fix it (save / speak force / mix again; N1-N2 are",
-        "video fixes); read it before fixing a narration the owner reviewed, and fix only what is listed. Voices:",
-        "voices lists the library; add_voice {name, language, text?, sample:\"S3\"} or {…, runId, start, end} makes one from",
-        "a voice sample or seconds of a take (text = what it says; Whisper writes it when missing). Ask the owner which",
-        "narrator voice to use when the library has none or several.",
-      ].join(" "),
+      description:
+        "Narration as a separate TTS voice-over track (Video step › Narration): the narrator is spoken by IndicF5 / Qwen3-TTS (service :49430), not by H3, and mixed over a take. Actions: get, pull, write, save, speak, mix, kit, strip, narrator_out, script, upload_line, translate, undo_translation, review_report, voices, add_voice. Read h3_guide {topic:\"narration\"} before the first use: it explains each action and its arguments.",
       inputSchema: {
         type: "object",
         properties: {

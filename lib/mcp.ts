@@ -60,7 +60,7 @@ async function handleOne(msg: RpcRequest, tools: McpTool[], info: McpServerInfo)
       if (!tool) return fail(id, -32602, `Unknown tool: ${String(params.name)}`);
       try {
         const result = await tool.run((params.arguments as Record<string, unknown>) ?? {});
-        const text = typeof result === "string" ? result : JSON.stringify(result, null, 2);
+        const text = typeof result === "string" ? result : JSON.stringify(result);
         return reply(id, { content: [{ type: "text", text }] });
       } catch (e) {
         return reply(id, { content: [{ type: "text", text: e instanceof Error ? e.message : String(e) }], isError: true });

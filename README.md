@@ -1063,8 +1063,18 @@ claude mcp add --transport http -s user h3-workshop http://localhost:38217/api/m
 
 `claude mcp get h3-workshop` shows whether it connects. Tools:
 
-- `h3_list_projects`, `h3_list_stories`, `h3_get_story` (long lists such as videos and prompt sets only when asked for
-  with `fields`).
+Built to be cheap for AI tools with small credit budgets (replies are compact JSON or plain lines):
+
+- `h3_what_next {id}`: a few lines — what is done, what blocks the story, and the exact next tool call (~40 tokens).
+- `h3_list_stories`: one line per story (`#code title | step | frames/segments | newest take | id`), default 20,
+  filters `query` (title or code), `projectId`, `step`; completed and archived stories only when asked; `json: true`
+  for the old objects.
+- `h3_get_story`: a short brief by default (~700 tokens: step, cast, one line per prompt segment, newest takes);
+  `fields` for full data (e.g. `["segments"]`), `view: "detail"` for everything except long lists (~15k tokens).
+- `h3_wait {runs: [{id, runId}], until: any|all}`: follows several takes in one call (any stories) instead of polling.
+- `h3_guide {topic, section}`: the handoff docs in pieces — `start` (1 page), `lessons`, `narration`, `checklist`,
+  `pipeline`; without `section` a long topic lists its sections.
+- `h3_list_projects`.
 - `h3_create_story`, `h3_update_story` (any story field; note, archive and move go through `h3_api`).
 - `h3_run_step`: `analyze`, `cast`, `image_prompt`, `frames`, `prompts`, `translate`. Each calls the same route as the
   button and saves the result the way the page does (a new active prompt set for prompts / translate), with the AI
