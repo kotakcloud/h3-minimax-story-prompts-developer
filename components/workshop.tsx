@@ -34,7 +34,7 @@ import { Money } from "@/components/money";
 import { formatInr } from "@/lib/money";
 import type { StoryCost } from "@/lib/story-cost";
 import { nearestAspectRatio, panelPosition, selectedGrid } from "@/lib/grid";
-import { FAST_ENGINE_STEPS, ULTRA_STEPS, VIDEO_ENGINES, engineInfo, fastStorySize, isFastEngine, twoPassSizes } from "@/lib/engines";
+import { FAST_ENGINE_STEPS, MAIN_ENGINES, ULTRA_STEPS, VIDEO_ENGINES, engineInfo, fastStorySize, isFastEngine, twoPassSizes } from "@/lib/engines";
 import { UpdateCommentDialog } from "@/components/update-comment-dialog";
 import { SegmentStudio, chosenTake, segmentTakes, takeLabel, type SegmentTake } from "@/components/segment-studio";
 import { VoiceSamples } from "@/components/voice-samples";
@@ -5915,15 +5915,22 @@ ${text}`)) return;
                   )}
 
                   {story.characters.length > 0 && (
-                    <VoiceSamples
-                      story={story}
-                      separate={voiceSeparate}
-                      onSeparate={setVoiceSeparate}
-                      onUpload={voiceFromUpload}
-                      onRemove={(characterId) => setVoiceSample(characterId, null)}
-                      onToggle={(on) => updateVideoSettings({ useVoiceSamples: on })}
-                      working={voiceWorking}
-                    />
+                    <details className="mb-6" open={Object.keys(story.voiceSamples || {}).length > 0 || undefined}>
+                      <summary className="cursor-pointer text-xs uppercase tracking-wider text-muted hover:text-foreground">
+                        More · voice samples{Object.keys(story.voiceSamples || {}).length ? ` (${Object.keys(story.voiceSamples || {}).length})` : ""}
+                      </summary>
+                      <div className="mt-3">
+                        <VoiceSamples
+                          story={story}
+                          separate={voiceSeparate}
+                          onSeparate={setVoiceSeparate}
+                          onUpload={voiceFromUpload}
+                          onRemove={(characterId) => setVoiceSample(characterId, null)}
+                          onToggle={(on) => updateVideoSettings({ useVoiceSamples: on })}
+                          working={voiceWorking}
+                        />
+                      </div>
+                    </details>
                   )}
 
                   {!story.imported && story.segments.length > 0 && <NarrationPanel story={story} onStrip={stripNarrator} onOutside={(on) => patchStory({ narrationOutside: on })} />}
@@ -5984,11 +5991,20 @@ ${text}`)) return;
                             onChange={(event) => updateVideoSettings({ engine: event.target.value as typeof settings.engine })}
                             className="rounded-md border border-line bg-background px-2 py-1 text-sm text-foreground"
                           >
-                            {VIDEO_ENGINES.map((engine) => (
-                              <option key={engine.id} value={engine.id}>
-                                {engine.label}
-                              </option>
-                            ))}
+                            <optgroup label="Recommended">
+                              {VIDEO_ENGINES.filter((engine) => MAIN_ENGINES.includes(engine.id)).map((engine) => (
+                                <option key={engine.id} value={engine.id}>
+                                  {engine.label}
+                                </option>
+                              ))}
+                            </optgroup>
+                            <optgroup label="Experimental">
+                              {VIDEO_ENGINES.filter((engine) => !MAIN_ENGINES.includes(engine.id)).map((engine) => (
+                                <option key={engine.id} value={engine.id}>
+                                  {engine.label}
+                                </option>
+                              ))}
+                            </optgroup>
                           </select>
                         </label>
                       </div>
@@ -7334,8 +7350,10 @@ ${text}`)) return;
                     </div>
                   )}
                   {(story.comparisons || []).length > 0 && (
-                    <div className="mb-6">
-                      <h2 className="mb-3 text-sm font-medium uppercase tracking-wider text-muted">Comparisons</h2>
+                    <details className="mb-6">
+                      <summary className="mb-3 cursor-pointer text-sm font-medium uppercase tracking-wider text-muted hover:text-foreground">
+                        More · comparisons ({(story.comparisons || []).length})
+                      </summary>
                       <ol className="space-y-4">
                         {(story.comparisons || []).map((comparison) => (
                           <li key={comparison.id} className="rounded-2xl border border-line bg-card p-4">
@@ -7393,7 +7411,7 @@ ${text}`)) return;
                           </li>
                         ))}
                       </ol>
-                    </div>
+                    </details>
                   )}
                 </>
               );

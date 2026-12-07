@@ -520,8 +520,36 @@ export type Project = {
   archived?: boolean;
   // When the project was marked complete (folded under Completed projects, like archived); missing = still open.
   completedAt?: string;
+  // A long video made of the project's stories as chapters (lib/production.ts).
+  production?: Production;
 };
 export const DEFAULT_PROJECT_ID = "unknown";
+
+// One chapter of a production: a story, its YouTube chapter title, and the take that is its final (missing = the
+// best-rated, else newest finished take).
+export type ProductionChapter = { storyId: string; title?: string; runId?: string };
+export type ProductionJoin = {
+  id: string;
+  createdAt: string;
+  duration: number;
+  width: number;
+  height: number;
+  video: { filename: string; subfolder: string; type: string };
+  // YouTube chapter list ("0:00 Title" per line), with the intro's length added when published with one.
+  chapters: string;
+  // Which chapter files went in (chapter number -> "DEV 1080p-vsr" etc.).
+  sources: string[];
+  copiedTo?: string;
+};
+export type Production = {
+  title?: string;
+  // The production folder on disk (e.g. G:\My Drive\FableYatra - Video Productions/09 - Title); joins are copied to its video folder.
+  folder?: string;
+  chapters: ProductionChapter[];
+  // The finish every chapter gets before joining (missing = none: the takes as rendered).
+  finishSize?: "720p" | "1080p-vsr" | "1080p" | "1440p";
+  joins?: ProductionJoin[];
+};
 
 // A step's own AI model instead of the story's (blank or missing = the story's model).
 export type StepModels = { frames?: string; prompts?: string };

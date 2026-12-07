@@ -53,6 +53,9 @@ export const VIDEO_ENGINES: { id: VideoEngine; short: string; label: string; det
   },
 ];
 
+// The engines the channel ships with; the rest stay available under "Experimental" in the Workflow list.
+export const MAIN_ENGINES: VideoEngine[] = ["veda-turbo", "veda-turbo-mt"];
+
 export function engineInfo(engine: VideoEngine | undefined) {
   const id = engine || "long-take";
   return VIDEO_ENGINES.find((item) => item.id === id) || VIDEO_ENGINES.find((item) => item.id === "long-take")!;

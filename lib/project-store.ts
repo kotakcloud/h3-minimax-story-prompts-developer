@@ -131,3 +131,15 @@ export function renameProject(id: string, name: unknown): Promise<Project | null
     return project;
   });
 }
+
+// The project's production (chapters, finish size, joins); null removes it.
+export function setProjectProduction(id: string, production: Project["production"] | null): Promise<Project | null> {
+  return change(async (list) => {
+    const project = list.find((item) => item.id === id);
+    if (!project) return null;
+    if (production) project.production = production;
+    else delete project.production;
+    await saveProjects(list);
+    return project;
+  });
+}

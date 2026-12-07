@@ -456,6 +456,15 @@ export default function Home() {
                   {project.completedAt ? "Mark not complete" : "Mark complete"}
                 </button>
               )}
+              {project && project.id !== DEFAULT_PROJECT_ID && (
+                <Link
+                  href={`/projects/${project.id}/production`}
+                  title="This project's stories as chapters of one long video: final takes, finish all, join all, publish"
+                  className="px-2 py-1.5 text-sm text-muted underline-offset-2 hover:text-foreground hover:underline"
+                >
+                  Production{project.production?.chapters?.length ? ` (${project.production.chapters.length})` : ""}
+                </Link>
+              )}
             </>
           )}
         </div>

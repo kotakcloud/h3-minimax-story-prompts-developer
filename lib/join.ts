@@ -66,11 +66,24 @@ export async function joinVideos(
   if (videos.length < 2 || videos.length > 4) throw new Error("Join 2 to 4 videos.");
   const work = await mkdtemp(path.join(os.tmpdir(), "h3-join-"));
   try {
+    for (const [index, video] of videos.entries()) await fetchVideo(video, path.join(work, `in${index}.mp4`));
+    return await joinLocalFiles(work, videos.length, joinFile(storyId, id), trims, fill);
+  } finally {
+    await rm(work, { recursive: true, force: true });
+  }
+}
+
+// The ffmpeg half of a join: in0.mp4 … in<count-1>.mp4 inside `work`, played one after another into `output` (any count).
+export async function joinLocalFiles(
+  work: string,
+  count: number,
+  output: string,
+  trims: ({ start: number; end: number } | null)[] = [],
+  fill = false,
+): Promise<{ duration: number; width: number; height: number }> {
+  {
     const probes = [];
-    for (const [index, video] of videos.entries()) {
-      await fetchVideo(video, path.join(work, `in${index}.mp4`));
-      probes.push(await probe(path.join(work, `in${index}.mp4`)));
-    }
+    for (let index = 0; index < count; index++) probes.push(await probe(path.join(work, `in${index}.mp4`)));
     const width = Math.round(probes[0].width / 2) * 2 || 1280;
     const height = Math.round(probes[0].height / 2) * 2 || 720;
     const withAudio = probes.some((item) => item.audio);
@@ -95,7 +108,6 @@ export async function joinVideos(
     const inputs = probes.map((_, index) => (withAudio ? `[v${index}][a${index}]` : `[v${index}]`)).join("");
     parts.push(`${inputs}concat=n=${probes.length}:v=1:a=${withAudio ? 1 : 0}${withAudio ? "[vout][aout]" : "[vout]"}`);
 
-    const output = joinFile(storyId, id);
     await mkdir(path.dirname(output), { recursive: true });
     await run(
       FFMPEG,
@@ -113,7 +125,5 @@ export async function joinVideos(
     );
     const result = await probe(output);
     return { duration: result.duration, width: result.width, height: result.height };
-  } finally {
-    await rm(work, { recursive: true, force: true });
   }
 }

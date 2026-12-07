@@ -1075,6 +1075,12 @@ Built to be cheap for AI tools with small credit budgets (replies are compact JS
 - `h3_guide {topic, section}`: the handoff docs in pieces — `start` (1 page), `lessons`, `narration`, `checklist`,
   `pipeline`; without `section` a long topic lists its sections.
 - `h3_list_projects`.
+- `h3_production {projectId, action}`: a project's stories as the chapters of one long video (page: *Production* on the
+  project, `/projects/<id>/production`). `status` = one line per chapter (final take, length, open notes, finish);
+  `set` title / folder / finishSize / chapters `[{storyId, title, runId}]`; `finish` queues the finish size for every
+  chapter final lacking it; `join` plays all finals into `<ComfyUI output>/h3-production/<project>/<id>.mp4` with the
+  YouTube chapter list (copied to the production folder's `video\`); `publish` adds the channel intro/outro and writes
+  `published\<title> - PUBLISH.mp4` + `chapters.txt` (times moved by the intro). Open hard review notes block `join`.
 - `h3_create_story`, `h3_update_story` (any story field; note, archive and move go through `h3_api`).
 - `h3_run_step`: `analyze`, `cast`, `image_prompt`, `frames`, `prompts`, `translate`. Each calls the same route as the
   button and saves the result the way the page does (a new active prompt set for prompts / translate), with the AI

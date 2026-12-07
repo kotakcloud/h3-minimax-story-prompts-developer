@@ -1237,6 +1237,54 @@ export function h3Tools(api: Api): McpTool[] {
       },
     },
     {
+      name: "h3_production",
+      description: [
+        "A long video made of a project's stories as chapters (e.g. a 12-chapter YouTube video). action:",
+        "status (default; one line per chapter: final take, length, open notes, finish state, what blocks it) |",
+        "set {title?, folder? (production folder, joins are copied to its video\\), finishSize? 720p|1080p-vsr|1080p|1440p|\"\",",
+        "chapters?: [{storyId, title? (YouTube chapter name), runId? (the final take; default best-rated, else newest)}]} |",
+        "finish (queues finishSize for every chapter final lacking it; follow with status) |",
+        "join {joinId?, allowUnready?} (all finals into one video + YouTube chapter times) |",
+        "publish {joinId?} (adds the channel intro/outro; writes published\\ in the folder, chapter times moved by the intro).",
+      ].join(" "),
+      inputSchema: {
+        type: "object",
+        properties: {
+          projectId: { type: "string" },
+          action: { type: "string", enum: ["status", "set", "finish", "join", "publish"] },
+          title: { type: "string" },
+          folder: { type: "string" },
+          finishSize: { type: "string" },
+          chapters: { type: "array", items: { type: "object", properties: { storyId: { type: "string" }, title: { type: "string" }, runId: { type: "string" } }, required: ["storyId"] } },
+          joinId: { type: "string" },
+          allowUnready: { type: "boolean" },
+        },
+        required: ["projectId"],
+      },
+      run: async (args) => {
+        const base = `/api/projects/${encodeURIComponent(str(args, "projectId", true))}/production`;
+        const action = str(args, "action") || "status";
+        if (action === "status") return ((await api(base)) as { text: string }).text;
+        if (action === "set") {
+          const body: Record<string, unknown> = {};
+          for (const key of ["title", "folder", "finishSize", "chapters"]) if (args[key] !== undefined) body[key] = args[key];
+          return ((await api(base, { method: "PATCH", body })) as { text: string }).text;
+        }
+        if (action === "finish") return `Queued:\n${((await api(base, { body: { action } })) as { queued: string[] }).queued.join("\n")}`;
+        if (action === "join") {
+          const { join } = (await api(base, { body: { action, id: str(args, "joinId") || undefined, allowUnready: args.allowUnready === true } })) as {
+            join: { id: string; duration: number; width: number; height: number; chapters: string; copiedTo?: string; video: VideoRun["video"] };
+          };
+          return [`Joined ${join.id}: ${Math.round(join.duration)} s, ${join.width}x${join.height}`, `file: ${videoFile(join.video)?.path || videoFile(join.video)?.url}`, ...(join.copiedTo ? [`copied to ${join.copiedTo}`] : []), "YouTube chapters:", join.chapters].join("\n");
+        }
+        if (action === "publish") {
+          const r = (await api(base, { body: { action, joinId: str(args, "joinId") || undefined } })) as { published: string; duration: number; chapters: string; introSeconds: number; copiedTo?: string };
+          return [`Published ${Math.round(r.duration)} s (intro ${r.introSeconds.toFixed(1)} s): ${r.copiedTo || r.published}`, "YouTube chapters:", r.chapters].join("\n");
+        }
+        throw new Error("action is status, set, finish, join or publish.");
+      },
+    },
+    {
       name: "h3_cancel_video",
       description: [
         "Stops a queued or running take in ComfyUI and marks it cancelled on the story.",
