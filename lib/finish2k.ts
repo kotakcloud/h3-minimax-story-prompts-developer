@@ -14,6 +14,8 @@ import type { VideoRun } from "./types";
 // Template: comfy/openh3-2k-finish.json (from Tensor Alchemist's "OpenH3_Regenerate2K Final" workflow).
 // Measured 2026-12-04 on the 5060 Ti 16 GB: 13 s 768x1344 -> 1088x1920 in 27:30 (2 steps x 11 min, 6 tiles);
 // visibly sharper hair, lashes, skin and lace, same identity and motion.
+// 2026-12-07: 1 step from sigma 0.667 (ManualSigmas, node 22) instead of 2 steps: 10 s 1344x768 -> 1920x1088 in 8.8 min
+// instead of 18.4, same look in a face close-up (old template: comfy/archived/openh3-2k-finish v1 (2 steps).json).
 //
 // 720p "DEV finish" (2026-12-05): a DEV take (960x544) refined to 1280x736, one ComfyUI job per segment (a whole
 // chapter is too long for one pass), then joined into one video with the take's sound. Measured: 5 s segment in

@@ -94,9 +94,12 @@
     }
   },
   "22": {
-    "class_type": "OpenH3RegenerateSigmas",
+    "class_type": "ManualSigmas",
     "inputs": {
-      "steps": "2"
+      "sigmas": "0.667, 0.0"
+    },
+    "_meta": {
+      "title": "1 step from sigma 0.667 (was OpenH3RegenerateSigmas 2 steps)"
     }
   },
   "24": {
