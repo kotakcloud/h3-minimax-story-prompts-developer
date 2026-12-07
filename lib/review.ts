@@ -1,4 +1,4 @@
-import type { Story, VideoRun } from "./types";
+import type { ReviewNote, Story, VideoRun } from "./types";
 
 // Video review (Video step › Review): the owner marks problems at a time of a take; the report tells an AI what to fix
 // around which second. Check ids follow C:\myfiles\projects\my\ai-handoffs\AI-CHECKLIST-video-review.md.
@@ -167,6 +167,40 @@ export const CHECK_SCRIPT = "C:\\myfiles\\projects\\my\\ai-handoffs\\tools\\chec
 export const EMBEDDED_PYTHON = "C:\\myfiles\\VNCCS_Easy-Install\\ComfyUI-Easy-Install\\python_embeded\\python.exe";
 
 // projectDir: the take's Easy-Media folder on disk (server only); without it the report names it under ComfyUI's output.
+// Review rounds: a take re-rendered from another (basedOn + rerendered segments) is the next round. The owner re-checks
+// only the re-rendered segments; open notes of earlier rounds on segments that were not re-rendered still apply (same
+// footage) and are carried over.
+export type ReviewRound = {
+  round: number;
+  basedOn?: string;
+  recheck: number[];
+  carried: ReviewNote[];
+};
+
+export function reviewRound(story: Story, runId: string): ReviewRound {
+  const byId = new Map(story.videos.map((run) => [run.id, run]));
+  const chain = [];
+  let current = byId.get(runId);
+  const seen = new Set<string>();
+  while (current && !seen.has(current.id)) {
+    seen.add(current.id);
+    chain.push(current);
+    current = current.basedOn ? byId.get(current.basedOn.runId) : undefined;
+  }
+  const take = chain[0];
+  // Segments replaced since an ancestor: everything re-rendered in the takes between it and this one.
+  const carried: ReviewNote[] = [];
+  const replaced = new Set<number>();
+  for (let i = 0; i < chain.length - 1; i++) {
+    for (const n of chain[i].rerendered || []) replaced.add(n);
+    const parent = chain[i + 1];
+    for (const note of story.reviewNotes || []) {
+      if (note.runId === parent.id && !note.fixed && note.segment !== null && !replaced.has(note.segment)) carried.push(note);
+    }
+  }
+  return { round: chain.length, ...(take?.basedOn ? { basedOn: take.basedOn.runId } : {}), recheck: [...(take?.rerendered || [])].sort((a, b) => a - b), carried };
+}
+
 export function reviewReport(
   story: Story,
   runId: string,
@@ -207,6 +241,14 @@ export function reviewReport(
           `- Segment files: ${folder}\\video_<n>_1.mp4 (n = segment − 1; check these, not the joined video)`,
         ]
       : []),
+    ...(() => {
+      const r = run ? reviewRound(story, runId) : null;
+      if (!r || r.round < 2) return [];
+      return [
+        `- Review round ${r.round}: re-rendered from take ${r.basedOn} — the owner re-checks only segment${r.recheck.length === 1 ? "" : "s"} ${r.recheck.join(", ") || "?"}` +
+          (r.carried.length ? `; ${r.carried.length} open note(s) from earlier rounds on untouched segments still apply (${[...new Set(r.carried.map((n) => n.segment))].join(", ")})` : ""),
+      ];
+    })(),
     `- Reviewed: ${new Date().toLocaleString()} · ${notes.length} issue${notes.length === 1 ? "" : "s"} to fix${fixedCount ? ` · ${fixedCount} already fixed${options.includeFixed ? " (listed, marked FIXED)" : " (not listed)"}` : ""}`,
     "",
   ];

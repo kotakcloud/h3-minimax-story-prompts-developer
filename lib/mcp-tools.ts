@@ -12,7 +12,7 @@ import { str } from "@/lib/mcp";
 import { IMAGE_ASPECT_RATIOS } from "@/lib/types";
 import { stepModel } from "@/lib/models";
 import { shortTakes, shortsInput, type ShortCut } from "@/lib/shorts";
-import { hardFailures, reviewReport, reviewTakes } from "@/lib/review";
+import { hardFailures, reviewReport, reviewRound, reviewTakes } from "@/lib/review";
 import { scriptCheck, scriptCheckText } from "@/lib/script-check";
 import { projectDir } from "@/lib/take-projects";
 import {
@@ -165,6 +165,14 @@ export function whatNext(story: Story, base = "http://localhost:38217"): string 
     return out(
       `DEV take ${dev?.id} is BLOCKED by ${blocked.length} hard failure note(s) (duplicate, wrong speaker, missing line, hidden cut…).`,
       `h3_review_report {id, runId:"${dev?.id}"} → fix those segments → h3_rerender_segments; no FULL until they pass`,
+    );
+  }
+  const round = dev ? reviewRound(story, dev.id) : null;
+  // A re-rendered DEV take the owner has not looked at yet (no notes, no stars): only its new segments need a look.
+  if (!full && dev && round && round.round > 1 && !dev.rating && !(story.reviewNotes || []).some((n) => n.runId === dev.id)) {
+    return out(
+      `DEV take ${dev?.id} is review round ${round.round} (re-rendered from ${round.basedOn}).`,
+      `owner re-checks only segment(s) ${round.recheck.join(", ") || "?"}${round.carried.length ? `; ${round.carried.length} older open note(s) on untouched segments still apply` : ""}; then h3_review_report {id, runId:"${dev?.id}"}`,
     );
   }
   if (!full) {
