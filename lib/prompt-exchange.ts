@@ -5,7 +5,8 @@ import { frameFor, segmentTitle } from "./segment-ids";
 // Only `prompt` and `duration` are read back; segments are matched by `id`.
 export const PROMPTS_FILE_FORMAT = "h3-workshop-prompts";
 export const MIN_SEGMENT_SECONDS = 4;
-export const MAX_SEGMENT_SECONDS = 15;
+// The owner's 12 s rule (MAX_CLIP_SECONDS in lib/dialogue.ts): a longer beat is split, not stretched.
+export const MAX_SEGMENT_SECONDS = 12;
 
 const INSTRUCTIONS = [
   "This file holds the video prompts of one story, one entry per segment, for MiniMax H3.",

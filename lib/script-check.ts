@@ -1,4 +1,4 @@
-import { isTight, leadQuotedLines, parseDialogue, speakerProblems } from "./dialogue";
+import { MAX_CLIP_SECONDS, clipSecondsForWords, isTight, leadQuotedLines, parseDialogue, quotedWords, speakerProblems } from "./dialogue";
 import type { Story } from "./types";
 
 // Script-line check (no AI, no GPU): the approved frames are the script. Every line quoted in a frame's summary must be
@@ -7,7 +7,7 @@ import type { Story } from "./types";
 
 export type ScriptIssue = {
   segment: number;
-  kind: "missing" | "invented" | "changed" | "repeated" | "too-short" | "speaker" | "narrator-in-prompt";
+  kind: "missing" | "invented" | "changed" | "repeated" | "too-short" | "too-long" | "speaker" | "narrator-in-prompt";
   hard: boolean;
   text: string;
 };
@@ -90,6 +90,13 @@ export function scriptCheck(story: Story): { issues: ScriptIssue[]; lines: numbe
     for (const line of missing.slice(pairs)) issues.push({ segment: n, kind: "missing", hard: true, text: `script line not spoken: "${line}"` });
     for (const line of invented.slice(pairs)) issues.push({ segment: n, kind: "invented", hard: true, text: `line not in the frame's script: "${line}"` });
     if (isTight(segment)) issues.push({ segment: n, kind: "too-short", hard: false, text: `${segment.duration} s is too short for its lines (cut-off risk)` });
+    // The owner's 12 s rule: a longer segment, or a frame whose lines (narration included: it plays over the clip) need
+    // more than 12 s, is split into two segments (/api/frames/split, then prompts with only = the new frame ids).
+    const needed = frame ? clipSecondsForWords(quotedWords(frame.summary || "")) : 0;
+    if (segment.duration > MAX_CLIP_SECONDS)
+      issues.push({ segment: n, kind: "too-long", hard: true, text: `${segment.duration} s is over the ${MAX_CLIP_SECONDS} s limit: split this frame into two segments` });
+    else if (needed > MAX_CLIP_SECONDS)
+      issues.push({ segment: n, kind: "too-long", hard: true, text: `its lines need about ${needed} s, over the ${MAX_CLIP_SECONDS} s limit: split this frame into two segments` });
     for (const p of speakerProblems(segment.prompt, voiceOnly)) issues.push({ segment: n, kind: "speaker", hard: false, text: p });
   });
   // The same line in two different segments (a duplicated beat).

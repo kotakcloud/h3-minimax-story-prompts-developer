@@ -1,7 +1,7 @@
 import { MAX_FRAME_SECONDS, clipSecondsForWords, quotedWords } from "./dialogue";
 import type { Frame, StoryAnalysis } from "./types";
 
-// H3 clips are 4–15 s; new frames are planned at most 11 s (MAX_FRAME_SECONDS).
+// Segments are 4–12 s (owner's rule); new frames are planned at most 11 s (MAX_FRAME_SECONDS).
 const MIN_SECONDS = 4;
 const MAX_SECONDS = MAX_FRAME_SECONDS;
 

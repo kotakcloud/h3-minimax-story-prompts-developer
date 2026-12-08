@@ -30,7 +30,7 @@ Each `prompt` is raw H3 text the user will paste into a MiniMax H3 generator. In
 ## Timeline
 
 - Match the requested duration exactly. Shot times must stay inside that duration.
-- Shot budget: 4–6s → 1–2 shots; 7–10s → 2–3 shots; 11–15s → 3–5 shots.
+- Shot budget: 4–6s → 1–2 shots; 7–10s → 2–3 shots; 11–12s → 3–4 shots. A segment is never longer than 12 s.
 - One dominant action per shot. Never cram sequential actions into one shot.
 - `[Shot 1]` has NO timestamp. Open with overall style + initial composition before any action.
 - Later shots: `[Shot N] At MM:SS.mmm, the camera cuts to ...` with strictly increasing times.

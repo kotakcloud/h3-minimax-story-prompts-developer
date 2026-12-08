@@ -3,8 +3,9 @@
 const WORDS_PER_SECOND = 2.2;
 // H3 starts about 0.5 s late, lines run long and must end 1.5 s before the clip ends, plus a short lead-in.
 const SILENCE_SECONDS = 2.5;
-// H3 clips are 4–15 s.
-export const MAX_CLIP_SECONDS = 15;
+// H3 accepts clips of 4–15 s, but the owner's rule (2026-12-08) is 12 s at most for every new segment: longer clips
+// lose quality and speech drifts. A beat that needs more is split into two segments (/api/frames/split), never stretched.
+export const MAX_CLIP_SECONDS = 12;
 // New frames (breakdown, beats, split, storyboard grid) are planned at most this long. Longer clips cost a lot more
 // time and GPU memory, and H3 stretches speech to fill the clip anyway; a frame can still be set longer by hand.
 export const MAX_FRAME_SECONDS = 11;

@@ -10,7 +10,8 @@ export function extractJson(text: string): unknown {
   return JSON.parse(candidate.slice(start, end + 1));
 }
 
-export function clampDuration(value: unknown, fallback = 8, max = 15): number {
+// Segment lengths are 4–12 s (MAX_CLIP_SECONDS in lib/dialogue.ts, the owner's rule).
+export function clampDuration(value: unknown, fallback = 8, max = 12): number {
   const n = typeof value === "number" ? value : Number(value);
   if (!Number.isFinite(n)) return Math.min(max, fallback);
   return Math.min(max, Math.max(4, Math.round(n)));
