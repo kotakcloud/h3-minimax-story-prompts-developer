@@ -200,7 +200,7 @@ now, because a run takes a single reference image.
     one folder per workflow: they can be re-rendered only while no later render replaced their segments (the server
     checks and says so).
   - Needs `COMFYUI_OUTPUT_DIR` (the server copies folders). MCP: `h3_rerender_segments {id, runId, segments: "6" or
-    "2,6-7", seed?}`.
+    "2,6-7", seed?}`; `runId: "latest-full"` = the Latest FULL take.
 - **Stop after segment N** (button next to *Stop* on a running ref2va take): lets the segment rendering now finish, then
   stops the take, so ComfyUI is free for another story at a segment boundary and no finished work is lost (*Stop* cuts
   the segment in progress). The server watches the take (`lib/stop-after.ts`, every 4 s, requests in
@@ -1080,7 +1080,8 @@ Built to be cheap for AI tools with small credit budgets (replies are compact JS
 - `h3_list_stories`: one line per story (`#code title | step | frames/segments | newest take | id`), default 20,
   filters `query` (title or code), `projectId`, `step`; completed and archived stories only when asked; `json: true`
   for the old objects.
-- `h3_get_story`: a short brief by default (~700 tokens: step, cast, one line per prompt segment, newest takes);
+- `h3_get_story`: a short brief by default (~700 tokens: step, cast, one line per prompt segment, newest takes, the
+  Latest FULL take);
   `fields` for full data (e.g. `["segments"]`), `view: "detail"` for everything except long lists (~15k tokens).
 - `h3_wait {runs: [{id, runId}], until: any|all}`: follows several takes in one call (any stories) instead of polling.
 - `h3_guide {topic, section}`: the handoff docs in pieces — `start` (1 page), `lessons`, `narration`, `checklist`,
@@ -1113,7 +1114,8 @@ Built to be cheap for AI tools with small credit budgets (replies are compact JS
 - `h3_script_check {id}`: free check (no AI, no GPU) that every line quoted in the approved frames is spoken once, in
   its own segment, nothing invented or repeated, no narrator line inside a prompt when the narration is added outside;
   plus cut-off risk and speaker problems. `h3_what_next` stops at it before the first render when it finds hard issues.
-- `h3_cancel_video`, `h3_rate_video`: stop a take; stars and note. 4+ stars are refused while the take has open
+- `h3_cancel_video`, `h3_rate_video`: stop a take; stars and note (`latestFull: true` makes a FULL take the Latest
+  FULL, like *Make Latest FULL*). 4+ stars are refused while the take has open
   hard review notes (A2, A3, B1, B2, B3, F1: missing line, wrong speaker, extra or missing person, hidden cut) unless
   `force: true`. `h3_review_report` ends with a verdict (BLOCKED / fixable) and a prompt patch per failed check.
 - `h3_set_storyboard`: makes a storyboard grid the reference from local PNGs (the grid picture plus one panel per

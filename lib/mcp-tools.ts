@@ -29,7 +29,7 @@ import {
   type VideoFinish,
   type VideoRun,
 } from "@/lib/types";
-import { planRerender, planResume, planVideo, videoRunChanges, videoRunRecord, videoStatusQuery, type VideoStatus } from "@/lib/video-run";
+import { isWholeFullTake, latestFullTake, planRerender, planResume, planVideo, videoRunChanges, videoRunRecord, videoStatusQuery, type VideoStatus } from "@/lib/video-run";
 import { nearestAspectRatio } from "@/lib/grid";
 import fs from "node:fs";
 import path from "node:path";
@@ -116,6 +116,11 @@ function briefStory(story: Story) {
     },
     storyboard: story.referenceImages?.find((r) => r.id === story.selectedImageId) ? "selected" : story.referenceImages?.length ? "not selected" : "none",
     takes: { count: videos.length, newest: newest.map(takeLine) },
+    // The FULL take segment fixes go into (Video step badge; h3_rerender_segments runId "latest-full").
+    latestFull: (() => {
+      const run = latestFullTake(story);
+      return run ? takeLine(run) : null;
+    })(),
     shorts: story.shortsCheck ? `${story.shortsCheck.count} Shorts (7+)` : "not checked",
     reviewNotes: story.reviewNotes?.length || 0,
     more: "Full data: fields [\"segments\"], [\"frames\"], [\"videos\"], [\"analysis\"], [\"shortsCheck\"], [\"characters\"], or view \"detail\".",
@@ -734,8 +739,8 @@ export function h3Tools(api: Api): McpTool[] {
   async function rerenderSegments(args: Record<string, unknown>) {
     const story = await getStory(str(args, "id", true));
     const runId = str(args, "runId", true);
-    const base = story.videos.find((run) => run.id === runId);
-    if (!base) throw new Error(`No take ${runId} on this story.`);
+    const base = runId === "latest-full" ? latestFullTake(story) : story.videos.find((run) => run.id === runId);
+    if (!base) throw new Error(runId === "latest-full" ? "This story has no Latest FULL take (a finished FULL take of the whole story)." : `No take ${runId} on this story.`);
     const numbers = str(args, "segments", true)
       .split(",")
       .flatMap((part) => {
@@ -1206,12 +1211,13 @@ export function h3Tools(api: Api): McpTool[] {
         "Re-renders only some segments of a finished take (ref2va workflows) and reuses all the others, giving a new take of the whole video. Uses the story's current prompts and pictures for those segments and the take's workflow, quality and canvas.",
         "segments: e.g. \"6\" or \"2,6-7\". A segment whose next one continues from it (join continuous) takes that one along. seed: default a new random seed.",
         "Needs the take's segments still stored: takes made with keepTakeSegments (default) keep their own; older takes only while no later render replaced them.",
+        "runId \"latest-full\": the story's Latest FULL take (h3_get_story latestFull): fixing a FULL video segment by segment; the result becomes the Latest FULL. Older FULL takes stay (h3_rate_video latestFull to switch back).",
       ].join("\n"),
       inputSchema: {
         type: "object",
         properties: {
           id: { type: "string" },
-          runId: { type: "string", description: "The take to start from." },
+          runId: { type: "string", description: "The take to start from, or \"latest-full\"." },
           segments: { type: "string" },
           seed: { type: "number" },
         },
@@ -1566,16 +1572,19 @@ export function h3Tools(api: Api): McpTool[] {
     },
     {
       name: "h3_rate_video",
-      description: "Gives a finished take 1-5 stars (0 clears) and/or a note, as on the Video step.",
+      description:
+        "Gives a finished take 1-5 stars (0 clears) and/or a note, as on the Video step. latestFull: true makes a finished FULL take of the whole story the Latest FULL (Make Latest FULL: e.g. back to an older FULL; a FULL take finishing later takes over again).",
       inputSchema: {
         type: "object",
-        properties: { id: { type: "string" }, runId: { type: "string" }, rating: { type: "number" }, note: { type: "string" }, force: { type: "boolean", description: "Rate 4-5 despite open hard failures (owner's call only)." } },
+        properties: { id: { type: "string" }, runId: { type: "string" }, rating: { type: "number" }, note: { type: "string" }, latestFull: { type: "boolean" }, force: { type: "boolean", description: "Rate 4-5 despite open hard failures (owner's call only)." } },
         required: ["id", "runId"],
       },
       run: async (args) => {
         const story = await getStory(str(args, "id", true));
         const runId = str(args, "runId", true);
-        if (!story.videos.some((run) => run.id === runId)) throw new Error(`No take ${runId} on this story.`);
+        const take = story.videos.find((run) => run.id === runId);
+        if (!take) throw new Error(`No take ${runId} on this story.`);
+        if (args.latestFull === true && !isWholeFullTake(take)) throw new Error("Only a finished FULL take of the whole story can be the Latest FULL.");
         const rating = typeof args.rating === "number" ? Math.max(0, Math.min(5, Math.round(args.rating))) : undefined;
         const hard = hardFailures(story, runId);
         if (rating !== undefined && rating >= 4 && hard.length && args.force !== true)
@@ -1586,8 +1595,9 @@ export function h3Tools(api: Api): McpTool[] {
               ? { ...run, ...(rating !== undefined ? { rating } : {}), ...(typeof args.note === "string" ? { note: args.note } : {}) }
               : run,
           ),
+          ...(args.latestFull === true ? { fullTakeMark: { runId, at: new Date().toISOString() } } : {}),
         }, "video");
-        return { runId, rating, note: args.note };
+        return { runId, rating, note: args.note, ...(args.latestFull === true ? { latestFull: true } : {}) };
       },
     },
   ];
