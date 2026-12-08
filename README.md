@@ -175,6 +175,10 @@ now, because a run takes a single reference image.
     used for each segment.
   - **🎙 buttons** under each clip: one per spoken line of the shown take (speaker and seconds from its prompt). Click
     one to make that line the speaker's voice sample (see below).
+- **Latest FULL** (badge on a take): the newest finished FULL take of the whole story (no test range), pinned on top of
+  the takes whatever the sort. A re-render of it finishes later, so it becomes the Latest FULL in turn. **Make Latest
+  FULL** on any other whole FULL take moves the badge there (e.g. back to an older FULL); a FULL take that finishes after
+  that takes over again. Prompts › Review & save can update its segments directly (see Editing prompts).
 - **Re-render segments…** (button on a finished take, ref2va workflows): renders only the ticked segments again and
   reuses every other segment of that take as it is, so fixing one shot of a 78 s FULL video renders ~8 s instead of
   78 s. The result is a new take of the whole video ("Re-render" row in its details: which segments are new, which take
@@ -856,6 +860,13 @@ end) and Confirm & save renders that range instead; **Reset** goes back to the w
 video (for this run only; the Video step's settings stay as they are), and the Video step opens with the Generate
 video box closed, so the new take is in view. It never auto-plays,
 whatever the Auto-play ticks say. Untick it to only save.
+
+When the story has a **Latest FULL** take (see the Video step), Review & save also offers **Update the Latest FULL
+take instead: re-render segment(s) N in it** (unticked by default). Ticked, Confirm & save saves the prompts and runs
+*Re-render segments* on that take for just the changed segments (plus any that continue from them): the take's own
+workflow, FULL quality and seed, every other segment reused. The DEV Ultra re-run above is switched off then. The result
+is a new whole take and becomes the Latest FULL, so the next fix goes into it. When the edits cannot go into that take
+(segments added, removed or moved, or an unchanged segment's length changed), the box is greyed out with the reason.
 
 ### Editing spoken lines (Dialogue view)
 

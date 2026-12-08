@@ -633,6 +633,9 @@ export type Story = {
   // then get their narrator lines moved to the narration track (with timing and tone), on-screen mouths stay closed
   // while the narration plays, and a render of a prompt set that still has narrator lines is refused.
   narrationOutside?: boolean;
+  // A FULL take the owner made the "Latest FULL" by hand (Video step), and when: it stays the Latest FULL until a FULL
+  // take finishes after that (latestFullTake in lib/video-run.ts).
+  fullTakeMark?: { runId: string; at: string };
   // Archived stories are hidden from the story lists until unarchived.
   archived: boolean;
   // When the story was marked complete (listed under Completed instead of the open stories); missing = still open.

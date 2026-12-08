@@ -167,6 +167,26 @@ export async function planVideo(
   return { body, settings, ultra, devPlus, range, image, loras, voices, renderSegments, beforeSegments, intoSegments, beforePart, intoPart, aspectRatio: videoAspect };
 }
 
+// A finished FULL take of the whole story (no test range, not continued into or started from another story).
+export function isWholeFullTake(run: VideoRun): boolean {
+  if (run.status !== "done" || !run.video || run.devMode || run.ultraFast) return false;
+  if (run.continuedInto || run.startedFrom || (run.firstSegment && run.firstSegment > 1)) return false;
+  return !(run.totalSegments && run.segmentCount < run.totalSegments);
+}
+
+// The "Latest FULL" take: the newest whole FULL take, or the one the owner marked if none finished after the mark.
+// A re-render of it finishes later, so it becomes the Latest FULL in turn.
+export function latestFullTake(story: Story): VideoRun | null {
+  let latest: VideoRun | null = null;
+  for (const run of story.videos) {
+    if (isWholeFullTake(run) && (!latest || (run.finishedAt || run.createdAt) > (latest.finishedAt || latest.createdAt))) latest = run;
+  }
+  const mark = story.fullTakeMark;
+  const marked = mark && story.videos.find((run) => run.id === mark.runId && isWholeFullTake(run));
+  if (marked && latest && mark.at >= (latest.finishedAt || latest.createdAt)) return marked;
+  return latest;
+}
+
 // The ranges a re-render of some segments needs (1-based, sorted): each chosen segment and every segment after it that
 // continues from it (join "continuous" starts from the previous segment's ending, so it must follow a new ending too).
 // Ranges that touch are one range (one ComfyUI job).

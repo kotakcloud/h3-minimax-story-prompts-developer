@@ -43,11 +43,15 @@ import { narratorSegments } from "@/lib/narration-text";
 import { RerenderDialog } from "@/components/rerender-dialog";
 import {
   isFastOrV2,
+  isWholeFullTake,
+  latestFullTake,
   otherOrientationRun,
   planRerender,
   planResume,
   planVideo,
   renderRange,
+  rerenderProblem,
+  rerenderRanges,
   runOrientation,
   videoRunChanges,
   videoRunRecord,
@@ -608,6 +612,8 @@ export function Workshop({
   }, []);
   // In Review & save: after saving, render the changed segments (from the one before) as a Veda Turbo DEV Ultra fast video.
   const [rerunAfterSave, setRerunAfterSave] = useState(true);
+  // Instead of that: re-render the changed segments inside the Latest FULL take (the others reused, the take's seed).
+  const [updateFullAfterSave, setUpdateFullAfterSave] = useState(false);
   // Move up / down: the moved block, and where it was on screen, to put it back there once the new order is drawn.
   const moveAnchor = useRef<{ id: string; top: number } | null>(null);
   useLayoutEffect(() => {
@@ -1647,9 +1653,9 @@ The file stays in ComfyUI output: ${run.video.subfolder}\${run.video.filename}` 
   }
 
   // Re-renders some segments of a finished take (and the ones continuing from them); the others are reused from it.
-  async function rerenderTake(run: VideoRun, numbers: number[], newSeed: boolean) {
+  async function rerenderTake(run: VideoRun, numbers: number[], newSeed: boolean): Promise<boolean> {
     const current = storyRef.current || story;
-    if (!current) return;
+    if (!current) return false;
     setBusy("video");
     setError("");
     try {
@@ -1673,8 +1679,10 @@ The file stays in ComfyUI output: ${run.video.subfolder}\${run.video.filename}` 
       setStory(await persist({ ...latest, videos: [next, ...latest.videos], step: "video" }));
       window.dispatchEvent(new Event("h3-video-queued"));
       setRerenderRunId(null);
+      return true;
     } catch (err) {
       setError(err instanceof Error ? err.message : "Could not start the re-render.");
+      return false;
     } finally {
       setBusy(null);
     }
@@ -2318,8 +2326,15 @@ The file stays in ComfyUI output: ${run.video.subfolder}\${run.video.filename}` 
   // last changed one (5 of 10 changed → 4-5). Null when nothing changed.
   // A duplicated block counts as changed; a deleted one marks the segment that now follows it (or the last one).
   function rerunRange(): { from: number; to: number } | null {
+    const changed = changedSegmentNumbers();
+    if (changed.length === 0) return null;
+    return { from: Math.max(1, changed[0] - 1), to: changed[changed.length - 1] };
+  }
+
+  // The 1-based numbers (in the edited order) of the segments the hand edits change.
+  function changedSegmentNumbers(): number[] {
     const current = storyRef.current || story;
-    if (!current) return null;
+    if (!current) return [];
     const changed: number[] = [];
     let number = 0;
     let afterDeleted = false;
@@ -2339,8 +2354,20 @@ The file stays in ComfyUI output: ${run.video.subfolder}\${run.video.filename}` 
       previous = segment.id;
     }
     if (afterDeleted && number > 0) changed.push(number);
-    if (changed.length === 0) return null;
-    return { from: Math.max(1, changed[0] - 1), to: changed[changed.length - 1] };
+    return changed;
+  }
+
+  // Update the Latest FULL take with the hand edits: that take, the changed segments, and why it cannot be done (null
+  // when it can). Null when the story has no Latest FULL take.
+  function fullUpdatePlan(): { run: VideoRun; numbers: number[]; problem: string | null } | null {
+    const current = storyRef.current || story;
+    const edited = editedSegments();
+    const run = current ? latestFullTake(current) : null;
+    if (!current || !edited || !run) return null;
+    const numbers = changedSegmentNumbers();
+    const after = { ...current, segments: edited };
+    const rendered = new Set(rerenderRanges(after, numbers).flatMap((range) => Array.from({ length: range.count }, (_, index) => range.start + index)));
+    return { run, numbers, problem: rerenderProblem(after, run, false, rendered) };
   }
 
   // Reviewed up to here: the saved prompts up to and including this one count as reviewed (later ones do not).
@@ -2704,7 +2731,10 @@ The file stays in ComfyUI output: ${run.video.subfolder}\${run.video.filename}` 
     const current = storyRef.current;
     const segments = editedSegments();
     if (!current || !segments) return;
-    const range = rerunAfterSave && current.selectedImageId ? (rerunOverride ?? rerunRange()) : null;
+    // Worked out before saving: saving clears the hand edits these come from.
+    const fullPlan = updateFullAfterSave ? fullUpdatePlan() : null;
+    const full = fullPlan && !fullPlan.problem ? fullPlan : null;
+    const range = !full && rerunAfterSave && current.selectedImageId ? (rerunOverride ?? rerunRange()) : null;
     setPromptSaving(true);
     setError("");
     try {
@@ -2714,7 +2744,11 @@ The file stays in ComfyUI output: ${run.video.subfolder}\${run.video.filename}` 
       setSegmentsDraft(null);
       setDeletedDrafts([]);
       setPromptReviewOpen(false);
-      if (range) {
+      if (full) {
+        closePictureInPicture();
+        // The take's own seed: the prompt edits make the difference, the rest stays as close to the take as it can.
+        if (await rerenderTake(full.run, full.numbers, false)) router.push(storyPath(storyRef.current || storyId, "video"));
+      } else if (range) {
         // A new take: the one floating from before closes (as with Queue another video).
         closePictureInPicture();
         const queued = await runVideo({
@@ -3896,6 +3930,7 @@ ${text}`)) return;
   const revisions = storyRevisions(story);
   const activeRevisionId =
     story.activeRevisionId || revisions[revisions.length - 1]?.id || "";
+  const latestFull = latestFullTake(story);
 
   return (
     <div
@@ -5675,17 +5710,44 @@ ${text}`)) return;
                     if (!suggested) return null;
                     const range = rerunOverride ?? suggested;
                     const count = editedSegments()?.length || story.segments.length;
+                    const fullPlan = fullUpdatePlan();
+                    const fullOn = Boolean(fullPlan && !fullPlan.problem && updateFullAfterSave);
+                    const fullCheckbox = fullPlan && (
+                      <div className="flex w-full flex-col gap-1 border-b border-line pb-2">
+                        <label className={`flex items-center gap-2 ${fullPlan.problem ? "text-muted" : ""}`}>
+                          <input
+                            type="checkbox"
+                            checked={fullOn}
+                            disabled={Boolean(fullPlan.problem)}
+                            onChange={(event) => setUpdateFullAfterSave(event.target.checked)}
+                          />
+                          Update the Latest FULL take instead: re-render segment{fullPlan.numbers.length === 1 ? "" : "s"}{" "}
+                          {fullPlan.numbers.join(", ")} in it
+                        </label>
+                        <span className="text-xs text-muted">
+                          {fullPlan.problem
+                            ? `Not possible for the take of ${new Date(fullPlan.run.createdAt).toLocaleString()}: ${fullPlan.problem}`
+                            : `Take of ${new Date(fullPlan.run.createdAt).toLocaleString()} (${engineInfo(fullPlan.run.engine).short} · FULL · seed ${fullPlan.run.seed}). Its own settings and seed; every other segment is reused. The result becomes the Latest FULL. Opens the Video step.`}
+                        </span>
+                      </div>
+                    );
                     return story.selectedImageId ? (
                       <div className="flex flex-wrap items-center gap-2 text-sm text-foreground">
-                        <label className="flex items-center gap-2">
-                          <input type="checkbox" checked={rerunAfterSave} onChange={(event) => setRerunAfterSave(event.target.checked)} />
+                        {fullCheckbox}
+                        <label className={`flex items-center gap-2 ${fullOn ? "text-muted" : ""}`}>
+                          <input
+                            type="checkbox"
+                            checked={rerunAfterSave && !fullOn}
+                            disabled={fullOn}
+                            onChange={(event) => setRerunAfterSave(event.target.checked)}
+                          />
                           Re-run video for segments
                         </label>
                         <SegmentRangeInput
                           from={range.from}
                           to={range.to}
                           count={count}
-                          disabled={!rerunAfterSave}
+                          disabled={!rerunAfterSave || fullOn}
                           onCommit={(next) => setRerunOverride(next.from === suggested.from && next.to === suggested.to ? null : next)}
                         />
                         <span>after saving</span>
@@ -6549,7 +6611,10 @@ ${text}`)) return;
                                 (a, b) => (b.rating || 0) - (a.rating || 0) || b.createdAt.localeCompare(a.createdAt),
                               )
                             : story.videos
-                          ).map((run) => {
+                          )
+                            // The Latest FULL take is pinned on top, whatever the sort.
+                            .sort((a, b) => Number(b.id === latestFull?.id) - Number(a.id === latestFull?.id))
+                            .map((run) => {
                             // The clock starts when the run starts running, not while it waits in ComfyUI's queue (older runs
                             // without runningSince count from when they were queued).
                             const started = run.runningSince ? Date.parse(run.runningSince) : run.status === "queued" ? null : Date.parse(run.createdAt);
@@ -6751,6 +6816,25 @@ ${text}`)) return;
                                     <span className="inline-block w-3 text-muted">{collapsed ? "▸" : "▾"}</span>
                                     {engineInfo(run.engine).short} · {run.devMode ? "DEV" : v2Run || fastRun ? "FULL" : "Final"}
                                   </button>
+                                  {run.id === latestFull?.id ? (
+                                    <span
+                                      title="The FULL take segment updates go into (Prompts › Review & save). The newest whole FULL take, or the one you made Latest FULL; pinned on top."
+                                      className="rounded-full border border-emerald-400/60 bg-emerald-400/10 px-2.5 py-0.5 font-medium text-emerald-200"
+                                    >
+                                      Latest FULL
+                                    </span>
+                                  ) : (
+                                    isWholeFullTake(run) && (
+                                      <button
+                                        type="button"
+                                        onClick={() => patchStory({ fullTakeMark: { runId: run.id, at: new Date().toISOString() } })}
+                                        title="Make this take the Latest FULL (pinned on top; Prompts › Review & save updates its segments). A FULL take that finishes later takes over again."
+                                        className="rounded-full border border-line px-2.5 py-0.5 text-muted hover:text-foreground"
+                                      >
+                                        Make Latest FULL
+                                      </button>
+                                    )
+                                  )}
                                   <span
                                     className={
                                       run.status === "done"
