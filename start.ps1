@@ -7,6 +7,20 @@ Set-Location -Path $PSScriptRoot
 
 $Port = 38217
 
+# Window title = project folder name. npm and Next.js rename the console while they run
+# (process.title), so a background thread in this process puts the title back every second.
+$WindowTitle = "$(Split-Path -Leaf $PSScriptRoot) :$Port"
+$Host.UI.RawUI.WindowTitle = $WindowTitle
+$titleKeeper = [powershell]::Create()
+[void]$titleKeeper.AddScript({
+  param($t)
+  while ($true) {
+    try { if ([Console]::Title -ne $t) { [Console]::Title = $t } } catch {}
+    Start-Sleep -Seconds 1
+  }
+}).AddArgument($WindowTitle)
+[void]$titleKeeper.BeginInvoke()
+
 function Get-PortPids([int]$ListenPort) {
   $pids = @()
   try {
