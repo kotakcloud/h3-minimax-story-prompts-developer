@@ -22,11 +22,13 @@ function asParts(data: unknown): Part[] {
   });
 }
 
-// The words of a frame's spoken lines in order, without punctuation (a line cut in two may gain or lose a comma or
+// The words of a frame's spoken lines in order, without punctuation (a line cut in two may gain or lose a comma, a dash or
 // dots at the cut).
 function spokenWords(lines: string[]): string[] {
   return lines
     .join(" ")
+    // A dash or ellipsis between two words is a natural cut point ("बुद्धि—आचार्य"): count it as a space.
+    .replace(/[—–…]/g, " ")
     .split(/\s+/)
     .map((word) => word.replace(/[\p{P}\p{S}]/gu, ""))
     .filter(Boolean);
