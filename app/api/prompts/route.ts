@@ -163,7 +163,7 @@ async function handlePost(request: Request) {
         title: frame.title?.trim() || `Frame ${index + 1}`,
         summary: frame.summary?.trim() || "",
         // Long dialogue lengthens the frame, also when it was edited after the breakdown.
-        duration: fitDuration(clampDuration(frame.duration), frame.summary || ""),
+        duration: fitDuration(clampDuration(frame.duration), frame.summary || "", undefined, body.narrationOutside === true),
         ...(frame.panel ? { panel: Math.round(Number(frame.panel)) } : {}),
         ...(frame.join === "cut" || frame.join === "continuous" ? { join: frame.join } : {}),
         // The owner's camera choice, as the words the AI gets.

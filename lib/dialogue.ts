@@ -74,8 +74,29 @@ export function missingLines(summary: string, prompt: string): string[] {
 }
 
 // A frame's length, raised so the lines in its summary fit (the clip limit still applies).
-export function fitDuration(duration: number, summary: string, max = MAX_CLIP_SECONDS): number {
-  return Math.min(max, Math.max(duration, Math.min(max, clipSecondsForWords(quotedWords(summary)))));
+export function fitDuration(duration: number, summary: string, max = MAX_CLIP_SECONDS, narrationOutside = false): number {
+  return Math.min(max, Math.max(duration, Math.min(max, frameSecondsNeeded(summary, narrationOutside))));
+}
+
+// Narration added outside the video (a TTS track) is not spoken by H3, so it needs only its reading time and a short
+// breath, not H3's late start and end margin. Sizing it like H3 speech made the clips feel slow (owner, 2026-12-08).
+const NARRATION_WORDS_PER_SECOND = 2.6;
+const NARRATION_GAP_SECONDS = 1;
+const NARRATOR_LEAD = /narrat|voice[- ]?over|\bV\.?O\b|sutradhar|सूत्रधार/i;
+
+// The clip length a frame's quoted lines need. With the narration outside, a line led by "Narrator …" takes only its
+// reading time; the other lines keep H3's speech timing.
+export function frameSecondsNeeded(summary: string, narrationOutside = false): number {
+  if (!narrationOutside) return clipSecondsForWords(quotedWords(summary));
+  let spoken = 0;
+  let narrated = 0;
+  for (const line of leadQuotedLines(summary)) {
+    if (NARRATOR_LEAD.test(line.lead)) narrated += wordCount(line.text);
+    else spoken += wordCount(line.text);
+  }
+  const speech = spoken > 0 ? spoken / WORDS_PER_SECOND + SILENCE_SECONDS : 0;
+  const narration = narrated > 0 ? narrated / NARRATION_WORDS_PER_SECOND + NARRATION_GAP_SECONDS : 0;
+  return Math.ceil(speech + narration);
 }
 
 // The clip length spoken words need, silence included.

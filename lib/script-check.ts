@@ -1,4 +1,4 @@
-import { MAX_CLIP_SECONDS, clipSecondsForWords, isTight, leadQuotedLines, parseDialogue, quotedWords, speakerProblems } from "./dialogue";
+import { MAX_CLIP_SECONDS, frameSecondsNeeded, isTight, leadQuotedLines, parseDialogue, speakerProblems } from "./dialogue";
 import type { Story } from "./types";
 
 // Script-line check (no AI, no GPU): the approved frames are the script. Every line quoted in a frame's summary must be
@@ -92,7 +92,7 @@ export function scriptCheck(story: Story): { issues: ScriptIssue[]; lines: numbe
     if (isTight(segment)) issues.push({ segment: n, kind: "too-short", hard: false, text: `${segment.duration} s is too short for its lines (cut-off risk)` });
     // The owner's 12 s rule: a longer segment, or a frame whose lines (narration included: it plays over the clip) need
     // more than 12 s, is split into two segments (/api/frames/split, then prompts with only = the new frame ids).
-    const needed = frame ? clipSecondsForWords(quotedWords(frame.summary || "")) : 0;
+    const needed = frame ? frameSecondsNeeded(frame.summary || "", story.narrationOutside) : 0;
     if (segment.duration > MAX_CLIP_SECONDS)
       issues.push({ segment: n, kind: "too-long", hard: true, text: `${segment.duration} s is over the ${MAX_CLIP_SECONDS} s limit: split this frame into two segments` });
     else if (needed > MAX_CLIP_SECONDS)
