@@ -10,10 +10,11 @@ import { setProjectProduction } from "./project-store";
 import { brandingFile, publishedFile, publishPartFile, publishVideo } from "./publish";
 import { hardFailures } from "./review";
 import { readAllStories, readStory, updateStory } from "./story-store";
+import { latestFullTake } from "./video-run";
 import type { Production, ProductionChapter, ProductionJoin, Project, Story, VideoFinish, VideoRun } from "./types";
 
 // A production: a long video made of a project's stories as chapters, in order. Each chapter has a final take (picked,
-// else the best-rated, else the newest finished one); "finish" gives every final the same finish size, "join" plays the
+// else the Latest FULL take, else the best-rated, else the newest finished one); "finish" gives every final the same finish size, "join" plays the
 // finals one after another into one video (with YouTube chapter times), "publish" adds the channel's intro and outro.
 
 type Size = NonNullable<Production["finishSize"]>;
@@ -49,11 +50,13 @@ export function defaultChapters(stories: Story[]): ProductionChapter[] {
 
 const quality = (run: VideoRun) => (run.ultraFast ? "ultra" : run.devPlus ? "DEV+" : run.devMode ? "DEV" : run.twoPass ? `FULL 2-pass` : "FULL");
 
-// The take that is the chapter's final: the one picked, else among takes of the whole story (not a re-render of a few
-// segments) the best-rated, then one with a finished finish, then the newest.
+// The take that is the chapter's final: the one picked, else the story's Latest FULL take, else among takes of the whole
+// story the best-rated, then one with a finished finish, then the newest.
 export function chapterTake(story: Story, chapter: ProductionChapter): VideoRun | undefined {
   const done = story.videos.filter((run) => run.status === "done" && run.video);
   if (chapter.runId) return done.find((run) => run.id === chapter.runId);
+  const latestFull = latestFullTake(story);
+  if (latestFull) return latestFull;
   const whole = done.filter((run) => (run.firstSegment || 1) === 1 && run.segmentCount >= Math.max(1, run.totalSegments || story.segments.length));
   const finished = (run: VideoRun) => (run.finish?.status === "done" && run.finish.video) || run.finish?.previous?.video ? 1 : 0;
   return (whole.length ? whole : done).sort(

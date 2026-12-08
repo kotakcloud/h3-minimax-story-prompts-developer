@@ -526,7 +526,7 @@ export type Project = {
 export const DEFAULT_PROJECT_ID = "unknown";
 
 // One chapter of a production: a story, its YouTube chapter title, and the take that is its final (missing = the
-// best-rated, else newest finished take).
+// Latest FULL take, else best-rated, else newest finished take).
 export type ProductionChapter = { storyId: string; title?: string; runId?: string };
 export type ProductionJoin = {
   id: string;

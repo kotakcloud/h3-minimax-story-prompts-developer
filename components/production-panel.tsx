@@ -249,8 +249,8 @@ export function ProductionPanel({ projectId, projectName }: { projectId: string;
         </table>
       </div>
       <p className="text-xs text-muted">
-        {rows.length} chapters · ~{clock(total)} · {ready}/{rows.length} ready. Pick each chapter&apos;s final take; &ldquo;auto&rdquo; = the best-rated take of the
-        whole story, then one with a finish, then the newest. Open hard review notes block the join.
+        {rows.length} chapters · ~{clock(total)} · {ready}/{rows.length} ready. Pick each chapter&apos;s final take; &ldquo;auto&rdquo; = the story&apos;s Latest FULL take, else
+        the best-rated take of the whole story, then one with a finish, then the newest. Open hard review notes block the join.
       </p>
 
       <div className="flex flex-wrap items-center gap-3">

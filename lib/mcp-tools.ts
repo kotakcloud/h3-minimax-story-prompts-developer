@@ -1307,7 +1307,7 @@ export function h3Tools(api: Api): McpTool[] {
         "A long video made of a project's stories as chapters (e.g. a 12-chapter YouTube video). action:",
         "status (default; one line per chapter: final take, length, open notes, finish state, what blocks it) |",
         "set {title?, folder? (production folder, joins are copied to its video\\), finishSize? 720p|1080p-vsr|1080p|1440p|\"\",",
-        "chapters?: [{storyId, title? (YouTube chapter name), runId? (the final take; default best-rated, else newest)}]} |",
+        "chapters?: [{storyId, title? (YouTube chapter name), runId? (the final take; default the Latest FULL take, else best-rated, else newest)}]} |",
         "finish (queues finishSize for every chapter final lacking it; follow with status) |",
         "join {joinId?, allowUnready?} (all finals into one video + YouTube chapter times) |",
         "music (lists the background music library) | set {bgm: {sections: [{chapter, track, tempo?}], lufs?}} then",
