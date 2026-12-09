@@ -252,6 +252,14 @@ now, because a run takes a single reference image.
     timing; *Write with AI* writes lines into the gaps between the characters' own lines (for prompts without a
     narrator; language box + an optional note); *+ Line* by hand. Each line has a segment and the seconds after that
     segment starts. Edit freely, then *Save lines*; a line whose text changed shows *out of date*.
+  - **Copy in English letters** (by *Save lines*, shown when a line is in Hindi or another Indian script): the same
+    words written in English letters, Hinglish style ("मैं हूं कालू भूत!" -> "Main hoon Kalu Bhoot!"), **not** a
+    translation. One narration line per line, copied to the clipboard and shown in a box below (*Copy again*, *Hide*;
+    click the box to select it if the browser refused the copy). Rule-based in the browser (`lib/romanize.ts`, no AI
+    call, free): silent "a" dropped (kamla, samajhna), long vowels doubled only in short words (bhoot, baat, but Kalu,
+    pani), a few common words fixed (nahi, yeh, woh, maa); sentence starts and the story's character names get capitals;
+    English words, numbers and punctuation stay as they are, । becomes a full stop. Gujarati, Bengali, Punjabi and
+    southern scripts work too, a little rougher. Shows the saved and unsaved text alike.
   - **Make prompts without narrator** (shown while the active prompt set still has narrator lines): a new active prompt
     set with the narrator's lines taken out (visuals, camera and other speakers word for word; "During the voiceover,"
     framing removed; the soundscape says no speech when none is left). Spots it could not clean are listed. Review it

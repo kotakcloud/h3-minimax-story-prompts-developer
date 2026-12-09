@@ -2,8 +2,10 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import { NarrationReview } from "@/components/narration-review";
+import { copyText } from "@/lib/browser-safe";
 import type { NarrationReviewNote } from "@/lib/narration-review";
 import { takeName } from "@/lib/review";
+import { hasIndicScript, romanize } from "@/lib/romanize";
 import type { Story } from "@/lib/types";
 
 // Narration (Video step): the narrator as a separate voice-over track. Lines come from the narrator's lines in the
@@ -74,6 +76,8 @@ export function NarrationPanel({
   const [translateNote, setTranslateNote] = useState("");
   const [addingVoice, setAddingVoice] = useState(false);
   const [mixTake, setMixTake] = useState("");
+  // The lines in English letters (romanised Hinglish), shown after "Copy in English letters".
+  const [english, setEnglish] = useState<string | null>(null);
   const base = `/api/stories/${story.id}/narration`;
   const takes = story.videos.filter((run) => run.status === "done" && run.video && run.durations?.length);
 
@@ -174,6 +178,19 @@ export function NarrationPanel({
   const chosenTake = mixTake || narration?.mixes[0]?.runId || "";
   const mix = narration?.mixes.find((item) => item.runId === chosenTake);
   const fileUrl = (query: Record<string, string>) => `/api/narration/file?${new URLSearchParams(query)}`;
+  const nativeScript = lines.some((line) => hasIndicScript(line.text));
+
+  // The same words in English letters, one narration line per line (no AI: lib/romanize.ts), copied and shown.
+  async function copyEnglish() {
+    const text = lines.map((line) => romanize(line.text, story.characters.map((character) => character.name))).join("\n");
+    setEnglish(text);
+    try {
+      await copyText(text);
+      setNote(`Copied ${lines.length} line${lines.length === 1 ? "" : "s"} in English letters.`);
+    } catch {
+      setNote("Copy was refused by the browser: select the text below and copy it.");
+    }
+  }
 
   return (
     <div className="mb-6 rounded-2xl border border-line bg-card px-4 py-2.5">
@@ -463,6 +480,16 @@ export function NarrationPanel({
                     Speak all {lines.length} again
                   </button>
                 )}
+                {nativeScript && (
+                  <button
+                    type="button"
+                    className={button}
+                    title="The same words in English letters (Hinglish, not a translation), one line per narration line, copied to the clipboard"
+                    onClick={() => void copyEnglish()}
+                  >
+                    Copy in English letters
+                  </button>
+                )}
                 {!narration!.voiceId && <span className="text-amber-300">Pick a narrator voice to speak the lines.</span>}
                 <span className="ml-auto flex items-center gap-2" title="When, what and in which tone to speak, with each line's max seconds: give it to any AI tool or person with TTS">
                   <span className="text-muted">Narration script</span>
@@ -474,6 +501,21 @@ export function NarrationPanel({
                   </button>
                 </span>
               </div>
+
+              {english !== null && (
+                <div className="space-y-1">
+                  <div className="flex items-center gap-2">
+                    <span className="text-muted">In English letters (transliterated, not translated; edit the lines above to change it)</span>
+                    <button type="button" className={`${button} ml-auto`} onClick={() => void copyEnglish()}>
+                      Copy again
+                    </button>
+                    <button type="button" className={button} onClick={() => setEnglish(null)}>
+                      Hide
+                    </button>
+                  </div>
+                  <textarea readOnly className={`${input} w-full`} rows={Math.min(12, Math.max(2, lines.length))} value={english} onFocus={(event) => event.target.select()} />
+                </div>
+              )}
 
               {/* Mix onto a take */}
               <div className="space-y-2 border-t border-line pt-3">
