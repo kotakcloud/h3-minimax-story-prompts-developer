@@ -98,7 +98,12 @@ export type StoryLocation = {
   name: string;
   description: string;
   generated: boolean;
+  // Pictures of the place (Image tab), stored in the story's ComfyUI folder; view = the camera view, e.g. master,
+  // reverse. They show in the Prompts tab's picture picker; the AI steps never get them.
+  images?: LocationImage[];
 };
+
+export type LocationImage = { filename: string; subfolder: string; type: string; view?: string; originalName?: string };
 
 // An object that recurs and must look the same in every segment (a magic watch, a gift box). P1, P2…
 export type StoryProp = {

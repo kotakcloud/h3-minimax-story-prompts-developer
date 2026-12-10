@@ -17,6 +17,8 @@ import { closePictureInPicture, VideoPlayer } from "@/components/video-player";
 import { Finish2k, startFinish } from "@/components/finish-2k";
 import { TakePicker, type PickedTake } from "@/components/take-picker";
 import { GridScenePicker } from "@/components/grid-scene-picker";
+import { LocationPictures, locationImageSrc } from "@/components/location-pictures";
+import { SegmentPicturePicker, type PictureChoice, type PictureGroup } from "@/components/segment-picture-picker";
 import { aspectNumber } from "@/lib/scene-join";
 import { framesFromAnalysis } from "@/lib/beats";
 import { applyLineDurations, applyLineTexts, dialogueText, parseDialogue, timingComment, timingFixes, type LineDuration, type LineText } from "@/lib/dialogue";
@@ -34,7 +36,7 @@ import { Money } from "@/components/money";
 import { formatInr } from "@/lib/money";
 import type { StoryCost } from "@/lib/story-cost";
 import { nearestAspectRatio, panelPosition, selectedGrid } from "@/lib/grid";
-import { allLocations, frameLocationId, hasManyLocations, placesOf } from "@/lib/locations";
+import { allLocations, frameLocationId, hasManyLocations, keepPictures, placesOf } from "@/lib/locations";
 import { FAST_ENGINE_STEPS, MAIN_ENGINES, ULTRA_STEPS, VIDEO_ENGINES, engineInfo, fastStorySize, isFastEngine, twoPassSizes } from "@/lib/engines";
 import { UpdateCommentDialog } from "@/components/update-comment-dialog";
 import { SegmentStudio, chosenTake, segmentTakes, takeLabel, type SegmentTake } from "@/components/segment-studio";
@@ -82,6 +84,7 @@ import type {
   Story,
   StoryLocation,
   StoryProp,
+  LocationImage,
   StoryStep,
   StoryAnalysis,
   StorySummary,
@@ -339,6 +342,55 @@ function imageSlides(image: ReferenceImage): Slide[] {
   ];
 }
 
+// The pictures a segment can start from (Prompts tab picker): its own place's pictures first, then the storyboard
+// panels, the reference images, the other places' pictures and other segments' own pictures.
+function pictureGroups(story: Story, segmentId: string): PictureGroup[] {
+  const places = allLocations(story);
+  const frame = story.frames.find((item) => item.id === segmentId);
+  const hereId = frameLocationId(story, frame?.location);
+  const placePictures = (place: (typeof places)[number]) =>
+    (place.images ?? []).map((image) => ({ ...image, label: `${place.id} · ${place.name || "unnamed"}${image.view ? ` · ${image.view}` : ""}` }));
+  const here = places.find((place) => place.id === hereId);
+  const panels: PictureChoice[] = [];
+  const references: PictureChoice[] = [];
+  story.referenceImages.forEach((image, index) => {
+    const name = image.originalName || `Reference image ${index + 1}`;
+    references.push({ filename: image.filename, subfolder: image.subfolder, type: image.type, label: image.grid ? `Storyboard (${name})` : name });
+    (image.grid?.panels ?? []).forEach((panel, at) => panels.push({ ...panel, label: `Panel ${at + 1}${story.referenceImages.length > 1 ? ` of ${name}` : ""}` }));
+  });
+  const seen = new Set<string>();
+  const others: PictureChoice[] = [];
+  for (const [id, image] of Object.entries(story.segmentImages || {})) {
+    const key = `${image.subfolder}/${image.filename}`;
+    if (id === segmentId || seen.has(key)) continue;
+    seen.add(key);
+    const number = story.segments.findIndex((segment) => segment.id === id) + 1;
+    others.push({ filename: image.filename, subfolder: image.subfolder, type: image.type, label: `${number ? `Segment ${number}: ` : ""}${image.originalName || "own picture"}` });
+  }
+  return [
+    ...(here ? [{ title: `This segment's place: ${here.id} · ${here.name || "unnamed"}`, pictures: placePictures(here) }] : []),
+    { title: "Storyboard panels", pictures: panels },
+    { title: "Reference images", pictures: references },
+    { title: "Other places", pictures: places.filter((place) => place.id !== hereId).flatMap(placePictures) },
+    { title: "Other segments' pictures", pictures: others },
+  ];
+}
+
+// Cast step: a place's pictures (added on the Image tab), small, with a link there.
+function PlaceThumbs({ images, onOpen }: { images?: LocationImage[]; onOpen: () => void }) {
+  return (
+    <div className="mt-2 flex flex-wrap items-center gap-2">
+      {(images ?? []).map((image, index) => (
+        // eslint-disable-next-line @next/next/no-img-element
+        <img key={`${image.filename}-${index}`} src={locationImageSrc(image)} alt={image.view || "place"} title={image.view || ""} className="h-10 w-16 rounded border border-line object-cover" />
+      ))}
+      <button type="button" onClick={onOpen} className="text-[11px] text-muted underline underline-offset-2 hover:text-foreground">
+        {images?.length ? "Pictures on the Image tab" : "Add pictures on the Image tab"}
+      </button>
+    </div>
+  );
+}
+
 function imageSrc(image: ReferenceImage) {
   const query = new URLSearchParams({
     filename: image.filename,
@@ -511,6 +563,8 @@ export function Workshop({
   const [segmentImageBusy, setSegmentImageBusy] = useState("");
   // Pick from grid: the segment whose picture is being chosen from a storyboard sheet's scenes.
   const [gridPicker, setGridPicker] = useState<{ segmentId: string; number: number } | null>(null);
+  // Prompts tab: choose one of the story's own pictures (place pictures, panels, reference images) for a segment.
+  const [picturePicker, setPicturePicker] = useState<{ segmentId: string; number: number } | null>(null);
   // Other stories of this project, for Continue into (loaded when the Video step opens).
   const [projectStories, setProjectStories] = useState<StorySummary[] | null>(null);
   // Published versions (intro + video + outro) of this story's generations, and the intros and outros set in
@@ -1128,8 +1182,11 @@ export function Workshop({
         ...source,
         title: aiTitle(source, data.title),
         characters: data.characters || [],
-        location: data.location || source.location,
-        moreLocations: data.moreLocations?.length ? data.moreLocations : undefined,
+        // Pictures added on the Image tab stay with their places.
+        ...(() => {
+          const kept = keepPictures(source, data.location || source.location, data.moreLocations || []);
+          return { location: kept.location, moreLocations: kept.moreLocations.length ? kept.moreLocations : undefined };
+        })(),
         props: data.props?.length ? data.props : undefined,
         step: "cast",
       };
@@ -2437,6 +2494,21 @@ The file stays in ComfyUI output: ${run.video.subfolder}\${run.video.filename}` 
   }
   const withoutNoReference = (story: Story, segmentId: string) => (story.noReference || []).filter((id) => id !== segmentId);
 
+  // A picture of one of the story's places (Image tab), uploaded into the story's ComfyUI folder.
+  async function uploadLocationImage(file: File): Promise<LocationImage> {
+    const current = storyRef.current;
+    if (!current) throw new Error("No story.");
+    const png = await toPng(file);
+    const form = new FormData();
+    form.append("storyId", current.id);
+    form.append("image", png.blob, "upload.png");
+    form.append("suffix", `_l${Math.random().toString(36).slice(2, 8)}`);
+    const response = await request("/api/image/upload", { method: "POST", body: form });
+    const data = await response.json();
+    if (!response.ok) throw new Error(data.error || "Upload failed.");
+    return data.image as LocationImage;
+  }
+
   // A picture for one prompt block: uploaded like a reference image and saved with the story right away; the video
   // starts that segment from it. null goes back to its panel or the reference image.
   async function setSegmentImage(segment: PromptSegment, file: File | null, number: number) {
@@ -3400,6 +3472,14 @@ ${text}`)) return;
                                       }}
                                     />
                                   </label>
+                                  <IconButton
+                                    label="Choose from the story's pictures: this segment's place pictures, the storyboard panels, the reference images, other places and other segments' pictures (saved right away)"
+                                    onClick={() => setPicturePicker({ segmentId: segment.id, number: index + 1 })}
+                                    disabled={busyHere}
+                                    className="inline-flex h-7 w-7 items-center justify-center rounded-full border border-line text-muted hover:border-accent hover:text-foreground disabled:opacity-40"
+                                  >
+                                    {Icons.pictures}
+                                  </IconButton>
                                   <IconButton
                                     label="Pick from grid: the scenes of the storyboard sheet are found automatically; the one you click becomes this segment's picture (saved right away)"
                                     onClick={() => setGridPicker({ segmentId: segment.id, number: index + 1 })}
@@ -4507,6 +4587,7 @@ ${text}`)) return;
                     rows={5}
                     className="w-full resize-y bg-transparent text-sm leading-6 text-muted outline-none"
                   />
+                  <PlaceThumbs images={story.location.images} onOpen={() => goTo("image")} />
                 </div>
 
                 <h3 className="mb-2 mt-6 text-xs uppercase tracking-wider text-muted">
@@ -4534,6 +4615,7 @@ ${text}`)) return;
                         rows={4}
                         className="w-full resize-y bg-transparent text-sm leading-6 text-muted outline-none"
                       />
+                      <PlaceThumbs images={location.images} onOpen={() => goTo("image")} />
                     </div>
                   ))}
                 </div>
@@ -4923,6 +5005,13 @@ ${text}`)) return;
                 )}
               </div>
             </div>
+            <LocationPictures
+              location={story.location}
+              moreLocations={story.moreLocations ?? []}
+              upload={uploadLocationImage}
+              onChange={(next) => patchStory(next)}
+              onView={(src, title) => setViewer({ slides: [{ src, title }], index: 0 })}
+            />
           </section>
         )}
 
@@ -7633,6 +7722,25 @@ ${text}`)) return;
           </section>
         )}
       </main>
+      {picturePicker && story && (
+        <SegmentPicturePicker
+          title={`Picture for segment ${picturePicker.number}`}
+          groups={pictureGroups(story, picturePicker.segmentId)}
+          current={story.segmentImages?.[picturePicker.segmentId]}
+          onPick={(picture) => {
+            const latest = storyRef.current || story;
+            patchStory({
+              segmentImages: {
+                ...(latest.segmentImages || {}),
+                [picturePicker.segmentId]: { filename: picture.filename, subfolder: picture.subfolder, type: picture.type, originalName: picture.label },
+              },
+              noReference: withoutNoReference(latest, picturePicker.segmentId),
+            });
+            setPicturePicker(null);
+          }}
+          onClose={() => setPicturePicker(null)}
+        />
+      )}
       {gridPicker && story && (
         <GridScenePicker
           sources={story.referenceImages.map((image) => ({

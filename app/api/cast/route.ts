@@ -2,7 +2,7 @@ import { NextResponse } from "next/server";
 import { chatJson } from "@/lib/openrouter";
 import { parseModelChain } from "@/lib/models";
 import { analysisBlock, readPrompt } from "@/lib/prompts";
-import { cleanMoreLocations, cleanProps } from "@/lib/locations";
+import { cleanMoreLocations, cleanProps, locationForAi } from "@/lib/locations";
 import type { Character, StoryLocation, StoryProp } from "@/lib/types";
 import { withOtherTool } from "@/lib/other-ai";
 
@@ -83,9 +83,9 @@ async function handlePost(request: Request) {
     if (comment) {
       const previous = {
         characters: Array.isArray(body.previous?.characters) ? body.previous.characters : [],
-        location: body.previous?.location || null,
+        location: body.previous?.location ? locationForAi(body.previous.location) : null,
         // in the same JSON shape the system prompt asks for, so a revision keeps them
-        more_locations: Array.isArray(body.previous?.moreLocations) ? body.previous.moreLocations : [],
+        more_locations: Array.isArray(body.previous?.moreLocations) ? body.previous.moreLocations.map(locationForAi) : [],
         props: Array.isArray(body.previous?.props) ? body.previous.props : [],
       };
       parts.push(

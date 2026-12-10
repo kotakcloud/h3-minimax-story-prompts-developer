@@ -4,7 +4,7 @@ import { parseModelChain } from "@/lib/models";
 import { clampDuration } from "@/lib/parse";
 import { MAX_FRAME_SECONDS, fitDuration } from "@/lib/dialogue";
 import { analysisBlock, readPromptWithFormats } from "@/lib/prompts";
-import { frameLocationId, hasManyLocations, locationsBlock, propsBlock, withPlaceCuts, type Places } from "@/lib/locations";
+import { locationForAi, frameLocationId, hasManyLocations, locationsBlock, propsBlock, withPlaceCuts, type Places } from "@/lib/locations";
 import type { BreakdownResult, Character, Frame, StoryLocation, StoryProp } from "@/lib/types";
 import { withOtherTool } from "@/lib/other-ai";
 
@@ -88,7 +88,7 @@ async function handlePost(request: Request) {
       parts.push("", `CHARACTERS (locked):\n${JSON.stringify(characters, null, 2)}`);
     }
     if (body.location?.description?.trim()) {
-      parts.push("", `LOCATION:\n${JSON.stringify(body.location, null, 2)}`);
+      parts.push("", `LOCATION:\n${JSON.stringify(locationForAi(body.location), null, 2)}`);
     }
     const places: Places = { location: body.location, moreLocations: body.moreLocations, props: body.props };
     for (const block of [locationsBlock(places), propsBlock(places)]) if (block) parts.push("", block);

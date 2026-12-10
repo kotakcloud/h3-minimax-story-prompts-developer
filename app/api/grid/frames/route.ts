@@ -4,7 +4,7 @@ import { parseModelChain } from "@/lib/models";
 import { chatJson } from "@/lib/openrouter";
 import { MAX_FRAME_SECONDS, fitDuration } from "@/lib/dialogue";
 import { analysisBlock, readPrompt } from "@/lib/prompts";
-import { frameLocationId, hasManyLocations, locationsBlock, propsBlock, withPlaceCuts, type Places } from "@/lib/locations";
+import { locationForAi, frameLocationId, hasManyLocations, locationsBlock, propsBlock, withPlaceCuts, type Places } from "@/lib/locations";
 import type { Character, Frame, StoryLocation, StoryProp } from "@/lib/types";
 import { withOtherTool } from "@/lib/other-ai";
 
@@ -68,7 +68,7 @@ async function handlePost(request: Request) {
       "",
       `CHARACTER LOCK:\n${JSON.stringify(body.characters || [], null, 2)}`,
       "",
-      `LOCATION:\n${JSON.stringify(body.location || {}, null, 2)}`,
+      `LOCATION:\n${JSON.stringify(locationForAi(body.location), null, 2)}`,
       ...extra,
       ...(analysis ? ["", `STORY ANALYSIS:\n${analysis}`] : []),
     ].join("\n");

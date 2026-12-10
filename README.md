@@ -698,6 +698,17 @@ With props, the frames and prompts name a visible prop with its exact name and l
 Stories with one location and no props send exactly what they sent before. Over MCP: `h3_update_story` with
 `moreLocations` / `props` / `frames[].location`, and `h3_run_step cast` returns them.
 
+### Location pictures (Image tab)
+
+Under the reference image, **Location pictures** lists the story's places (L1 and the Cast step's more locations).
+**+ Add pictures** uploads one or more pictures of a place (stored in the story's ComfyUI folder); the box under each
+names its view (master, reverse, left45…; the first picture of a place is "master", and a file named like a view
+gets that view). ✕ removes a picture. **New location** with a name and **Add with pictures** makes a new place (L2,
+L3…) from pictures; describe it on the Cast step so frames and prompts know it. The Cast cards show each place's
+pictures small. Pictures are kept when Cast runs again (matched by place name), and the AI steps never get them:
+they are for the Prompts tab's picture picker. Over MCP: `h3_location_pictures` (add files with views, remove,
+`create` a new place).
+
 ### Camera for a frame
 
 Under each frame's text, **Camera** has two lists, both starting on *Let the AI choose*:
@@ -741,6 +752,12 @@ thumbnail then has an amber border, and every video render starts that segment f
 reference image (`segmentImages`: segment id → the uploaded image). The ↩ button under it removes it again. It works
 with Veda Turbo, Singularity Veda, Sage SLA and Story V2; the long take refuses a render that has one. The video keeps
 the reference image's aspect ratio, so use a picture of the same shape.
+
+The stacked-pictures button, **Choose from the story's pictures**, opens a picker with the pictures the story already
+has: this segment's place pictures first (from the Image tab's Location pictures), then the storyboard panels, the
+reference images, the other places' pictures and other segments' own pictures. Click one and it becomes the segment's
+picture at once (nothing is uploaded again; amber border, ↩ removes it). Over MCP: `h3_segment_picture` with picture
+`L2` / `L2:reverse` / `panel:3` / `ref:2` / `none`.
 
 The grid button under it, **Pick from grid**, takes the segment's picture from a storyboard sheet instead. A dialog
 opens on the story's selected reference image (any of its reference images can be chosen) and finds the scenes by

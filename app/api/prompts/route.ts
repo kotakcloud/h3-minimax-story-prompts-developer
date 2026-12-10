@@ -21,7 +21,7 @@ import {
 } from "@/lib/prompts";
 import { isFreshShot, storyboardInstructions, type GridFeed } from "@/lib/grid";
 import { cameraInstruction, cameraMisses, cameraRequirement } from "@/lib/camera";
-import { allLocations, frameLocation, frameLocationId, hasManyLocations, propsBlock, withPlaceCuts, type Places } from "@/lib/locations";
+import { locationForAi, allLocations, frameLocation, frameLocationId, hasManyLocations, propsBlock, withPlaceCuts, type Places } from "@/lib/locations";
 import type { BreakdownResult, PromptSegment, StoryLocation, StoryProp } from "@/lib/types";
 import { withOtherTool } from "@/lib/other-ai";
 import { readAppSettings } from "@/lib/app-settings";
@@ -173,7 +173,7 @@ async function handlePost(request: Request) {
           )}`,
           ...(props ? ["", props] : []),
         ]
-      : [`LOCATION (shown in <Picture 1>):\n${JSON.stringify(body.location || {}, null, 2)}`, ...(props ? ["", props] : [])];
+      : [`LOCATION (shown in <Picture 1>):\n${JSON.stringify(locationForAi(body.location), null, 2)}`, ...(props ? ["", props] : [])];
     const breakdown: BreakdownResult = {
       title: body.title?.trim() || "Untitled story",
       characters: Array.isArray(body.characters) ? body.characters : [],

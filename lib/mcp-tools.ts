@@ -7,10 +7,10 @@
 import { framesFromAnalysis } from "@/lib/beats";
 import { newId } from "@/lib/browser-safe";
 import { selectedGrid } from "@/lib/grid";
-import { placesOf } from "@/lib/locations";
+import { allLocations, keepPictures, placesOf } from "@/lib/locations";
 import type { McpTool } from "@/lib/mcp";
 import { str } from "@/lib/mcp";
-import { IMAGE_ASPECT_RATIOS } from "@/lib/types";
+import { IMAGE_ASPECT_RATIOS, type LocationImage, type StoryLocation } from "@/lib/types";
 import { stepModel } from "@/lib/models";
 import { shortTakes, shortsInput, type ShortCut } from "@/lib/shorts";
 import { hardFailures, reviewReport, reviewRound, reviewTakes } from "@/lib/review";
@@ -365,8 +365,10 @@ export function h3Tools(api: Api): McpTool[] {
         {
           title: aiTitle(story, data.title),
           characters: data.characters || [],
-          location: data.location || story.location,
-          moreLocations: data.moreLocations?.length ? data.moreLocations : undefined,
+          ...(() => {
+            const kept = keepPictures(story, data.location || story.location, data.moreLocations || []);
+            return { location: kept.location, moreLocations: kept.moreLocations.length ? kept.moreLocations : undefined };
+          })(),
           props: data.props?.length ? data.props : undefined,
           step: "cast",
         },
@@ -808,6 +810,91 @@ export function h3Tools(api: Api): McpTool[] {
     const runId = str(args, "runId");
     if (!runId) return { segments, next: `h3_rerender_segments {id, runId, segments:"${segments.join(",")}"}` };
     return { segments, rerender: await rerenderSegments({ id: story.id, runId, segments: segments.join(","), ...(typeof args.seed === "number" ? { seed: args.seed } : {}) }) };
+  }
+
+  // Pictures of the story's places (the Image tab's Location pictures): add PNGs to a place (L1 = main location,
+  // L2… = more locations), name their views, remove some, or make a new place from them.
+  async function locationPictures(args: Record<string, unknown>) {
+    const story = await getStory(str(args, "id", true));
+    const create = str(args, "create");
+    const key = create ? "" : (str(args, "location") || "L1").toUpperCase();
+    const more = [...(story.moreLocations ?? [])];
+    let place: StoryLocation;
+    if (create) place = { id: `L${more.length + 2}`, name: create, description: str(args, "description"), generated: false };
+    else if (key === "L1") place = story.location;
+    else {
+      const at = Number(key.slice(1)) - 2;
+      if (!/^L\d+$/.test(key) || !more[at]) throw new Error(`No location ${key}: the story has L1${more.map((_, i) => `, L${i + 2}`).join("")} (create: "<name>" makes a new one).`);
+      place = more[at];
+    }
+    const remove = new Set(Array.isArray(args.remove) ? (args.remove as string[]).map(String) : []);
+    const images: LocationImage[] = (place.images ?? []).filter((image) => !remove.has(image.filename));
+    const files = Array.isArray(args.files) ? (args.files as string[]).map(String) : [];
+    const views = Array.isArray(args.views) ? (args.views as string[]).map(String) : [];
+    for (const [index, file] of files.entries()) {
+      const bytes = fs.readFileSync(file);
+      if (!pngSize(bytes)) throw new Error(`${file} is not a PNG (convert it first).`);
+      const form = new FormData();
+      form.append("storyId", story.id);
+      form.append("image", new Blob([new Uint8Array(bytes)], { type: "image/png" }), "upload.png");
+      form.append("suffix", `_l${Math.random().toString(36).slice(2, 8)}`);
+      const { image } = (await api("/api/image/upload", { form, storyId: story.id, step: "image" })) as { image: LocationImage };
+      const view = views[index] || (images.length === 0 ? "master" : "");
+      images.push({ ...image, originalName: path.basename(file), ...(view ? { view } : {}) });
+    }
+    const next: StoryLocation = { ...place, images: images.length ? images : undefined };
+    const latest = await getStory(story.id);
+    const patch = create
+      ? { moreLocations: [...(latest.moreLocations ?? []), next] }
+      : key === "L1"
+        ? { location: { ...latest.location, images: next.images } }
+        : { moreLocations: (latest.moreLocations ?? []).map((item, at) => (at === Number(key.slice(1)) - 2 ? { ...item, images: next.images } : item)) };
+    const saved = await save(latest, patch, "image");
+    return {
+      locations: allLocations(saved).map(({ id, name, images: pictures }) => ({ id, name, pictures: (pictures ?? []).map((image) => ({ filename: image.filename, view: image.view })) })),
+      next: "h3_segment_picture {id, segment, picture: \"L2:reverse\"} makes a segment start from one of them.",
+    };
+  }
+
+  // A segment's picture from the story's own pictures (the Prompts tab's picture picker): "L2" / "L2:<view>" (a place's
+  // picture), "panel:3", "ref:2" (reference image 2), or "none" to go back to its panel / the reference image.
+  async function segmentPicture(args: Record<string, unknown>) {
+    const story = await getStory(str(args, "id", true));
+    const which = str(args, "segment", true);
+    const index = /^\d+$/.test(which) ? Number(which) - 1 : story.segments.findIndex((segment) => segment.id === which);
+    const segment = story.segments[index];
+    if (!segment) throw new Error(`No segment ${which} (1-${story.segments.length} or a segment id).`);
+    const pick = str(args, "picture", true).trim();
+    const images = { ...(story.segmentImages || {}) };
+    if (pick === "none") {
+      delete images[segment.id];
+      await save(await getStory(story.id), { segmentImages: images }, "prompts");
+      return { segment: index + 1, picture: "its panel / the reference image" };
+    }
+    let chosen: { filename: string; subfolder: string; type: string; originalName: string } | null = null;
+    const place = /^(L\d+)(?::(.+))?$/i.exec(pick);
+    const panel = /^panel:(\d+)$/i.exec(pick);
+    const ref = /^ref:(\d+)$/i.exec(pick);
+    if (place) {
+      const found = allLocations(story).find((item) => item.id === place[1].toUpperCase());
+      const list = found?.images ?? [];
+      const image = place[2] ? list.find((item) => item.view === place[2]) : list.find((item) => item.view === "master") ?? list[0];
+      if (!found || !image) throw new Error(`${pick}: no such place picture. Place pictures: ${allLocations(story).map((item) => `${item.id} [${(item.images ?? []).map((x) => x.view || "?").join(", ")}]`).join("; ")}.`);
+      chosen = { filename: image.filename, subfolder: image.subfolder, type: image.type, originalName: `${found.id} · ${found.name}${image.view ? ` · ${image.view}` : ""}` };
+    } else if (panel) {
+      const grid = story.referenceImages.find((item) => item.id === story.selectedImageId)?.grid ?? story.referenceImages.find((item) => item.grid)?.grid;
+      const cell = grid?.panels[Number(panel[1]) - 1];
+      if (!cell) throw new Error(`${pick}: the storyboard has ${grid?.panels.length ?? 0} panels.`);
+      chosen = { ...cell, originalName: `Panel ${panel[1]}` };
+    } else if (ref) {
+      const image = story.referenceImages[Number(ref[1]) - 1];
+      if (!image) throw new Error(`${pick}: the story has ${story.referenceImages.length} reference images.`);
+      chosen = { filename: image.filename, subfolder: image.subfolder, type: image.type, originalName: image.originalName || `Reference image ${ref[1]}` };
+    } else throw new Error('picture is "L2", "L2:<view>", "panel:<n>", "ref:<n>" or "none".');
+    images[segment.id] = chosen;
+    const latest = await getStory(story.id);
+    await save(latest, { segmentImages: images, noReference: (latest.noReference || []).filter((id) => id !== segment.id) }, "prompts");
+    return { segment: index + 1, picture: chosen.originalName, next: "Render or re-render that segment (h3_rerender_segments) to use it." };
   }
 
   // Continues a stopped or failed take from its first missing segment; the finished ones are reused (Resume).
@@ -1295,6 +1382,36 @@ export function h3Tools(api: Api): McpTool[] {
           await new Promise((resolve) => setTimeout(resolve, Math.min(15_000, Math.max(1000, until - Date.now()))));
         }
       },
+    },
+    {
+      name: "h3_location_pictures",
+      description:
+        'Pictures of the story\'s places (Image tab > Location pictures). location: "L1" (main, default) or "L2"… (Cast step\'s more locations); or create: "<name>" (+ description) for a new place. files: local PNGs to add; views: their view names in the same order (master, reverse, left45…; the first picture of a place defaults to master); remove: filenames to take off. Returns every place with its pictures. The AI steps never see them; use them per segment with h3_segment_picture.',
+      inputSchema: {
+        type: "object",
+        properties: {
+          id: { type: "string" },
+          location: { type: "string" },
+          create: { type: "string" },
+          description: { type: "string" },
+          files: { type: "array", items: { type: "string" } },
+          views: { type: "array", items: { type: "string" } },
+          remove: { type: "array", items: { type: "string" } },
+        },
+        required: ["id"],
+      },
+      run: locationPictures,
+    },
+    {
+      name: "h3_segment_picture",
+      description:
+        'Sets the picture a segment\'s video starts from, from the story\'s own pictures (the Prompts tab\'s picture picker): picture "L2" (that place\'s master picture) or "L2:reverse" (a named view), "panel:3", "ref:2" (reference image 2), or "none" (back to its panel / the reference image). segment: number (1-based) or segment id. Saved at once; re-render the segment to use it.',
+      inputSchema: {
+        type: "object",
+        properties: { id: { type: "string" }, segment: { type: "string" }, picture: { type: "string" } },
+        required: ["id", "segment", "picture"],
+      },
+      run: segmentPicture,
     },
     {
       name: "h3_replace_panels",

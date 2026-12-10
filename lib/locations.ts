@@ -1,4 +1,4 @@
-import type { Frame, StoryLocation, StoryProp } from "./types";
+import type { Frame, LocationImage, StoryLocation, StoryProp } from "./types";
 
 // A story's places and props as the AI steps get them. L1 is always the main location (Story.location, the place of
 // the reference image); L2, L3… are Story.moreLocations. A frame names its place with Frame.location (missing = L1).
@@ -74,8 +74,41 @@ export function cleanMoreLocations(value: unknown, keepBlank = false): StoryLoca
       name: typeof row.name === "string" ? row.name.trim() : "",
       description: typeof row.description === "string" ? row.description.trim() : "",
       generated: row.generated === true,
+      ...(cleanImages(row.images).length ? { images: cleanImages(row.images) } : {}),
     }))
-    .filter((location) => keepBlank || location.name || location.description);
+    .filter((location) => keepBlank || location.name || location.description || location.images?.length);
+}
+
+export function cleanImages(value: unknown): LocationImage[] {
+  if (!Array.isArray(value)) return [];
+  return value
+    .map((item) => (item && typeof item === "object" ? (item as Record<string, unknown>) : {}))
+    .filter((row) => typeof row.filename === "string" && row.filename && typeof row.subfolder === "string")
+    .map((row) => ({
+      filename: row.filename as string,
+      subfolder: row.subfolder as string,
+      type: typeof row.type === "string" ? row.type : "input",
+      ...(typeof row.view === "string" && row.view.trim() ? { view: row.view.trim() } : {}),
+      ...(typeof row.originalName === "string" ? { originalName: row.originalName } : {}),
+    }));
+}
+
+// A location as the AI steps see it: words only, never its pictures.
+export const locationForAi = (location: StoryLocation | undefined) =>
+  location ? { name: location.name, description: location.description, generated: location.generated } : {};
+
+// A new Cast result keeps the pictures the places already had (Image tab): the main location's own, and each other
+// place's by name (else by position).
+export function keepPictures(before: Places, main: StoryLocation, more: StoryLocation[]): { location: StoryLocation; moreLocations: StoryLocation[] } {
+  const old = before.moreLocations ?? [];
+  const byName = (name: string) => old.find((item) => item.name.trim().toLowerCase() === name.trim().toLowerCase());
+  return {
+    location: before.location?.images?.length ? { ...main, images: before.location.images } : main,
+    moreLocations: more.map((item, index) => {
+      const images = (byName(item.name) ?? old[index])?.images;
+      return images?.length ? { ...item, images } : item;
+    }),
+  };
 }
 
 export function cleanProps(value: unknown): StoryProp[] {

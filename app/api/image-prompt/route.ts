@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { chatJson } from "@/lib/openrouter";
 import { parseModelChain } from "@/lib/models";
 import { analysisBlock, readPrompt } from "@/lib/prompts";
+import { locationForAi } from "@/lib/locations";
 import type { Character, StoryLocation } from "@/lib/types";
 import { DEFAULT_IMAGE_SETTINGS, IMAGE_ASPECT_RATIOS } from "@/lib/types";
 import { withOtherTool } from "@/lib/other-ai";
@@ -56,7 +57,7 @@ async function handlePost(request: Request) {
       "",
       `CHARACTERS:\n${JSON.stringify(characters, null, 2)}`,
       "",
-      `LOCATION:\n${JSON.stringify(body.location, null, 2)}`,
+      `LOCATION:\n${JSON.stringify(locationForAi(body.location), null, 2)}`,
       ...(analysisBlock(body.analysis) ? ["", `STORY ANALYSIS (for tone and staging):\n${analysisBlock(body.analysis)}`] : []),
     ].join("\n");
 
