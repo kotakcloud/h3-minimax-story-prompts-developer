@@ -2,6 +2,7 @@ import { mkdir, readdir, readFile, rename, rm, unlink, writeFile } from "node:fs
 import path from "node:path";
 import { randomUUID } from "node:crypto";
 import type { JoinedVideo, PromptRevision, StepModels, Story, StoryStep, StorySummary, StoryType, VideoRun } from "./types";
+import { cleanMoreLocations, cleanProps } from "./locations";
 import { RECOMMENDED_MODEL } from "./models";
 import { removeKeptProjects } from "./take-projects";
 import {
@@ -269,6 +270,8 @@ function asStory(value: unknown, fallbackId: string): Story {
       raw.location && typeof raw.location === "object"
         ? { ...base.location, ...(raw.location as Story["location"]) }
         : base.location,
+    ...(cleanMoreLocations(raw.moreLocations, true).length ? { moreLocations: cleanMoreLocations(raw.moreLocations, true) } : {}),
+    ...(cleanProps(raw.props).length ? { props: cleanProps(raw.props) } : {}),
     imagePrompt: typeof raw.imagePrompt === "string" ? raw.imagePrompt : "",
     imageNegative: typeof raw.imageNegative === "string" ? raw.imageNegative : "",
     imageLayout: typeof raw.imageLayout === "string" ? raw.imageLayout : "",
@@ -427,7 +430,7 @@ export async function duplicateStory(
     createdAt: now,
     updatedAt: now,
   };
-  if (!keeps("cast")) Object.assign(copy, { characters: blank.characters, location: blank.location });
+  if (!keeps("cast")) Object.assign(copy, { characters: blank.characters, location: blank.location, moreLocations: undefined, props: undefined });
   if (!keeps("image")) {
     Object.assign(copy, {
       imagePrompt: blank.imagePrompt,

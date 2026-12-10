@@ -682,6 +682,22 @@ number can be used once). **Save numbers** changes the characters, every S numbe
 once, without the AI (changing S1 and S2 into each other works too). The characters are then listed by number. S numbers
 are the <Subject N> of the prompts, so the current prompts are cleared; earlier prompt sets stay.
 
+### More locations and props (Cast step)
+
+Under the main **Location** (L1, the place of the reference image), the Cast step has:
+- **More locations** (L2, L3…): other places the story really moves to. *Extract cast* fills them from the gist (a story
+  set in one place has none); **+ Add location** adds one by hand, ✕ removes it (frames in a removed place go back to L1).
+- **Props** (P1, P2…): objects that recur and must look the same every time (a magic watch, a gift box), each with a look.
+
+With props, the frames and prompts name a visible prop with its exact name and look. With more than one location:
+- **Break into frames** and **Frames from grid** give every frame a place; each frame card shows a **Location** list to
+  change it (changing it clears the prompts, like any frame edit; a split keeps it on every part).
+- **Write prompts** tells each segment where it plays and asks the AI to restate that place's look in the same words every
+  time the story returns there. A segment in L2+ without a storyboard is told the place is NOT the one in `<Picture 1>`
+  (people from the picture, place from the words); with a storyboard its panel shows the place.
+Stories with one location and no props send exactly what they sent before. Over MCP: `h3_update_story` with
+`moreLocations` / `props` / `frames[].location`, and `h3_run_step cast` returns them.
+
 ### Camera for a frame
 
 Under each frame's text, **Camera** has two lists, both starting on *Let the AI choose*:

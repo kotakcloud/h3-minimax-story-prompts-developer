@@ -4,7 +4,8 @@ import { parseModelChain } from "@/lib/models";
 import { clampDuration } from "@/lib/parse";
 import { MAX_FRAME_SECONDS, fitDuration } from "@/lib/dialogue";
 import { analysisBlock, readPromptWithFormats } from "@/lib/prompts";
-import type { BreakdownResult, Character, Frame, StoryLocation } from "@/lib/types";
+import { frameLocationId, hasManyLocations, locationsBlock, propsBlock, withPlaceCuts, type Places } from "@/lib/locations";
+import type { BreakdownResult, Character, Frame, StoryLocation, StoryProp } from "@/lib/types";
 import { withOtherTool } from "@/lib/other-ai";
 
 export const maxDuration = 120;
@@ -13,7 +14,7 @@ function asString(value: unknown, fallback = ""): string {
   return typeof value === "string" ? value.trim() : fallback;
 }
 
-function normalize(data: unknown, lockedCharacters: Character[]): BreakdownResult {
+function normalize(data: unknown, lockedCharacters: Character[], places: Places = {}): BreakdownResult {
   if (!data || typeof data !== "object") {
     throw new Error("Breakdown result was not an object.");
   }
@@ -38,6 +39,8 @@ function normalize(data: unknown, lockedCharacters: Character[]): BreakdownResul
       title: asString(row.title, `Frame ${index + 1}`),
       summary: asString(row.summary),
       duration: fitDuration(clampDuration(row.duration, 8, MAX_FRAME_SECONDS), asString(row.summary), MAX_FRAME_SECONDS),
+      // Stories with more than one place: which one this frame plays in.
+      ...(hasManyLocations(places) ? { location: frameLocationId(places, row.location) } : {}),
     };
   });
 
@@ -48,7 +51,7 @@ function normalize(data: unknown, lockedCharacters: Character[]): BreakdownResul
   return {
     title: asString(raw.title, "Untitled story"),
     characters,
-    frames,
+    frames: withPlaceCuts(places, frames),
   };
 }
 
@@ -61,6 +64,8 @@ async function handlePost(request: Request) {
       gist?: string;
       characters?: Character[];
       location?: StoryLocation;
+      moreLocations?: StoryLocation[];
+      props?: StoryProp[];
       layout?: string;
       analysis?: unknown;
       model?: string;
@@ -85,6 +90,8 @@ async function handlePost(request: Request) {
     if (body.location?.description?.trim()) {
       parts.push("", `LOCATION:\n${JSON.stringify(body.location, null, 2)}`);
     }
+    const places: Places = { location: body.location, moreLocations: body.moreLocations, props: body.props };
+    for (const block of [locationsBlock(places), propsBlock(places)]) if (block) parts.push("", block);
     if (body.layout?.trim()) {
       parts.push("", `REFERENCE LAYOUT:\n${body.layout.trim()}`);
     }
@@ -104,7 +111,7 @@ async function handlePost(request: Request) {
     const system = await readPromptWithFormats("prompts/breakdown-system.md");
     const data = await chatJson(system, parts.join("\n"), { maxTokens: 4000, models: chain.models });
 
-    return NextResponse.json(normalize(data, characters));
+    return NextResponse.json(normalize(data, characters, places));
   } catch (error) {
     const message = error instanceof Error ? error.message : "Breakdown failed.";
     return NextResponse.json({ error: message }, { status: 500 });

@@ -21,7 +21,8 @@ import {
 } from "@/lib/prompts";
 import { isFreshShot, storyboardInstructions, type GridFeed } from "@/lib/grid";
 import { cameraInstruction, cameraMisses, cameraRequirement } from "@/lib/camera";
-import type { BreakdownResult, PromptSegment, StoryLocation } from "@/lib/types";
+import { allLocations, frameLocation, frameLocationId, hasManyLocations, propsBlock, withPlaceCuts, type Places } from "@/lib/locations";
+import type { BreakdownResult, PromptSegment, StoryLocation, StoryProp } from "@/lib/types";
 import { withOtherTool } from "@/lib/other-ai";
 import { readAppSettings } from "@/lib/app-settings";
 
@@ -132,6 +133,9 @@ async function handlePost(request: Request) {
       frames?: BreakdownResult["frames"];
       reference?: boolean;
       location?: StoryLocation;
+      // More places (L2…) and recurring props; a frame's "location" says where it plays (lib/locations.ts).
+      moreLocations?: StoryLocation[];
+      props?: StoryProp[];
       layout?: string;
       analysis?: unknown;
       promptStyle?: string;
@@ -150,11 +154,26 @@ async function handlePost(request: Request) {
       return NextResponse.json({ error: chain.error }, { status: 400 });
     }
 
-    const frames = Array.isArray(body.frames) ? body.frames : [];
+    // A frame in another place than the one before it is a cut (also when the owner changed a frame's place by hand).
+    const frames = withPlaceCuts({ location: body.location, moreLocations: body.moreLocations }, Array.isArray(body.frames) ? body.frames : []);
     if (frames.length === 0) {
       return NextResponse.json({ error: "Add at least one frame first." }, { status: 400 });
     }
 
+    const places: Places = { location: body.location, moreLocations: body.moreLocations, props: body.props };
+    const many = hasManyLocations(places);
+    const props = propsBlock(places);
+    // The story context: one place as before, or every place (the same text for every segment, so caching still works).
+    const locationContext = many
+      ? [
+          `LOCATIONS (L1 is the main location, the place of the reference image; each frame's "location" says where it plays):\n${JSON.stringify(
+            allLocations(places).map(({ id, name, description }) => ({ id, name, description })),
+            null,
+            2,
+          )}`,
+          ...(props ? ["", props] : []),
+        ]
+      : [`LOCATION (shown in <Picture 1>):\n${JSON.stringify(body.location || {}, null, 2)}`, ...(props ? ["", props] : [])];
     const breakdown: BreakdownResult = {
       title: body.title?.trim() || "Untitled story",
       characters: Array.isArray(body.characters) ? body.characters : [],
@@ -168,6 +187,7 @@ async function handlePost(request: Request) {
         ...(frame.join === "cut" || frame.join === "continuous" ? { join: frame.join } : {}),
         // The owner's camera choice, as the words the AI gets.
         ...(cameraInstruction(frame) ? { camera: cameraInstruction(frame) } : {}),
+        ...(many ? { location: frameLocationId(places, frame.location) } : {}),
       })),
     };
     const grid =
@@ -202,6 +222,8 @@ async function handlePost(request: Request) {
           reference && grid && frame.panel
             ? storyboardInstructions(frame.panel, grid.rows, grid.cols, grid.feed, fresh)
             : [];
+        // Several places: where this segment plays.
+        const here = many && (v2 || reference) ? frameLocation(places, frames[index] || {}) : undefined;
         const lines = v2
           ? [
               `Write exactly one Story V2 Ref2VA H3 prompt for segment ${index + 1} of ${breakdown.frames.length} (id "${frame.id}", ${frame.duration} s). No timestamps anywhere.`,
@@ -219,7 +241,7 @@ async function handlePost(request: Request) {
               "",
               `CHARACTER LOCK (S1 = <Subject 1>, S2 = <Subject 2>, …):\n${JSON.stringify(breakdown.characters, null, 2)}`,
               "",
-              `LOCATION (shown in <Picture 1>):\n${JSON.stringify(body.location || {}, null, 2)}`,
+              ...locationContext,
               "",
               `<Picture 1> LAYOUT: ${body.layout?.trim() || "(not provided)"}`,
             ]
@@ -227,7 +249,7 @@ async function handlePost(request: Request) {
           ? [
               `Write exactly one Ref2VA H3 prompt for segment ${index + 1} of ${breakdown.frames.length} (id "${frame.id}", ${frame.duration} s).`,
               fresh
-                ? `This is ${index === 0 ? "SEGMENT 1" : "a new shot after a CUT"}: it starts fresh${storyboard.length ? " on its storyboard panel" : " from <Picture 1>"}; timestamps run 00:00.000 to 00:${String(frame.duration).padStart(2, "0")}.000, and it does NOT open on the previous shot's final moment.`
+                ? `This is ${index === 0 ? "SEGMENT 1" : "a new shot after a CUT"}: it starts fresh${storyboard.length ? " on its storyboard panel" : here && here.id !== "L1" ? " in this segment's own place (the people come from <Picture 1>, the place does not)" : " from <Picture 1>"}; timestamps run 00:00.000 to 00:${String(frame.duration).padStart(2, "0")}.000, and it does NOT open on the previous shot's final moment.`
                 : `This is a CONTINUATION segment: open with the previous shot's final moment; content timestamps run 00:00.920 to ${continuationEnd(frame.duration)}.`,
               "Keep character identity locked and stay continuous with the neighbouring segments.",
               "",
@@ -237,7 +259,7 @@ async function handlePost(request: Request) {
               "",
               `CHARACTER LOCK (S1 = <Subject 1>, S2 = <Subject 2>, …):\n${JSON.stringify(breakdown.characters, null, 2)}`,
               "",
-              `LOCATION (shown in <Picture 1>):\n${JSON.stringify(body.location || {}, null, 2)}`,
+              ...locationContext,
               "",
               `<Picture 1> LAYOUT: ${body.layout?.trim() || "(not provided)"}`,
             ]
@@ -250,6 +272,21 @@ async function handlePost(request: Request) {
               "",
               `CHARACTER LOCK:\n${JSON.stringify(breakdown.characters, null, 2)}`,
             ];
+        // Several places: this segment's own place goes with its instructions, restated so a place the story returns
+        // to looks the same each time.
+        if (here) {
+          const where =
+            storyboard.length > 0
+              ? " (its storyboard panel shows it)"
+              : here.id === "L1"
+                ? " (the place of <Picture 1>)"
+                : ", NOT the place shown in <Picture 1>: keep the people from <Picture 1> and put them in this place";
+          lines.splice(
+            lines.indexOf(""),
+            0,
+            `This segment plays in ${here.id} "${here.name}"${where}. Name the place with this exact name and restate its key look from LOCATIONS (walls, floor, main objects, light, time of day) in the same words every time the story is there.`,
+          );
+        }
         const camera = cameraInstruction(frames[index] || {});
         // The lines before the first blank one are this segment's own instructions; the rest is the story context,
         // the same for every segment.
@@ -289,7 +326,7 @@ async function handlePost(request: Request) {
           "STORY TITLE",
           "ORIGINAL GIST",
           "CHARACTER LOCK",
-          ...(v2 || reference ? ["LOCATION", "<Picture 1> LAYOUT"] : []),
+          ...(v2 || reference ? [many ? "LOCATIONS" : "LOCATION", ...(props ? ["PROPS"] : []), "<Picture 1> LAYOUT"] : []),
           ...(analysis ? ["STORY ANALYSIS"] : []),
           "ALL FRAMES",
         ];

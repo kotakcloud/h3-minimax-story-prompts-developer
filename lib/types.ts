@@ -93,9 +93,18 @@ export type ShortsCheck = {
 };
 
 export type StoryLocation = {
+  // L1 = the story's main location (Story.location, id often unset), L2, L3… = Story.moreLocations.
+  id?: string;
   name: string;
   description: string;
   generated: boolean;
+};
+
+// An object that recurs and must look the same in every segment (a magic watch, a gift box). P1, P2…
+export type StoryProp = {
+  id: string;
+  name: string;
+  look: string;
 };
 
 export const IMAGE_ASPECT_RATIOS = [
@@ -409,6 +418,8 @@ export type Frame = {
   // The owner's camera for this frame (ids from lib/camera.ts); missing = the AI chooses.
   cameraShot?: string;
   cameraMove?: string;
+  // Where this frame plays: a location id (L1 = the main location, L2… = Story.moreLocations); missing = L1.
+  location?: string;
 };
 
 export type BreakdownResult = {
@@ -609,7 +620,11 @@ export type Story = {
   reviewNotes?: ReviewNote[];
   useOriginalGist: boolean;
   characters: Character[];
+  // The main location (L1): the place of the reference image.
   location: StoryLocation;
+  // Other places the story moves to (L2, L3…) and recurring props (P1…); frames say which location they play in.
+  moreLocations?: StoryLocation[];
+  props?: StoryProp[];
   imagePrompt: string;
   imageNegative: string;
   imageLayout: string;

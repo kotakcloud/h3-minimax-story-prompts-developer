@@ -7,6 +7,7 @@
 import { framesFromAnalysis } from "@/lib/beats";
 import { newId } from "@/lib/browser-safe";
 import { selectedGrid } from "@/lib/grid";
+import { placesOf } from "@/lib/locations";
 import type { McpTool } from "@/lib/mcp";
 import { str } from "@/lib/mcp";
 import { IMAGE_ASPECT_RATIOS } from "@/lib/types";
@@ -354,17 +355,24 @@ export function h3Tools(api: Api): McpTool[] {
           model: story.aiModel,
           gist: effectiveGist(story),
           comment,
-          previous: { characters: story.characters, location: story.location },
+          previous: { characters: story.characters, location: story.location, ...placesOf(story) },
           analysis: story.analysis,
         },
         "cast",
-      )) as { title?: string; characters?: Story["characters"]; location?: Story["location"] };
+      )) as { title?: string; characters?: Story["characters"]; location?: Story["location"]; moreLocations?: Story["moreLocations"]; props?: Story["props"] };
       const saved = await save(
         story,
-        { title: aiTitle(story, data.title), characters: data.characters || [], location: data.location || story.location, step: "cast" },
+        {
+          title: aiTitle(story, data.title),
+          characters: data.characters || [],
+          location: data.location || story.location,
+          moreLocations: data.moreLocations?.length ? data.moreLocations : undefined,
+          props: data.props?.length ? data.props : undefined,
+          step: "cast",
+        },
         "cast",
       );
-      return { ...stepSummary(saved), characters: saved.characters, location: saved.location };
+      return { ...stepSummary(saved), characters: saved.characters, location: saved.location, moreLocations: saved.moreLocations, props: saved.props };
     }
     if (step === "image_prompt") {
       const data = (await call(
@@ -401,6 +409,7 @@ export function h3Tools(api: Api): McpTool[] {
           gist: effectiveGist(story),
           characters: story.characters,
           location: story.location,
+          ...placesOf(story),
           layout: story.imageLayout,
           analysis: story.analysis,
           instructions: comment || story.frameInstructions,
@@ -434,6 +443,7 @@ export function h3Tools(api: Api): McpTool[] {
           title: story.title,
           characters: story.characters,
           location: story.location,
+          ...placesOf(story),
           analysis: story.analysis,
           image: { filename: grid.filename, subfolder: grid.subfolder, type: grid.type },
           rows: grid.grid.rows,
@@ -481,6 +491,7 @@ export function h3Tools(api: Api): McpTool[] {
           frames,
           reference: Boolean(current.selectedImageId),
           location: current.location,
+          ...placesOf(current),
           layout: current.imageLayout,
           analysis: current.analysis,
           promptStyle: current.promptStyle,
@@ -1072,7 +1083,7 @@ export function h3Tools(api: Api): McpTool[] {
     {
       name: "h3_update_story",
       description:
-        "Changes story fields (any Story field: gist, title, characters, location, imagePrompt, imageSettings, selectedImageId, frames, framesApproved, segments, videoSettings, aiModel, stepModels, frameInstructions, promptStyle, h3Tips…). `note`, `archived` and `projectId` are not changed here: use h3_api POST /api/stories/<id>/note, /archive or /project. Editing `segments` by hand edits the active prompt set in place.",
+        "Changes story fields (any Story field: gist, title, characters, location, moreLocations ([{name, description}] = L2, L3…), props ([{id P1…, name, look}]), imagePrompt, imageSettings, selectedImageId, frames, framesApproved, segments, videoSettings, aiModel, stepModels, frameInstructions, promptStyle, h3Tips…). `note`, `archived` and `projectId` are not changed here: use h3_api POST /api/stories/<id>/note, /archive or /project. Editing `segments` by hand edits the active prompt set in place.",
       inputSchema: {
         type: "object",
         properties: { id: { type: "string" }, patch: { type: "object" } },
@@ -1091,7 +1102,7 @@ export function h3Tools(api: Api): McpTool[] {
         "Runs one AI step on a story and saves the result into it, like the buttons on the story page:",
         "- analyze: story analysis (beats, corrected gist, quick estimate of how many YouTube Shorts it can give) — Gist step.",
         "- shorts: Shorts check — how many moments can be published alone as YouTube Shorts / Reels (cut points by segment once prompts exist, hook, payoff, score 1-10; 7+ counts), what limits it, suggestions and a Shorts-ready gist when fewer than 3. The channel needs Shorts views for monetisation: run it after analyze and after prompts, and warn the owner when it finds 0 or 1.",
-        "- cast: characters + location (comment = what to change) — Cast step; regular stories.",
+        "- cast: characters + main location + moreLocations (L2…) + props (comment = what to change) — Cast step; regular stories. With more than one location, frames / frames_from_grid give every frame a location id (frame.location) and prompts restate that place.",
         "- image_prompt: Z-Image Turbo prompt, negative, layout, aspect ratio — Image step.",
         "- frames: break into frames (comment = extra instructions; else the story's frameInstructions).",
         "- frames_from_grid: Frames from grid — a vision model reads the selected storyboard grid (h3_set_storyboard) and writes one frame per panel, each a cut, and the character looks from the panels. Needs a model that sees images: `model`, else the story's Frames model, else google/gemini-3.7-flash when the story uses the .env default.",
@@ -1636,12 +1647,12 @@ AI text steps (stateless: they return results, the caller saves them; h3_run_ste
   POST /api/analyze            {gist, model}
   POST /api/shorts/cut         {storyId, runId, from, to, mode crop|blur|landscape} cut a Short (portrait 1080x1920 by default); GET ?storyId= lists them; GET /api/shorts/file?storyId=&name= serves one
   POST /api/shorts             {text, source, unit, model}  Shorts check (build the body with lib/shorts shortsInput; h3_run_step shorts does it and saves)
-  POST /api/cast               {gist, model, comment, previous:{characters,location}, analysis}
+  POST /api/cast               {gist, model, comment, previous:{characters,location,moreLocations,props}, analysis}  -> {title, characters, location, moreLocations, props}
   POST /api/image-prompt       {gist, title, characters, location, analysis, model, noCast}
-  POST /api/breakdown          {gist, characters, location, layout, analysis, instructions, model}
-  POST /api/grid/frames        {image, rows, cols, gist, characters, location, analysis, title, model}  frames from a storyboard grid
+  POST /api/breakdown          {gist, characters, location, moreLocations, props, layout, analysis, instructions, model}
+  POST /api/grid/frames        {image, rows, cols, gist, characters, location, moreLocations, props, analysis, title, model}  frames from a storyboard grid
   POST /api/frames/split       {frame, frames, parts, splitDialogue, gist, characters, analysis, model}
-  POST /api/prompts            {gist, title, characters, frames, reference, location, layout, analysis, promptStyle, tips, grid, model, only?: frame ids to write (split one segment: /api/frames/split, then prompts with only = the new ids)}
+  POST /api/prompts            {gist, title, characters, frames, reference, location, moreLocations, props, layout, analysis, promptStyle, tips, grid, model, only?: frame ids to write (split one segment: /api/frames/split, then prompts with only = the new ids)}
   POST /api/prompts/update     {comment, targets, frames, ... same context} -> changed prompts (preview, not saved)
   POST /api/prompts/translate  {segments, language, context, model}
   GET  /api/openrouter-models  ·  GET/POST /api/openrouter-usage

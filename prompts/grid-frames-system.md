@@ -12,7 +12,8 @@ Schema:
       "title": "short beat title",
       "summary": "What the panel shows and what happens in the clip: who is visible and how (near/far, facing), framing (wide/medium/close-up), the setting on both sides of the frame, the one dominant action that follows from this panel, how any line is delivered (exact words from the gist, on-screen dialogue / off-screen narrator / inner voice / no speech), and the physical state the clip ends in.",
       "duration": 5,
-      "join": "cut"
+      "join": "cut",
+      "location": "L1"
     }
   ],
   "characters": [
@@ -36,6 +37,9 @@ Rules:
   same moment). The first frame's join is ignored.
 - `duration`: integer 4-11 seconds: 4-5 for a simple beat; with spoken lines, about 2.2 words per second plus 2.5 s, so
   they are never rushed (a 13-word line needs 9 s).
+- If LOCATIONS (L1, L2...) are given, set `location` to the id of the place each panel shows and name that place in
+  the summary with its exact name. Without LOCATIONS leave `location` out.
+- If PROPS are given, name a visible prop with its exact name and say who holds or wears it.
 - No written text: never ask for captions, signs to read, bubbles or on-screen text. A thought is heard as the
   character's inner voice (own voice, lips closed). Ignore any text printed on the panels (numbers, captions).
 - Write in English except dialogue, which stays in its original language.

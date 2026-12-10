@@ -34,6 +34,7 @@ import { Money } from "@/components/money";
 import { formatInr } from "@/lib/money";
 import type { StoryCost } from "@/lib/story-cost";
 import { nearestAspectRatio, panelPosition, selectedGrid } from "@/lib/grid";
+import { allLocations, frameLocationId, hasManyLocations, placesOf } from "@/lib/locations";
 import { FAST_ENGINE_STEPS, MAIN_ENGINES, ULTRA_STEPS, VIDEO_ENGINES, engineInfo, fastStorySize, isFastEngine, twoPassSizes } from "@/lib/engines";
 import { UpdateCommentDialog } from "@/components/update-comment-dialog";
 import { SegmentStudio, chosenTake, segmentTakes, takeLabel, type SegmentTake } from "@/components/segment-studio";
@@ -80,6 +81,7 @@ import type {
   ReferenceImage,
   Story,
   StoryLocation,
+  StoryProp,
   StoryStep,
   StoryAnalysis,
   StorySummary,
@@ -1116,7 +1118,7 @@ export function Workshop({
           model: storyRef.current?.aiModel ?? "",
           gist: effectiveGist(source),
           comment: comment.trim(),
-          previous: { characters: source.characters, location: source.location },
+          previous: { characters: source.characters, location: source.location, moreLocations: source.moreLocations, props: source.props },
           analysis: source.analysis,
         }),
       });
@@ -1127,6 +1129,8 @@ export function Workshop({
         title: aiTitle(source, data.title),
         characters: data.characters || [],
         location: data.location || source.location,
+        moreLocations: data.moreLocations?.length ? data.moreLocations : undefined,
+        props: data.props?.length ? data.props : undefined,
         step: "cast",
       };
       skipSave.current = true;
@@ -1154,6 +1158,7 @@ export function Workshop({
           title: story.title,
           characters: story.characters,
           location: story.location,
+          ...placesOf(story),
           analysis: story.analysis,
           noCast: story.storyType === "type-1",
         }),
@@ -1977,6 +1982,45 @@ The file stays in ComfyUI output: ${run.video.subfolder}\${run.video.filename}` 
     patchStory({ location: { ...story.location, ...next } });
   }
 
+  // More locations (L2…) and props (P1…). Ids follow the list order, so removing one renumbers the later ones: frames
+  // that pointed past the end fall back to L1.
+  function updateMoreLocation(index: number, next: Partial<StoryLocation>) {
+    if (!story) return;
+    patchStory({ moreLocations: (story.moreLocations ?? []).map((item, at) => (at === index ? { ...item, ...next } : item)) });
+  }
+  function addMoreLocation() {
+    if (!story) return;
+    const list = story.moreLocations ?? [];
+    patchStory({ moreLocations: [...list, { id: `L${list.length + 2}`, name: "", description: "", generated: false }] });
+  }
+  function removeMoreLocation(index: number) {
+    if (!story) return;
+    const list = (story.moreLocations ?? []).filter((_, at) => at !== index).map((item, at) => ({ ...item, id: `L${at + 2}` }));
+    const removed = `L${index + 2}`;
+    // Frames in the removed place go back to the main location; frames in later places move up one id.
+    const frames = story.frames.map((frame) => {
+      if (!frame.location) return frame;
+      const number = Number(frame.location.slice(1));
+      if (frame.location === removed) return { ...frame, location: "L1" };
+      return number > index + 2 ? { ...frame, location: `L${number - 1}` } : frame;
+    });
+    patchStory({ moreLocations: list.length ? list : undefined, frames });
+  }
+  function updateProp(index: number, next: Partial<StoryProp>) {
+    if (!story) return;
+    patchStory({ props: (story.props ?? []).map((item, at) => (at === index ? { ...item, ...next } : item)) });
+  }
+  function addProp() {
+    if (!story) return;
+    const list = story.props ?? [];
+    patchStory({ props: [...list, { id: `P${list.length + 1}`, name: "", look: "" }] });
+  }
+  function removeProp(index: number) {
+    if (!story) return;
+    const list = (story.props ?? []).filter((_, at) => at !== index).map((item, at) => ({ ...item, id: `P${at + 1}` }));
+    patchStory({ props: list.length ? list : undefined });
+  }
+
   function updateImageSettings(next: Partial<Story["imageSettings"]>) {
     if (!story) return;
     patchStory({ imageSettings: { ...story.imageSettings, ...next } });
@@ -1999,6 +2043,7 @@ The file stays in ComfyUI output: ${run.video.subfolder}\${run.video.filename}` 
           title: story.title,
           characters: story.characters,
           location: story.location,
+          ...placesOf(story),
           analysis: story.analysis,
           image: { filename: grid.filename, subfolder: grid.subfolder, type: grid.type },
           rows: grid.grid.rows,
@@ -2044,6 +2089,7 @@ The file stays in ComfyUI output: ${run.video.subfolder}\${run.video.filename}` 
           gist: effectiveGist(story),
           characters: story.characters,
           location: story.location,
+          ...placesOf(story),
           layout: story.imageLayout,
           analysis: story.analysis,
           instructions: story.frameInstructions,
@@ -2098,6 +2144,7 @@ The file stays in ComfyUI output: ${run.video.subfolder}\${run.video.filename}` 
           frames,
           reference: Boolean(story.selectedImageId),
           location: story.location,
+          ...placesOf(story),
           layout: story.imageLayout,
           analysis: story.analysis,
           promptStyle: story.promptStyle,
@@ -3098,6 +3145,7 @@ ${text}`)) return;
           ...(frame.panel ? { panel: frame.panel } : {}),
           ...(frame.cameraShot ? { cameraShot: frame.cameraShot } : {}),
           ...(frame.cameraMove ? { cameraMove: frame.cameraMove } : {}),
+          ...(frame.location ? { location: frame.location } : {}),
           ...(k === 0 ? (frame.join ? { join: frame.join } : {}) : frame.join || frame.panel ? { join: "continuous" as const } : {}),
         });
       });
@@ -3149,6 +3197,7 @@ ${text}`)) return;
           ...(frame.panel ? { panel: frame.panel } : {}),
           ...(frame.cameraShot ? { cameraShot: frame.cameraShot } : {}),
           ...(frame.cameraMove ? { cameraMove: frame.cameraMove } : {}),
+          ...(frame.location ? { location: frame.location } : {}),
           ...(k === 0 ? (frame.join ? { join: frame.join } : {}) : frame.join || frame.panel ? { join: "continuous" as const } : {}),
         });
       });
@@ -3166,6 +3215,7 @@ ${text}`)) return;
           only: made.map((item) => item.id),
           reference: Boolean(latest.selectedImageId),
           location: latest.location,
+          ...placesOf(latest),
           layout: latest.imageLayout,
           analysis: latest.analysis,
           promptStyle: activePromptStyle(latest),
@@ -4458,6 +4508,70 @@ ${text}`)) return;
                     className="w-full resize-y bg-transparent text-sm leading-6 text-muted outline-none"
                   />
                 </div>
+
+                <h3 className="mb-2 mt-6 text-xs uppercase tracking-wider text-muted">
+                  More locations <span className="normal-case tracking-normal">· L2, L3… places the story moves to; each frame says where it plays</span>
+                </h3>
+                <div className="grid gap-3 md:grid-cols-2">
+                  {(story.moreLocations ?? []).map((location, index) => (
+                    <div key={index} className="rounded-xl border border-line bg-card p-4">
+                      <div className="mb-2 flex items-center gap-2">
+                        <span className="rounded-full border border-line px-2 py-0.5 text-[11px] text-muted">L{index + 2}</span>
+                        <input
+                          value={location.name}
+                          placeholder="Name, e.g. Village school"
+                          onChange={(event) => updateMoreLocation(index, { name: event.target.value })}
+                          className="flex-1 bg-transparent text-sm font-medium outline-none"
+                        />
+                        <button type="button" onClick={() => removeMoreLocation(index)} className="text-xs text-muted hover:text-foreground" title="Remove this location">
+                          ✕
+                        </button>
+                      </div>
+                      <textarea
+                        value={location.description}
+                        placeholder="Layout, furniture, walls and floor, colours, light, time of day"
+                        onChange={(event) => updateMoreLocation(index, { description: event.target.value })}
+                        rows={4}
+                        className="w-full resize-y bg-transparent text-sm leading-6 text-muted outline-none"
+                      />
+                    </div>
+                  ))}
+                </div>
+                <button type="button" onClick={addMoreLocation} className="mt-2 rounded-full border border-line px-3 py-1 text-xs">
+                  + Add location
+                </button>
+
+                <h3 className="mb-2 mt-6 text-xs uppercase tracking-wider text-muted">
+                  Props <span className="normal-case tracking-normal">· recurring objects that must look the same every time</span>
+                </h3>
+                <div className="grid gap-3 md:grid-cols-2">
+                  {(story.props ?? []).map((prop, index) => (
+                    <div key={index} className="rounded-xl border border-line bg-card p-4">
+                      <div className="mb-2 flex items-center gap-2">
+                        <span className="rounded-full border border-line px-2 py-0.5 text-[11px] text-muted">P{index + 1}</span>
+                        <input
+                          value={prop.name}
+                          placeholder="Name, e.g. Aarav's magic watch"
+                          onChange={(event) => updateProp(index, { name: event.target.value })}
+                          className="flex-1 bg-transparent text-sm font-medium outline-none"
+                        />
+                        <button type="button" onClick={() => removeProp(index)} className="text-xs text-muted hover:text-foreground" title="Remove this prop">
+                          ✕
+                        </button>
+                      </div>
+                      <textarea
+                        value={prop.look}
+                        placeholder="Shape, size, material, colours, markings"
+                        onChange={(event) => updateProp(index, { look: event.target.value })}
+                        rows={3}
+                        className="w-full resize-y bg-transparent text-sm leading-6 text-muted outline-none"
+                      />
+                    </div>
+                  ))}
+                </div>
+                <button type="button" onClick={addProp} className="mt-2 rounded-full border border-line px-3 py-1 text-xs">
+                  + Add prop
+                </button>
               </>
             )}
           </section>
@@ -5186,6 +5300,22 @@ ${text}`)) return;
                       move={frame.cameraMove}
                       onChange={(next) => updateFrame(frame.id, next)}
                     />
+                    {hasManyLocations(story) && (
+                      <label className="mt-2 flex items-center gap-2 text-xs text-muted">
+                        Location
+                        <select
+                          value={frameLocationId(story, frame.location)}
+                          onChange={(event) => updateFrame(frame.id, { location: event.target.value })}
+                          className="rounded-full border border-line bg-transparent px-2 py-1 text-xs text-foreground"
+                        >
+                          {allLocations(story).map((location) => (
+                            <option key={location.id} value={location.id}>
+                              {location.id} · {location.name || "unnamed"}
+                            </option>
+                          ))}
+                        </select>
+                      </label>
+                    )}
                   </li>
                 ))}
               </ol>

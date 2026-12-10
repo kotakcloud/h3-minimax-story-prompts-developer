@@ -2,7 +2,8 @@ import { NextResponse } from "next/server";
 import { chatJson } from "@/lib/openrouter";
 import { parseModelChain } from "@/lib/models";
 import { analysisBlock, readPrompt } from "@/lib/prompts";
-import type { Character, StoryLocation } from "@/lib/types";
+import { cleanMoreLocations, cleanProps } from "@/lib/locations";
+import type { Character, StoryLocation, StoryProp } from "@/lib/types";
 import { withOtherTool } from "@/lib/other-ai";
 
 export const maxDuration = 120;
@@ -11,7 +12,7 @@ function asString(value: unknown, fallback = ""): string {
   return typeof value === "string" ? value.trim() : fallback;
 }
 
-function normalize(data: unknown): { title: string; characters: Character[]; location: StoryLocation } {
+function normalize(data: unknown): { title: string; characters: Character[]; location: StoryLocation; moreLocations: StoryLocation[]; props: StoryProp[] } {
   if (!data || typeof data !== "object") {
     throw new Error("Cast result was not an object.");
   }
@@ -42,7 +43,13 @@ function normalize(data: unknown): { title: string; characters: Character[]; loc
     throw new Error("The model returned no location description.");
   }
 
-  return { title: asString(raw.title, "Untitled story"), characters, location };
+  return {
+    title: asString(raw.title, "Untitled story"),
+    characters,
+    location,
+    moreLocations: cleanMoreLocations(raw.more_locations),
+    props: cleanProps(raw.props),
+  };
 }
 
 // Also answers "… with another AI tool" (lib/other-ai.ts).
@@ -53,7 +60,7 @@ async function handlePost(request: Request) {
     const body = (await request.json()) as {
       gist?: string;
       comment?: string;
-      previous?: { characters?: Character[]; location?: StoryLocation };
+      previous?: { characters?: Character[]; location?: StoryLocation; moreLocations?: StoryLocation[]; props?: StoryProp[] };
       analysis?: unknown;
       model?: string;
     };
@@ -67,7 +74,7 @@ async function handlePost(request: Request) {
       return NextResponse.json({ error: "Paste a story gist first." }, { status: 400 });
     }
 
-    const parts = [`Extract the characters and the main location from this story gist.`, "", `GIST:\n${gist}`];
+    const parts = [`Extract the characters, the locations and the recurring props from this story gist.`, "", `GIST:\n${gist}`];
     const analysis = analysisBlock(body.analysis);
     if (analysis) {
       parts.push("", `STORY ANALYSIS:\n${analysis}`);
@@ -77,6 +84,9 @@ async function handlePost(request: Request) {
       const previous = {
         characters: Array.isArray(body.previous?.characters) ? body.previous.characters : [],
         location: body.previous?.location || null,
+        // in the same JSON shape the system prompt asks for, so a revision keeps them
+        more_locations: Array.isArray(body.previous?.moreLocations) ? body.previous.moreLocations : [],
+        props: Array.isArray(body.previous?.props) ? body.previous.props : [],
       };
       parts.push(
         "",

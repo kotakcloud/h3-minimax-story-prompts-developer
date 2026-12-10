@@ -19,7 +19,8 @@ Schema:
       "id": "f1",
       "title": "short beat title",
       "summary": "What is visible and audible in this clip: who is on screen, the one dominant action, location, time of day, and any exact dialogue.",
-      "duration": 8
+      "duration": 8,
+      "location": "L1"
     }
   ]
 }
@@ -27,6 +28,8 @@ Schema:
 Rules:
 - If CHARACTERS are provided, they are locked: return them unchanged (same ids, names and looks) and use only them. Otherwise assign stable speaker IDs starting at S1. A character who never speaks still gets an id, but do not invent dialogue.
 - If a LOCATION is provided, set every frame there unless the gist clearly moves elsewhere, and keep its furniture, light and time of day consistent.
+- If LOCATIONS (L1, L2, …) are provided, give every frame the id of the place it plays in as "location", name that place in the summary with its exact name, and keep each place's furniture, light and time of day the same every time the story returns to it. A frame plays in one place only: when the story moves, start a new frame. Without LOCATIONS leave "location" out.
+- If PROPS are provided, name a prop with its exact name whenever it is visible in a frame, and say who holds or wears it.
 - If a REFERENCE LAYOUT is provided, the first frame starts from that arrangement (who sits or stands where), and later frames keep screen positions consistent.
 - If a STORY ANALYSIS is provided, follow its FORMAT's beat template and its BEAT PLAN: one frame per beat or a few adjacent short beats merged into one frame, never a beat split badly across frames. The punchline and the final reaction must land where the plan puts them.
 - Every frame summary says HOW each line is delivered: on-screen dialogue (who, facing whom), off-screen narrator voiceover, or no speech; which pauses are silent; and the physical reaction that ends the frame. The last frame ends on a held silent reaction for comedy formats.

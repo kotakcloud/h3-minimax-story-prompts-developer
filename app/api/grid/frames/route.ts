@@ -4,7 +4,8 @@ import { parseModelChain } from "@/lib/models";
 import { chatJson } from "@/lib/openrouter";
 import { MAX_FRAME_SECONDS, fitDuration } from "@/lib/dialogue";
 import { analysisBlock, readPrompt } from "@/lib/prompts";
-import type { Character, Frame, StoryLocation } from "@/lib/types";
+import { frameLocationId, hasManyLocations, locationsBlock, propsBlock, withPlaceCuts, type Places } from "@/lib/locations";
+import type { Character, Frame, StoryLocation, StoryProp } from "@/lib/types";
 import { withOtherTool } from "@/lib/other-ai";
 
 export const maxDuration = 180;
@@ -24,6 +25,8 @@ async function handlePost(request: Request) {
       title?: string;
       characters?: Character[];
       location?: StoryLocation;
+      moreLocations?: StoryLocation[];
+      props?: StoryProp[];
       analysis?: unknown;
       image?: { filename?: string; subfolder?: string; type?: string };
       rows?: number;
@@ -54,6 +57,8 @@ async function handlePost(request: Request) {
 
     const system = await readPrompt("prompts/grid-frames-system.md");
     const analysis = analysisBlock(body.analysis);
+    const places: Places = { location: body.location, moreLocations: body.moreLocations, props: body.props };
+    const extra = [locationsBlock(places), propsBlock(places)].filter(Boolean).flatMap((block) => ["", block]);
     const user = [
       `The attached picture is a ${rows} x ${cols} storyboard grid: ${rows * cols} panels, read left to right, top to bottom.`,
       "",
@@ -64,6 +69,7 @@ async function handlePost(request: Request) {
       `CHARACTER LOCK:\n${JSON.stringify(body.characters || [], null, 2)}`,
       "",
       `LOCATION:\n${JSON.stringify(body.location || {}, null, 2)}`,
+      ...extra,
       ...(analysis ? ["", `STORY ANALYSIS:\n${analysis}`] : []),
     ].join("\n");
 
@@ -106,6 +112,7 @@ async function handlePost(request: Request) {
         duration,
         panel,
         join: row.join === "continuous" ? "continuous" : "cut",
+        ...(hasManyLocations(places) ? { location: frameLocationId(places, row.location) } : {}),
       };
     });
     if (frames.some((frame) => !frame.summary)) {
@@ -120,7 +127,7 @@ async function handlePost(request: Request) {
       .map((item) => item as Record<string, unknown>)
       .map((item) => ({ id: asString(item.id), look: asString(item.look) }))
       .filter((item) => item.look && known.has(item.id));
-    return NextResponse.json({ frames, looks });
+    return NextResponse.json({ frames: withPlaceCuts(places, frames), looks });
   } catch (error) {
     const message = error instanceof Error ? error.message : "Reading the grid failed.";
     return NextResponse.json({ error: message }, { status: 500 });
