@@ -419,6 +419,21 @@ export function withVoiceLines(prompt: string, voices: VoiceRef[]): string {
   return out;
 }
 
+// H3's reference mode takes at most 3 audios per segment (Easy-Media MAX_REF_AUDIOS, MiniMax's own limit).
+export const MAX_VOICES_PER_SEGMENT = 3;
+
+// The voice samples one segment gets: the characters its prompt names (<Subject N>, "(SN)" speaker labels), speakers
+// first, at most MAX_VOICES_PER_SEGMENT, kept in the story's voice order (that order is the segment's <Audio k> order).
+export function segmentVoices(prompt: string, voices: VoiceRef[]): VoiceRef[] {
+  const named = new Set([...prompt.matchAll(/<Subject (\d+)>/g)].map((match) => Number(match[1])));
+  const speakers = new Set([...prompt.matchAll(/\(S(\d+)\)[^\n<]{0,160}<d>/g)].map((match) => Number(match[1])));
+  const wanted = voices
+    .filter((voice) => named.has(voice.subject) || speakers.has(voice.subject))
+    .sort((a, b) => Number(speakers.has(b.subject)) - Number(speakers.has(a.subject)) || a.subject - b.subject)
+    .slice(0, MAX_VOICES_PER_SEGMENT);
+  return voices.filter((voice) => wanted.includes(voice));
+}
+
 // The Mel-Band RoFormer vocal model ComfyUI offers (ComfyUI-MelBandRoFormer), or null when the nodes are missing.
 async function melBandModel(): Promise<string | null> {
   try {
@@ -525,8 +540,14 @@ export function storyV2TrackData(
   let start = 0;
   // The shared picture is defined on the first segment that uses it; later ones point back to it (a copy).
   let sharedDefined = false;
+  // Up to 3 voices: every segment gets all of them (shared references). More: each segment gets only the voices of the
+  // characters in it (segmentVoices), as clips under that segment on the voice tracks.
+  const perSegment = voices.length > MAX_VOICES_PER_SEGMENT;
+  const voiceWindows: { start: number; end: number; voices: VoiceRef[] }[] = [];
   const entries = segments.map((segment, index) => {
     const frames = Math.max(1, Math.round(segment.duration * FPS));
+    const ownVoices = perSegment ? segmentVoices(segment.prompt, voices) : voices;
+    voiceWindows.push({ start, end: start + frames, voices: ownVoices });
     const own = segment.image;
     const sharedCopy = sharedDefined;
     if (!segment.noImage && !own) sharedDefined = true;
@@ -562,7 +583,7 @@ export function storyV2TrackData(
             ],
         muted: false,
         volume_db: 0,
-        user_prompt: withVoiceLines(segment.prompt, voices),
+        user_prompt: withVoiceLines(segment.prompt, ownVoices),
       },
     };
     start += frames;
@@ -574,9 +595,15 @@ export function storyV2TrackData(
   for (const track of trackData.tracks) {
     track.segments = track.type === "task" ? entries : [];
   }
-  // One audio track per voice sample, its only clip a shared reference: every task gets it as <Audio k> (Easy-Media
-  // uses the first 15 s), and it is a reference only, not mixed into the video's sound.
+  // One audio track per voice sample. Shared mode: its only clip is a shared reference, so every task gets it as
+  // <Audio k> (Easy-Media uses the first 15 s). Per-segment mode: one clip under each segment that uses the voice, so
+  // only that task gets it (trimmed to the segment); a track with no clip under a segment is skipped there. Either way
+  // the clips are references only, not mixed into the video's sound (only locked audio is).
   for (const voice of voices) {
+    const clips = perSegment
+      ? voiceWindows.filter((window) => window.voices.includes(voice)).map((window) => ({ start: window.start, end: window.end, shared: false }))
+      : [{ start: 0, end: Math.min(start, 10 * FPS), shared: true }];
+    if (!clips.length) continue;
     trackData.tracks.push({
       id: randomUUID(),
       name: `Voice ${voice.name}`,
@@ -587,22 +614,20 @@ export function storyV2TrackData(
       volume_db: 0,
       locked: false,
       audio_locked: false,
-      segments: [
-        {
-          id: randomUUID(),
-          start_frame: 0,
-          end_frame: Math.min(start, 10 * FPS),
-          content: {
-            media_type: "audio",
-            source_type: voice.file.type === "output" ? "output" : "input",
-            file_path: pathOf(voice.file),
-            file_name: voice.file.filename,
-            shared_reference: true,
-            muted: false,
-            volume_db: 0,
-          },
+      segments: clips.map((clip) => ({
+        id: randomUUID(),
+        start_frame: clip.start,
+        end_frame: clip.end,
+        content: {
+          media_type: "audio",
+          source_type: voice.file.type === "output" ? "output" : "input",
+          file_path: pathOf(voice.file),
+          file_name: voice.file.filename,
+          ...(clip.shared ? { shared_reference: true } : {}),
+          muted: false,
+          volume_db: 0,
         },
-      ],
+      })),
     } as TrackData["tracks"][number]);
   }
   trackData.total_length = start;

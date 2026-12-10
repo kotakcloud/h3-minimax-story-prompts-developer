@@ -224,6 +224,12 @@ now, because a run takes a single reference image.
     shared reference (`shared_reference: true`, Easy-Media), and every segment's prompt gets `<Audio k> is the
     voice-timbre reference for <name> (Sk)` lines at render time (the saved prompts do not change). The sample's words
     and sound are not copied into the video. The take's details say which voices it used.
+  - **More than 3 voices**: H3's reference mode takes at most 3 audios per segment (Easy-Media `MAX_REF_AUDIOS`,
+    MiniMax's own limit), so with 4+ samples each segment gets only the voices of the characters its prompt names
+    (`<Subject N>`, `(SN)` speaker labels), speakers first, at most 3 (`segmentVoices`, lib/comfyui.ts): the voice
+    tracks then hold one plain clip under each segment that uses the voice instead of one shared clip, and that
+    segment's `<Audio k>` lines follow the same order. Up to 3 samples work as before (shared, every segment).
+    Character ids (S1, S2…) must mean the same character in every segment's prompt.
   - Shouted lines and laughs still come out higher than the sample; write their delivery as "booming, low, never
     shrill" if that matters.
 - **Narration** (card on the Video step): for a narration-driven story, the narrator as a separate voice-over track
