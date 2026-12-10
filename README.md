@@ -220,15 +220,13 @@ now, because a run takes a single reference image.
     mono, at most 15 s, and stored in ComfyUI's input folder `h3-voices/<story id>/`; the card plays it and says where
     it came from. Listen to it: prompt timings are a guide, so a line can catch a word of the next speaker.
   - **Use in new videos** (the first sample ticks it, removing the last unticks it): ref2va workflows only (Veda
-    Turbo, Singularity Veda, Sage SLA, Story V2). Each character with a sample gets an audio track whose only clip is a
-    shared reference (`shared_reference: true`, Easy-Media), and every segment's prompt gets `<Audio k> is the
-    voice-timbre reference for <name> (Sk)` lines at render time (the saved prompts do not change). The sample's words
-    and sound are not copied into the video. The take's details say which voices it used.
-  - **More than 3 voices**: H3's reference mode takes at most 3 audios per segment (Easy-Media `MAX_REF_AUDIOS`,
-    MiniMax's own limit), so with 4+ samples each segment gets only the voices of the characters its prompt names
-    (`<Subject N>`, `(SN)` speaker labels), speakers first, at most 3 (`segmentVoices`, lib/comfyui.ts): the voice
-    tracks then hold one plain clip under each segment that uses the voice instead of one shared clip, and that
-    segment's `<Audio k>` lines follow the same order. Up to 3 samples work as before (shared, every segment).
+    Turbo, Singularity Veda, Sage SLA, Story V2). Each character with a sample gets an audio track with one clip under
+    every segment where that character SPEAKS (`segmentVoices`, lib/comfyui.ts: the `(SN)` label before a `<d>` line),
+    at most 3 per segment (H3's reference mode takes at most 3 audios: Easy-Media `MAX_REF_AUDIOS`, MiniMax's own
+    limit). That segment's prompt gets `<Audio k> is the voice-timbre reference for <name> (Sk)` lines in the same
+    order at render time (the saved prompts do not change). Segments where nobody with a sample speaks get no voice:
+    H3 speaks a sample's own words in a segment that has no line for it (seen on 4 silent shots, 2026-12-10, when
+    every voice went to every segment as a shared reference). The take's details say which voices it used.
     Character ids (S1, S2…) must mean the same character in every segment's prompt.
   - Shouted lines and laughs still come out higher than the sample; write their delivery as "booming, low, never
     shrill" if that matters.
