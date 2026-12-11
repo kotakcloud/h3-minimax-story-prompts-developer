@@ -4,6 +4,7 @@ import { useEffect, useRef, useState } from "react";
 import { copyText, newId } from "@/lib/browser-safe";
 import { REVIEW_CHECKS, checkLabel, clock, reviewReport, reviewTakes, segmentAt, takeName } from "@/lib/review";
 import type { ReviewNote, Story } from "@/lib/types";
+import { MentionInput } from "./mention-input";
 
 const viewSrc = (video: { filename: string; subfolder: string; type: string }) =>
   `/api/image/view?${new URLSearchParams({ filename: video.filename, subfolder: video.subfolder, type: video.type })}`;
@@ -51,6 +52,9 @@ export function VideoReview({ story, onChange }: { story: Story; onChange: (note
   const open = notes.filter((n) => !n.fixed).length;
   const takeBounds = bounds.runId === take.id ? bounds.values : undefined;
   const currentSegment = segmentAt(take, time, fileSeconds, takeBounds);
+  // Characters in the segment under the playhead (its prompt's <Subject N> = character SN), offered first after "@".
+  const shotPrompt = currentSegment !== null ? story.segments?.[currentSegment - 1]?.prompt || "" : "";
+  const inShot = [...new Set([...shotPrompt.matchAll(/<Subject (\d+)>/g)].map((match) => `S${match[1]}`))];
 
   const seek = (t: number) => {
     const v = player.current;
@@ -184,14 +188,14 @@ export function VideoReview({ story, onChange }: { story: Story; onChange: (note
             ))}
           </div>
           <div className="mt-3 flex gap-2">
-            <input
+            <MentionInput
               value={note}
-              onChange={(event) => setNote(event.target.value)}
-              onKeyDown={(event) => {
-                if (event.key === "Enter") add();
-              }}
-              placeholder="What is wrong / what it should be (optional)"
-              className="min-w-0 flex-1 rounded-lg border border-line bg-background px-3 py-1.5 text-sm outline-none focus:border-accent"
+              onChange={setNote}
+              onEnter={add}
+              characters={story.characters || []}
+              firstIds={inShot}
+              placeholder={story.characters?.length ? "What is wrong / what it should be (optional) · @ = character" : "What is wrong / what it should be (optional)"}
+              className="w-full rounded-lg border border-line bg-background px-3 py-1.5 text-sm outline-none focus:border-accent"
             />
             <button
               type="button"

@@ -481,6 +481,11 @@ scene, other) and/or type a note, then **Add at 0:42.3** (Enter in the note box 
 taken from the player: the segment comes from the take's real cut points (`GET /api/segments/bounds`), so a note
 just after a cut lands in the right segment. ±1 s / ±0.1 s buttons step through the video.
 
+**@ mentions in the note box:** type `@` and a list of the story's characters opens (`story.characters`: id + name); the
+ones in the segment under the playhead (its prompt's `<Subject N>`) come first, marked *in shot*. Keep typing to filter
+(`@sha`), pick with a click, Enter or Tab (↑/↓ to move, Esc to close): the name is written in place of `@…`, so names
+are never retyped or misspelt. Enter with the list closed still adds the note (`components/mention-input.tsx`).
+
 The issues list (sorted by time): click a time to jump there, tick **fixed**, or ✕ to delete. **Report for AI** builds
 a Markdown fix list: story and take, every open issue as time · segment (its time range and title) · check ids · note,
 the segments to fix, and how (change only those prompts, new prompt set, re-render only those segments, check again).
