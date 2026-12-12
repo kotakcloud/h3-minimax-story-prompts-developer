@@ -46,7 +46,7 @@ export type VideoPlan = {
   settings: Story["videoSettings"];
   ultra: boolean;
   devPlus: boolean;
-  // DEV 2nd pass on the DEV canvas (x1.5 latent refine): not with ultra or DEV+.
+  // DEV 2nd pass on the DEV canvas or DEV+ (x1.5 latent refine): not with ultra.
   devTwoPass: boolean;
   range: { from: number; to: number };
   image: ReferenceImage;
@@ -78,7 +78,7 @@ export async function planVideo(
   const ultra = settings.ultraFast && settings.devMode && isFastEngine(settings.engine);
   const devPlus = Boolean(settings.devPlus) && settings.devMode && isFastEngine(settings.engine) && !ultra;
   const twoPass = !settings.devMode && isFastEngine(settings.engine) && (settings.twoPass === "fast" || settings.twoPass === "sharp") ? settings.twoPass : undefined;
-  const devTwoPass = settings.devMode && isFastEngine(settings.engine) && Boolean(settings.devTwoPass) && !ultra && !devPlus;
+  const devTwoPass = settings.devMode && isFastEngine(settings.engine) && Boolean(settings.devTwoPass) && !ultra;
   // Test mode: only a range of segments; enhancement LoRAs from the LoRA popup.
   const range = renderRange(settings, current.segments.length);
   const renderSegments = current.segments.slice(range.from - 1, range.to);

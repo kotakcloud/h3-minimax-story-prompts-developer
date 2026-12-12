@@ -6143,7 +6143,7 @@ ${text}`)) return;
               const twoPass = fastEngine && !settings.devMode && (settings.twoPass === "fast" || settings.twoPass === "sharp") ? settings.twoPass : null;
               const twoPassFit = twoPass ? twoPassSizes(videoAspect, twoPass, longestSegment) : null;
               // DEV 2nd pass: first pass = the DEV canvas, final x1.5 (not with ultra or DEV+).
-              const devTwoPass = Boolean(fastEngine) && settings.devMode && Boolean(settings.devTwoPass) && !ultra && !devPlus;
+              const devTwoPass = Boolean(fastEngine) && settings.devMode && Boolean(settings.devTwoPass) && !ultra;
               const devTwoPassFit = devTwoPass ? twoPassSizes(videoAspect, "sharp", longestSegment, fastCanvas) : null;
               const gridLongTake = Boolean(image?.grid) && settings.engine === "long-take";
               // Fast workflows: learn the time from this story's finished runs (same workflow and mode).
@@ -6404,7 +6404,7 @@ ${text}`)) return;
                             <input
                               type="checkbox"
                               checked={Boolean(settings.devPlus)}
-                              onChange={(event) => updateVideoSettings({ devPlus: event.target.checked, ...(event.target.checked ? { ultraFast: false, devTwoPass: false } : {}) })}
+                              onChange={(event) => updateVideoSettings({ devPlus: event.target.checked, ...(event.target.checked ? { ultraFast: false } : {}) })}
                             />
                             <span className="whitespace-nowrap">DEV+</span>
                           </label>
@@ -6412,12 +6412,12 @@ ${text}`)) return;
                         {fastEngine && settings.devMode && (
                           <label
                             className="flex items-center gap-2 text-sm text-foreground"
-                            title="DEV 2nd pass: after the DEV render, the render node upscales the DEV canvas x1.5 (H3 latent upscaler) and refines it. Same canvas and seed as the DEV take, sharper, about 3x the DEV time. Not with ultra or DEV+."
+                            title="DEV 2nd pass: the render node upscales the DEV canvas (or DEV+ canvas) x1.5 with the H3 latent upscaler and refines it. Sharper, about 3x the DEV time. Not with ultra."
                           >
                             <input
                               type="checkbox"
                               checked={Boolean(settings.devTwoPass)}
-                              onChange={(event) => updateVideoSettings({ devTwoPass: event.target.checked, ...(event.target.checked ? { ultraFast: false, devPlus: false } : {}) })}
+                              onChange={(event) => updateVideoSettings({ devTwoPass: event.target.checked, ...(event.target.checked ? { ultraFast: false } : {}) })}
                             />
                             <span className="whitespace-nowrap">2nd pass (x1.5)</span>
                           </label>

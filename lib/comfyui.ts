@@ -716,7 +716,7 @@ export type FastStoryOptions = {
   plus?: boolean;
   // FULL only: the render node's second pass (see twoPassSizes).
   twoPass?: "fast" | "sharp";
-  // DEV only (fast engines, not ultra or DEV+): the second pass on the DEV canvas, final x1.5.
+  // DEV only (fast engines, not ultra): the second pass on the DEV canvas (or DEV+), final x1.5.
   devTwoPass?: boolean;
   seed: number;
   aspectRatio: string;
@@ -756,7 +756,7 @@ export async function buildFastStory(
   const devMode = options.devMode || Boolean(options.ultra);
   let size = (devMode ? dev : full).size;
   // DEV 2nd pass: first pass = the DEV canvas (same as the DEV take), final = x1.5.
-  const devSecond = devMode && options.devTwoPass && !options.ultra && !options.plus ? twoPassSizes(options.aspectRatio, "sharp", longest, dev.size) : null;
+  const devSecond = devMode && options.devTwoPass && !options.ultra ? twoPassSizes(options.aspectRatio, "sharp", longest, dev.size) : null;
   const twoPass = devSecond ?? (!devMode && options.twoPass ? twoPassSizes(options.aspectRatio, options.twoPass, longest) : null);
   if (twoPass) {
     // The editor canvas is the first pass; the render node upscales it.
