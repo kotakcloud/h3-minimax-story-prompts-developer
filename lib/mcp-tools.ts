@@ -567,7 +567,7 @@ export function h3Tools(api: Api): McpTool[] {
     segmentsDone: run.segmentsDone,
     segmentCount: run.segmentCount,
     engine: run.engine,
-    quality: run.ultraFast ? "ultra fast" : run.devPlus ? "DEV+" : run.devMode ? "DEV" : run.twoPass ? `FULL 2-pass ${run.twoPass}` : "FULL",
+    quality: run.ultraFast ? "ultra fast" : run.devPlus ? "DEV+" : run.devMode ? (run.devTwoPass ? "DEV 2nd pass" : "DEV") : run.twoPass ? `FULL 2-pass ${run.twoPass}` : "FULL",
     seed: run.seed,
     createdAt: run.createdAt,
     ...(run.runningSince ? { runningSince: run.runningSince } : {}),
@@ -717,7 +717,7 @@ export function h3Tools(api: Api): McpTool[] {
     let story = await getStory(str(args, "id", true));
     if (story.segments.length === 0) throw new Error("This story has no prompts yet: run h3_run_step prompts first.");
     const settings: Partial<Story["videoSettings"]> = { ...((args.settings as Partial<Story["videoSettings"]>) || {}) };
-    for (const key of ["engine", "devMode", "ultraFast", "devPlus", "twoPass", "seed", "sampler", "scheduler"] as const) {
+    for (const key of ["engine", "devMode", "ultraFast", "devPlus", "devTwoPass", "twoPass", "seed", "sampler", "scheduler"] as const) {
       if (args[key] !== undefined) (settings as Record<string, unknown>)[key] = args[key];
     }
     if (typeof args.segments === "string") Object.assign(settings, parseRange(args.segments));
@@ -1280,7 +1280,7 @@ export function h3Tools(api: Api): McpTool[] {
       description: [
         "Renders the story's active prompt set as a video in ComfyUI with the selected reference image, exactly like Generate video on the Video step, and records the take on the story (it shows on the Video step). Needs ComfyUI running. Returns at once with runId; follow it with h3_video_status.",
         "Settings not given keep the story's Video settings (default for new stories: veda-turbo, DEV). The ones given are saved on the story, unless onlyThisRun.",
-        "engine: veda-turbo (fastest) | veda-turbo-mt (same + w4a8_convrot TE + mt int8 VAE, faster decode) | veda-turbo8 (MT + ref2v turbo 8-step LoRA, 8 steps) | pika-flex (Pika H3 Flex LoRA + Veda, 6 steps, ~Veda Turbo speed) | singularity-veda | sage-sla | story-v2 | long-take. devMode true = DEV size, false = FULL. ultraFast (fast engines with DEV): a rough quick check. settings.devPlus (fast engines with DEV): DEV+ canvas ~0.74 MP, made to be finished with 1080p fast. twoPass (fast engines, FULL): \"fast\" = first pass at FULL/2.25 px + latent upscale x1.5 refine (same final size, faster) | \"sharp\" = first pass at FULL + x1.5 (final ~2016x1152, slower) | \"\" = off.",
+        "engine: veda-turbo (fastest) | veda-turbo-mt (same + w4a8_convrot TE + mt int8 VAE, faster decode) | veda-turbo8 (MT + ref2v turbo 8-step LoRA, 8 steps) | pika-flex (Pika H3 Flex LoRA + Veda, 6 steps, ~Veda Turbo speed) | singularity-veda | sage-sla | story-v2 | long-take. devMode true = DEV size, false = FULL. ultraFast (fast engines with DEV): a rough quick check. settings.devPlus (fast engines with DEV): DEV+ canvas ~0.74 MP, made to be finished with 1080p fast. settings.devTwoPass (fast engines with DEV, not ultra or DEV+): second pass on the DEV canvas, latent upscale x1.5 + refine (final = DEV x1.5, sharper, slower). twoPass (fast engines, FULL): \"fast\" = first pass at FULL/2.25 px + latent upscale x1.5 refine (same final size, faster) | \"sharp\" = first pass at FULL + x1.5 (final ~2016x1152, slower) | \"\" = off.",
         "segments: render only some, e.g. \"3-6\", \"4\", \"3-\", \"-4\"; \"all\" clears it. aspectRatio \"9:16\": a portrait take (e.g. a Short regenerated in portrait). Other VideoSettings (loras, continueInto, startFrom, v2Megapixels, notifySound…) go in settings.",
       ].join("\n"),
       inputSchema: {
@@ -1291,6 +1291,7 @@ export function h3Tools(api: Api): McpTool[] {
           devMode: { type: "boolean" },
           ultraFast: { type: "boolean" },
           twoPass: { type: "string", enum: ["", "fast", "sharp"] },
+          devTwoPass: { type: "boolean" },
           seed: { type: "number" },
           sampler: { type: "string" },
           scheduler: { type: "string" },

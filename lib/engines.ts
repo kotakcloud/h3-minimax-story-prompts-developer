@@ -143,14 +143,16 @@ function customSize(aspectRatio: string, pixels: number): Size {
 // "sharp": the first pass is FULL size, the final x1.5. tiles: H3 spatial tiling for the high-res pass when the final
 // canvas would not fit in VRAM (0 = off).
 export const TWO_PASS_UPSCALE = 1.5;
+// DEV 2nd pass: pass `base` (the DEV canvas) as the first pass, so the final is DEV x1.5. `mode` is ignored then.
 export function twoPassSizes(
   aspectRatio: string,
   mode: "fast" | "sharp",
   longestSegment = 0,
+  base?: Size,
 ): { first: Size; final: Size; tiles: number } {
   const full = fastStorySize(aspectRatio, false, false, longestSegment).size;
   const first =
-    mode === "sharp" ? full : customSize(aspectRatio, (full.width * full.height) / (TWO_PASS_UPSCALE * TWO_PASS_UPSCALE));
+    base ?? (mode === "sharp" ? full : customSize(aspectRatio, (full.width * full.height) / (TWO_PASS_UPSCALE * TWO_PASS_UPSCALE)));
   const final = { width: Math.round((first.width * TWO_PASS_UPSCALE) / 16) * 16, height: Math.round((first.height * TWO_PASS_UPSCALE) / 16) * 16 };
   const load = (final.width * final.height * (longestSegment + OVERLAP_SECONDS)) / VRAM_PIXEL_SECONDS;
   const tiles = load > 1 ? Math.min(8, Math.max(2, Math.ceil(load))) : 0;

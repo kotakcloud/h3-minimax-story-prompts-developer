@@ -46,6 +46,8 @@ export type VideoPlan = {
   settings: Story["videoSettings"];
   ultra: boolean;
   devPlus: boolean;
+  // DEV 2nd pass on the DEV canvas (x1.5 latent refine): not with ultra or DEV+.
+  devTwoPass: boolean;
   range: { from: number; to: number };
   image: ReferenceImage;
   loras: { name: string; strength: number }[];
@@ -76,6 +78,7 @@ export async function planVideo(
   const ultra = settings.ultraFast && settings.devMode && isFastEngine(settings.engine);
   const devPlus = Boolean(settings.devPlus) && settings.devMode && isFastEngine(settings.engine) && !ultra;
   const twoPass = !settings.devMode && isFastEngine(settings.engine) && (settings.twoPass === "fast" || settings.twoPass === "sharp") ? settings.twoPass : undefined;
+  const devTwoPass = settings.devMode && isFastEngine(settings.engine) && Boolean(settings.devTwoPass) && !ultra && !devPlus;
   // Test mode: only a range of segments; enhancement LoRAs from the LoRA popup.
   const range = renderRange(settings, current.segments.length);
   const renderSegments = current.segments.slice(range.from - 1, range.to);
@@ -153,6 +156,7 @@ export async function planVideo(
     ultra,
     devPlus,
     ...(twoPass ? { twoPass } : {}),
+    ...(devTwoPass ? { devTwoPass: true } : {}),
     seed: settings.seed,
     engine: settings.engine,
     aspectRatio: videoAspect,
@@ -164,7 +168,7 @@ export async function planVideo(
     // Each take in a folder of its own (ref2va workflows), so its segments can be re-rendered later.
     ...(settings.keepTakeSegments !== false && isFastOrV2(settings.engine) ? { keepSegments: true } : {}),
   };
-  return { body, settings, ultra, devPlus, range, image, loras, voices, renderSegments, beforeSegments, intoSegments, beforePart, intoPart, aspectRatio: videoAspect };
+  return { body, settings, ultra, devPlus, devTwoPass, range, image, loras, voices, renderSegments, beforeSegments, intoSegments, beforePart, intoPart, aspectRatio: videoAspect };
 }
 
 // A finished FULL take of the whole story (no test range, not continued into or started from another story).
@@ -252,6 +256,7 @@ export async function planRerender(
     devMode: base.devMode,
     ultraFast: Boolean(base.ultraFast),
     devPlus: Boolean(base.devPlus),
+    devTwoPass: Boolean(base.devTwoPass),
     twoPass: base.twoPass || "",
     seed,
     onlyFrom: 0,
@@ -308,7 +313,7 @@ export function videoRunRecord(
     kept?: unknown;
   },
 ): VideoRun {
-  const { settings, ultra, devPlus, range, image, loras, voices, renderSegments, beforeSegments, intoSegments, beforePart, intoPart } = plan;
+  const { settings, ultra, devPlus, devTwoPass, range, image, loras, voices, renderSegments, beforeSegments, intoSegments, beforePart, intoPart } = plan;
   const v2 = settings.engine === "story-v2";
   // Long take: the workflow's fixed DEV / FINAL resolution and steps.
   const longTake = settings.devMode ? { megapixels: 0.47, steps: 10 } : { megapixels: 0.8, steps: 16 };
@@ -332,6 +337,7 @@ export function videoRunRecord(
     devMode: settings.devMode,
     ...(ultra ? { ultraFast: true } : {}),
     ...(devPlus ? { devPlus: true } : {}),
+    ...(devTwoPass ? { devTwoPass: true } : {}),
     ...(!settings.devMode && isFastEngine(settings.engine) && (settings.twoPass === "fast" || settings.twoPass === "sharp") ? { twoPass: settings.twoPass } : {}),
     ...(settings.notifySound ? { notifySound: true } : {}),
     ...(settings.autoPlay ? { autoPlay: true } : {}),
@@ -439,6 +445,7 @@ export function otherOrientationRun(
     devMode: run.devMode,
     ultraFast: Boolean(run.ultraFast),
     devPlus: Boolean(run.devPlus),
+    devTwoPass: Boolean(run.devTwoPass),
     twoPass: run.twoPass || "",
     seed: run.seed,
     sampler: run.sampler,

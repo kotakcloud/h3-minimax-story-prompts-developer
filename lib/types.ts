@@ -197,6 +197,8 @@ export type VideoSettings = {
   // Fast workflows only, FULL only: the render node's second pass (latent upscale x1.5 + a short refine).
   // "fast" = first pass at FULL/2.25 pixels, same final size as FULL; "sharp" = first pass at FULL size, final x1.5.
   twoPass?: TwoPassMode;
+  // Fast workflows, DEV only (not with ultra or DEV+): a second pass on the DEV canvas, latent upscale x1.5 + refine.
+  devTwoPass?: boolean;
   seed: number;
   engine: VideoEngine;
   // Story V2 only: pass-1 megapixels and steps for FULL and DEV renders.
@@ -256,6 +258,7 @@ export type VideoRun = {
   ultraFast?: boolean;
   devPlus?: boolean;
   twoPass?: "fast" | "sharp";
+  devTwoPass?: boolean;
   // Queued with "Play a sound when done".
   notifySound?: boolean;
   // Play when done (opens the Video step), or play in picture in picture.

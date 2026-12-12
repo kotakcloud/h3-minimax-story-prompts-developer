@@ -302,7 +302,7 @@ function runLabelLines(run: VideoRun, story: Story, letter: string): string[] {
   const revision = revisions[setNumber - 1];
   const durations = run.durations || revision?.segments.map((segment) => segment.duration) || [];
   const quality = [
-    run.ultraFast ? "ULTRA FAST" : run.devPlus ? "DEV+" : run.devMode ? "DEV" : run.engine === "long-take" || !run.engine ? "Final" : run.twoPass ? `FULL 2P ${run.twoPass}` : "FULL",
+    run.ultraFast ? "ULTRA FAST" : run.devPlus ? "DEV+" : run.devMode ? (run.devTwoPass ? "DEV 2nd pass" : "DEV") : run.engine === "long-take" || !run.engine ? "Final" : run.twoPass ? `FULL 2P ${run.twoPass}` : "FULL",
     run.width && run.height ? `${run.width}×${run.height}` : run.megapixels ? `${run.megapixels} MP` : "",
     run.steps ? `${run.steps} steps` : "",
   ]
@@ -2602,7 +2602,7 @@ The file stays in ComfyUI output: ${run.video.subfolder}\${run.video.filename}` 
     const own = current?.videos.find((run) => run.id === runId);
     if (!current || !own?.video) return;
     const label = (run: VideoRun) =>
-      `${engineInfo(run.engine).short} · ${run.ultraFast ? "ULTRA FAST" : run.devPlus ? "DEV+" : run.devMode ? "DEV" : run.twoPass ? `FULL 2P ${run.twoPass}` : "FULL"} · ${new Date(run.createdAt).toLocaleString()}`;
+      `${engineInfo(run.engine).short} · ${run.ultraFast ? "ULTRA FAST" : run.devPlus ? "DEV+" : run.devMode ? (run.devTwoPass ? "DEV 2nd pass" : "DEV") : run.twoPass ? `FULL 2P ${run.twoPass}` : "FULL"} · ${new Date(run.createdAt).toLocaleString()}`;
     const mine = { storyId: current.id, code: current.code, title: current.title, runId: own.id, label: label(own), video: own.video };
     const theirs = { storyId: take.story.id, code: take.story.code, title: take.story.title, runId: take.run.id, label: label(take.run), video: take.run.video };
     const parts = thisFirst ? [mine, theirs] : [theirs, mine];
@@ -6088,7 +6088,7 @@ ${text}`)) return;
                         {language ? ` (${language})` : ""}: {story.segments.length} segments · {seconds}s
                       </p>
                       <p>
-                        {engineInfo(settings.engine).short} · {settings.ultraFast && settings.devMode && isFastEngine(settings.engine) ? "ULTRA FAST" : settings.devMode && settings.devPlus && isFastEngine(settings.engine) ? "DEV+" : settings.devMode ? "DEV" : settings.twoPass && isFastEngine(settings.engine) ? `FULL 2P ${settings.twoPass}` : "FULL"} · seed {settings.seed}
+                        {engineInfo(settings.engine).short} · {settings.ultraFast && settings.devMode && isFastEngine(settings.engine) ? "ULTRA FAST" : settings.devMode && settings.devPlus && isFastEngine(settings.engine) ? "DEV+" : settings.devMode ? (settings.devTwoPass && isFastEngine(settings.engine) ? "DEV 2nd pass" : "DEV") : settings.twoPass && isFastEngine(settings.engine) ? `FULL 2P ${settings.twoPass}` : "FULL"} · seed {settings.seed}
                       </p>
                       <p>LoRAs: {loras.length ? loras.map((lora) => `${lora.name} @ ${lora.strength}`).join(", ") : "none"}</p>
                       {image?.grid && <p>Storyboard grid with {image.grid.panels.length} panels, feed: {story.gridFeed}</p>}
@@ -6142,6 +6142,9 @@ ${text}`)) return;
               const fastCanvas = fastFit.size;
               const twoPass = fastEngine && !settings.devMode && (settings.twoPass === "fast" || settings.twoPass === "sharp") ? settings.twoPass : null;
               const twoPassFit = twoPass ? twoPassSizes(videoAspect, twoPass, longestSegment) : null;
+              // DEV 2nd pass: first pass = the DEV canvas, final x1.5 (not with ultra or DEV+).
+              const devTwoPass = Boolean(fastEngine) && settings.devMode && Boolean(settings.devTwoPass) && !ultra && !devPlus;
+              const devTwoPassFit = devTwoPass ? twoPassSizes(videoAspect, "sharp", longestSegment, fastCanvas) : null;
               const gridLongTake = Boolean(image?.grid) && settings.engine === "long-take";
               // Fast workflows: learn the time from this story's finished runs (same workflow and mode).
               const fastRuns = story.videos.filter(
@@ -6152,6 +6155,7 @@ ${text}`)) return;
                   Boolean(run.ultraFast) === ultra &&
                   Boolean(run.devPlus) === devPlus &&
                   (run.twoPass || null) === twoPass &&
+                  Boolean(run.devTwoPass) === devTwoPass &&
                   run.finishedAt &&
                   (run.durations?.length || 0) > 0,
               );
@@ -6271,7 +6275,7 @@ ${text}`)) return;
                               const only = range.from > 1 || range.to < story.segments.length;
                               return [
                                 engineInfo(settings.engine).short,
-                                ultra ? "ULTRA FAST" : devPlus ? "DEV+" : settings.devMode ? "DEV" : twoPass ? `FULL 2P ${twoPass}` : "FULL",
+                                ultra ? "ULTRA FAST" : devPlus ? "DEV+" : settings.devMode ? (devTwoPass ? "DEV 2nd pass" : "DEV") : twoPass ? `FULL 2P ${twoPass}` : "FULL",
                                 only ? `segments ${range.from}-${range.to} of ${story.segments.length}` : `${story.segments.length} segments`,
                                 `seed ${settings.seed}`,
                                 running ? "a video is running" : "",
@@ -6367,7 +6371,9 @@ ${text}`)) return;
                           <span className="whitespace-nowrap">DEV MODE</span>
                           <span className="text-xs text-muted">
                             {fastEngine
-                              ? twoPassFit
+                              ? devTwoPassFit
+                                ? `DEV 2nd pass · ${devTwoPassFit.first.width}×${devTwoPassFit.first.height} -> ${devTwoPassFit.final.width}×${devTwoPassFit.final.height} · ${FAST_ENGINE_STEPS[fastEngine]} steps + x1.5 latent refine${devTwoPassFit.tiles ? ` · ${devTwoPassFit.tiles} tiles` : ""}`
+                                : twoPassFit
                                 ? `full · ${twoPassFit.first.width}×${twoPassFit.first.height} -> ${twoPassFit.final.width}×${twoPassFit.final.height} · ${FAST_ENGINE_STEPS[fastEngine]} steps + x1.5 latent refine${twoPassFit.tiles ? ` · ${twoPassFit.tiles} tiles` : ""}`
                                 : `${ultra ? "preview" : devPlus ? "draft+ (for 1080p fast)" : settings.devMode ? "draft" : "full"} · ${fastCanvas.width}×${fastCanvas.height} · ${ultra ? ULTRA_STEPS[fastEngine] : FAST_ENGINE_STEPS[fastEngine]} steps · single pass`
                               : v2
@@ -6385,7 +6391,7 @@ ${text}`)) return;
                             <input
                               type="checkbox"
                               checked={settings.ultraFast}
-                              onChange={(event) => updateVideoSettings({ ultraFast: event.target.checked })}
+                              onChange={(event) => updateVideoSettings({ ultraFast: event.target.checked, ...(event.target.checked ? { devTwoPass: false } : {}) })}
                             />
                             <span className="whitespace-nowrap">ULTRA FAST</span>
                           </label>
@@ -6398,9 +6404,22 @@ ${text}`)) return;
                             <input
                               type="checkbox"
                               checked={Boolean(settings.devPlus)}
-                              onChange={(event) => updateVideoSettings({ devPlus: event.target.checked, ...(event.target.checked ? { ultraFast: false } : {}) })}
+                              onChange={(event) => updateVideoSettings({ devPlus: event.target.checked, ...(event.target.checked ? { ultraFast: false, devTwoPass: false } : {}) })}
                             />
                             <span className="whitespace-nowrap">DEV+</span>
+                          </label>
+                        )}
+                        {fastEngine && settings.devMode && (
+                          <label
+                            className="flex items-center gap-2 text-sm text-foreground"
+                            title="DEV 2nd pass: after the DEV render, the render node upscales the DEV canvas x1.5 (H3 latent upscaler) and refines it. Same canvas and seed as the DEV take, sharper, about 3x the DEV time. Not with ultra or DEV+."
+                          >
+                            <input
+                              type="checkbox"
+                              checked={Boolean(settings.devTwoPass)}
+                              onChange={(event) => updateVideoSettings({ devTwoPass: event.target.checked, ...(event.target.checked ? { ultraFast: false, devPlus: false } : {}) })}
+                            />
+                            <span className="whitespace-nowrap">2nd pass (x1.5)</span>
                           </label>
                         )}
                         {fastEngine && !settings.devMode && (

@@ -716,6 +716,8 @@ export type FastStoryOptions = {
   plus?: boolean;
   // FULL only: the render node's second pass (see twoPassSizes).
   twoPass?: "fast" | "sharp";
+  // DEV only (fast engines, not ultra or DEV+): the second pass on the DEV canvas, final x1.5.
+  devTwoPass?: boolean;
   seed: number;
   aspectRatio: string;
   projectBase: string;
@@ -753,7 +755,9 @@ export async function buildFastStory(
   const dev = fastStorySize(options.aspectRatio, true, options.ultra, 0, options.plus && !options.ultra);
   const devMode = options.devMode || Boolean(options.ultra);
   let size = (devMode ? dev : full).size;
-  const twoPass = !devMode && options.twoPass ? twoPassSizes(options.aspectRatio, options.twoPass, longest) : null;
+  // DEV 2nd pass: first pass = the DEV canvas (same as the DEV take), final = x1.5.
+  const devSecond = devMode && options.devTwoPass && !options.ultra && !options.plus ? twoPassSizes(options.aspectRatio, "sharp", longest, dev.size) : null;
+  const twoPass = devSecond ?? (!devMode && options.twoPass ? twoPassSizes(options.aspectRatio, options.twoPass, longest) : null);
   if (twoPass) {
     // The editor canvas is the first pass; the render node upscales it.
     editor.resolution = "width x height (custom)";
@@ -775,8 +779,8 @@ export async function buildFastStory(
     workflow[STORY_FAST.devSize].inputs.value = "width x height (custom)";
   }
 
-  const fullProject = `${options.projectBase}${twoPass ? (options.twoPass === "sharp" ? "_2ps" : "_2pf") : ""}`;
-  const devProject = `${options.projectBase}_${options.ultra ? "ultra" : options.plus ? "devplus" : "dev"}`;
+  const fullProject = `${options.projectBase}${twoPass && !devSecond ? (options.twoPass === "sharp" ? "_2ps" : "_2pf") : ""}`;
+  const devProject = `${options.projectBase}_${options.ultra ? "ultra" : options.plus ? "devplus" : "dev"}${devSecond ? "2p" : ""}`;
   workflow[STORY_FAST.devMode].inputs.value = devMode;
   workflow[STORY_FAST.projectName].inputs.value = options.project?.name || fullProject;
   workflow[STORY_FAST.devProjectName].inputs.value = options.project?.name || devProject;

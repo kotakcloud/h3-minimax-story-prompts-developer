@@ -22,6 +22,7 @@ export async function POST(request: Request) {
       ultra?: boolean;
       devPlus?: boolean;
       twoPass?: string;
+      devTwoPass?: boolean;
       seed?: number;
       engine?: string;
       aspectRatio?: string;
@@ -201,7 +202,9 @@ export async function POST(request: Request) {
     if (isFastEngine(body.engine)) {
       const projectBase = `h3s_${storyId.slice(0, 8)}_${FAST_ENGINE_TAG[body.engine]}`;
       const devish = body.devMode !== false || body.ultra === true;
-      if (!ownProject && body.keepSegments === true) ownProject = keptProjectName(devish ? `${projectBase}_${body.ultra === true ? "ultra" : body.devPlus === true ? "devplus" : "dev"}` : body.twoPass === "fast" || body.twoPass === "sharp" ? `${projectBase}_${body.twoPass === "sharp" ? "2ps" : "2pf"}` : projectBase);
+      // DEV 2nd pass: not with ultra or DEV+ (the builder ignores it then too).
+      const devTwoPassOn = body.devMode !== false && body.ultra !== true && body.devPlus !== true && body.devTwoPass === true;
+      if (!ownProject && body.keepSegments === true) ownProject = keptProjectName(devish ? `${projectBase}_${body.ultra === true ? "ultra" : body.devPlus === true ? "devplus" : "dev"}${devTwoPassOn ? "2p" : ""}` : body.twoPass === "fast" || body.twoPass === "sharp" ? `${projectBase}_${body.twoPass === "sharp" ? "2ps" : "2pf"}` : projectBase);
       const promptIds: string[] = [];
       let queued: Awaited<ReturnType<typeof queueFastStory>> | null = null;
       for (const job of jobs) {
@@ -213,6 +216,7 @@ export async function POST(request: Request) {
         ultra: body.ultra === true,
         plus: body.devPlus === true && body.devMode !== false,
         twoPass: body.devMode === false && (body.twoPass === "fast" || body.twoPass === "sharp") ? body.twoPass : undefined,
+        devTwoPass: body.devMode !== false && body.ultra !== true && body.devPlus !== true && body.devTwoPass === true,
         seed: Math.max(0, Math.floor(Number(body.seed) || 0)),
         aspectRatio,
         projectBase,
