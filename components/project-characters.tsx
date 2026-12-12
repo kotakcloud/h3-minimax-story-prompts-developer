@@ -39,7 +39,6 @@ export function ProjectCharacters({
   const [voiceWorking, setVoiceWorking] = useState<string | null>(null);
   const [voiceSince, setVoiceSince] = useState(0);
   const [now, setNow] = useState(() => Date.now());
-  const [removeMusic, setRemoveMusic] = useState(true);
   const logged = useLoggedFetch();
   const cards = project.characters || [];
 
@@ -81,7 +80,8 @@ export function ProjectCharacters({
       const form = new FormData();
       form.append("projectId", project.id);
       form.append("characterId", cardId);
-      form.append("separate", removeMusic ? "1" : "0");
+      // The sample is taken as it is (no music removal: that would wait in ComfyUI's queue).
+      form.append("separate", "0");
       form.append("file", file);
       const response = await logged("/api/voices", { method: "POST", body: form });
       const data = (await response.json()) as { sample?: VoiceSample; error?: string };
@@ -238,10 +238,6 @@ export function ProjectCharacters({
               </button>
             </div>
           )}
-          <label className="flex items-center gap-1.5 text-xs text-muted">
-            <input type="checkbox" checked={removeMusic} onChange={(event) => setRemoveMusic(event.target.checked)} />
-            Remove the music from new voices (Mel-Band RoFormer in ComfyUI: it waits behind queued renders)
-          </label>
           {note && <p className="text-xs text-muted">{note}</p>}
           {preview.length > 0 && (
             <ul className="grid gap-2 sm:grid-cols-2">
@@ -269,7 +265,6 @@ export function ProjectCharacters({
                       {voiceWorking === card.id ? (
                         <span className="text-amber-300">
                           Saving voice… {elapsed} s
-                          {removeMusic && elapsed > 20 ? " (removing the music waits for ComfyUI's queue; see the debug panel)" : ""}
                         </span>
                       ) : (
                         <>
