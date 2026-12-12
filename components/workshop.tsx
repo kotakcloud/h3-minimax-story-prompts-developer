@@ -31,6 +31,7 @@ import { SegmentRangeInput } from "@/components/segment-range-input";
 import { newId, copyText } from "@/lib/browser-safe";
 import { duplicateSegmentId, frameFor, segmentTitle } from "@/lib/segment-ids";
 import { CastEditor } from "@/components/cast-editor";
+import { StoryPills } from "@/components/story-pills";
 import { applyCast } from "@/lib/character-ids";
 import { Money } from "@/components/money";
 import { formatInr } from "@/lib/money";
@@ -565,6 +566,22 @@ export function Workshop({
   const [gridPicker, setGridPicker] = useState<{ segmentId: string; number: number } | null>(null);
   // Prompts tab: choose one of the story's own pictures (place pictures, panels, reference images) for a segment.
   const [picturePicker, setPicturePicker] = useState<{ segmentId: string; number: number } | null>(null);
+  // The project's stories, for the number pills in this story's header.
+  const [pillStories, setPillStories] = useState<StorySummary[]>([]);
+  const pillProject = story?.projectId ?? "";
+  useEffect(() => {
+    if (!pillProject) return;
+    let stopped = false;
+    fetch("/api/stories")
+      .then((response) => response.json())
+      .then((data: { stories?: StorySummary[] }) => {
+        if (!stopped) setPillStories((data.stories || []).filter((item) => item.projectId === pillProject && !item.archived));
+      })
+      .catch(() => !stopped && setPillStories([]));
+    return () => {
+      stopped = true;
+    };
+  }, [pillProject]);
   // Other stories of this project, for Continue into (loaded when the Video step opens).
   const [projectStories, setProjectStories] = useState<StorySummary[] | null>(null);
   // Published versions (intro + video + outro) of this story's generations, and the intros and outros set in
@@ -4227,6 +4244,7 @@ ${text}`)) return;
             </div>
           </header>
 
+          <StoryPills stories={pillStories} currentId={story.id} step={step} />
           <nav className="flex flex-wrap gap-2 pb-3">
             {storySteps(story).map((item) => {
               const manual = aiCost?.manualByStep?.[item];

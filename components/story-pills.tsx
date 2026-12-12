@@ -1,25 +1,33 @@
 "use client";
 
+import Link from "next/link";
 import type { StorySummary } from "@/lib/types";
 
-// The story numbers as pills in one row, in the list's header: each scrolls to that story's row in the list. Sorted high to
-// low. Shown only when the list has more than two stories (the same as the strip at the left edge).
-export function StoryPills({ stories }: { stories: StorySummary[] }) {
+// The project's story numbers as standing pills in one row, in a story's view: each digit stands under the one before it.
+// Clicking one opens that story (at the same step). Sorted high to low. Shown only when the project has more than two stories.
+export function StoryPills({ stories, currentId, step }: { stories: StorySummary[]; currentId: string; step: string }) {
   if (stories.length <= 2) return null;
   const sorted = [...stories].sort((a, b) => (Number(b.code) || 0) - (Number(a.code) || 0));
   return (
-    <nav aria-label="Stories in this project" className="flex w-full gap-1.5 overflow-x-auto pb-1 [scrollbar-width:thin]">
-      {sorted.map((story) => (
-        <button
-          key={story.id}
-          type="button"
-          title={story.title}
-          onClick={() => document.getElementById(`story-${story.id}`)?.scrollIntoView({ behavior: "smooth", block: "start" })}
-          className="shrink-0 rounded-full border border-line px-3 py-1 font-mono text-xs text-muted hover:border-accent hover:text-foreground"
-        >
-          {story.code || story.id}
-        </button>
-      ))}
+    <nav aria-label="Stories in this project" className="flex flex-wrap gap-1.5 pb-3">
+      {sorted.map((story) => {
+        const current = story.id === currentId;
+        return (
+          <Link
+            key={story.id}
+            href={`/stories/${story.id}/${step}`}
+            title={story.title}
+            aria-current={current ? "page" : undefined}
+            className={`flex flex-col items-center rounded-full border px-2 py-1.5 font-mono text-[11px] leading-[1.15] ${
+              current ? "border-accent text-foreground" : "border-line text-muted hover:border-accent hover:text-foreground"
+            }`}
+          >
+            {(story.code || story.id).split("").map((digit, index) => (
+              <span key={index}>{digit}</span>
+            ))}
+          </Link>
+        );
+      })}
     </nav>
   );
 }
