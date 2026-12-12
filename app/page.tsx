@@ -8,6 +8,7 @@ import { IconButton, IconLink, Icons } from "@/components/icons";
 import { ImportVideoFile } from "@/components/import-video-file";
 import { Money } from "@/components/money";
 import { StoryNote } from "@/components/story-note";
+import { StoryRail } from "@/components/story-rail";
 import { VideoPlayer } from "@/components/video-player";
 import type { Project, StoryStep, StorySummary, StoryType } from "@/lib/types";
 import { DuplicateStory } from "@/components/duplicate-story";
@@ -566,6 +567,7 @@ export default function Home() {
         </div>
       )}
 
+      <StoryRail stories={visible} />
       {visible.length === 0 ? (
         <p className="text-sm text-muted">
           {listView === "archived"
