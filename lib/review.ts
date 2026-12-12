@@ -3,6 +3,7 @@ import type { ReviewNote, Story, VideoRun } from "./types";
 // Video review (Video step › Review): the owner marks problems at a time of a take; the report tells an AI what to fix
 // around which second. Check ids follow C:\myfiles\projects\my\ai-handoffs\AI-CHECKLIST-video-review.md.
 
+import { takeQuality } from "./types";
 export const CHECKLIST_PATH = "C:\\myfiles\\projects\\my\\ai-handoffs\\AI-CHECKLIST-video-review.md";
 
 export const REVIEW_CHECKS: { group: string; items: { id: string; label: string }[] }[] = [
@@ -153,7 +154,7 @@ export function segmentAt(run: VideoRun, time: number, fileSeconds: number, boun
 }
 
 export function takeName(run: VideoRun): string {
-  const quality = run.ultraFast ? "ULTRA FAST" : run.devMode ? "DEV" : "FULL";
+  const quality = takeQuality(run);
   return `${new Date(run.finishedAt || run.createdAt).toLocaleString()} · ${quality} · seed ${run.seed}${run.aspectRatio ? ` · ${run.aspectRatio.split(" ")[0]}` : ""}`;
 }
 
@@ -233,7 +234,7 @@ export function reviewReport(
     "",
     `- Story: H3 Story Prompt Workshop, id ${story.id} (http://localhost:38217/stories/${story.code || story.id}/video)`,
     run
-      ? `- Take: take id ${run.id} · ${run.ultraFast ? "ULTRA FAST" : run.devMode ? "DEV" : "FULL"} · seed ${run.seed}${run.aspectRatio ? ` · ${run.aspectRatio.split(" ")[0]}` : ""} · ${run.segmentCount} segments · started ${when(run.createdAt)}, finished ${when(run.finishedAt)}`
+      ? `- Take: take id ${run.id} · ${takeQuality(run)} · seed ${run.seed}${run.aspectRatio ? ` · ${run.aspectRatio.split(" ")[0]}` : ""} · ${run.segmentCount} segments · started ${when(run.createdAt)}, finished ${when(run.finishedAt)}`
       : `- Take: ${runId}`,
     ...(run
       ? [

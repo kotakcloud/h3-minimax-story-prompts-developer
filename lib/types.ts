@@ -187,6 +187,19 @@ export function activePromptStyle(story: Pick<Story, "segments" | "promptRevisio
 
 export type TwoPassMode = "" | "fast" | "sharp";
 
+// A take counts as FULL when it is a FULL render, or DEV+ with the 2nd pass (x1.5): that setup is "FULL (1.5x)".
+export function isFullTake(run: { devMode: boolean; devPlus?: boolean; devTwoPass?: boolean }): boolean {
+  return !run.devMode || Boolean(run.devPlus && run.devTwoPass);
+}
+
+// The quality word shown for a take.
+export function takeQuality(run: { ultraFast?: boolean; devMode: boolean; devPlus?: boolean; devTwoPass?: boolean }): string {
+  if (run.ultraFast) return "ULTRA FAST";
+  if (run.devMode && run.devPlus && run.devTwoPass) return "FULL (1.5x)";
+  if (run.devMode && run.devPlus) return "DEV+";
+  return isFullTake(run) ? "FULL" : "DEV";
+}
+
 export type VideoSettings = {
   devMode: boolean;
   // Fast workflows only, on top of DEV: a small preview canvas and fewer steps, for trying out a story.

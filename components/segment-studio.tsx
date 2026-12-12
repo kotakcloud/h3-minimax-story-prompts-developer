@@ -11,6 +11,7 @@ import { storyRevisions, type PromptSegment, type Story, type VideoRun } from "@
 // Segment studio (Video step): every segment's prompt next to its clip from a take, a per-segment AI update with a
 // comment, a re-run of just that segment, a take picked per segment, and Assemble: one video from the picked takes.
 
+import { takeQuality } from "@/lib/types";
 export type SegmentTake = {
   run: VideoRun;
   // Position of the segment inside the take (0-based, counting every segment the take rendered).
@@ -57,7 +58,7 @@ function Highlighted({ text }: { text: string }) {
 
 export function takeLabel(take: SegmentTake): string {
   const run = take.run;
-  const quality = run.ultraFast ? "ULTRA FAST" : run.devMode ? "DEV" : "FULL";
+  const quality = takeQuality(run);
   return `${engineInfo(run.engine).short} · ${quality} · seed ${run.seed} · set ${take.setNumber} · ${new Date(run.createdAt).toLocaleString()}`;
 }
 

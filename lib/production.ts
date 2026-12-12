@@ -48,7 +48,7 @@ export function defaultChapters(stories: Story[]): ProductionChapter[] {
     .map((story) => ({ storyId: story.id }));
 }
 
-const quality = (run: VideoRun) => (run.ultraFast ? "ultra" : run.devPlus ? "DEV+" : run.devMode ? (run.devTwoPass ? "DEV 2nd pass" : "DEV") : run.twoPass ? `FULL 2-pass` : "FULL");
+const quality = (run: VideoRun) => (run.ultraFast ? "ultra" : run.devMode && run.devPlus && run.devTwoPass ? "FULL (1.5x)" : run.devPlus ? "DEV+" : run.devMode ? (run.devTwoPass ? "DEV 2nd pass" : "DEV") : run.twoPass ? `FULL 2-pass` : "FULL");
 
 // The take that is the chapter's final: the one picked, else the story's Latest FULL take, else among takes of the whole
 // story the best-rated, then one with a finished finish, then the newest.

@@ -7,6 +7,7 @@ import { isFastEngine } from "@/lib/engines";
 import { frameFor } from "@/lib/segment-ids";
 import { activePromptStyle, type PromptSegment, type ReferenceImage, type Story, type VideoEngine, type VideoRun } from "@/lib/types";
 
+import { isFullTake } from "@/lib/types";
 type Picture = { filename: string; subfolder: string; type: string };
 type StoryRef = { storyId: string; code: string };
 
@@ -173,7 +174,7 @@ export async function planVideo(
 
 // A finished FULL take of the whole story (no test range, not continued into or started from another story).
 export function isWholeFullTake(run: VideoRun): boolean {
-  if (run.status !== "done" || !run.video || run.devMode || run.ultraFast) return false;
+  if (run.status !== "done" || !run.video || !isFullTake(run) || run.ultraFast) return false;
   if (run.continuedInto || run.startedFrom || (run.firstSegment && run.firstSegment > 1)) return false;
   return !(run.totalSegments && run.segmentCount < run.totalSegments);
 }

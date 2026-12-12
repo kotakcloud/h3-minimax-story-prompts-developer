@@ -6,6 +6,7 @@ import type { Story, VideoRun } from "@/lib/types";
 import { rerenderProblem, rerenderRanges } from "@/lib/video-run";
 
 // The segments whose prompt differs from the take's prompt set (what a re-render would change).
+import { takeQuality } from "@/lib/types";
 export function changedSinceTake(story: Story, run: VideoRun): number[] {
   const revision = story.promptRevisions.find((item) => item.id === run.revisionId);
   if (!revision) return [];
@@ -55,7 +56,7 @@ export function RerenderDialog({
         <p className="mt-1 text-xs text-muted">
           Only the ticked segments are rendered again (with the current prompts and pictures); every other segment is
           reused from this take as it is, and the result is the whole video as a new take. Same workflow,{" "}
-          {run.devMode ? "DEV" : "FULL"} quality and canvas as this take.
+          {takeQuality(run)} quality and canvas as this take.
         </p>
         {problem ? (
           <p className="mt-3 rounded-lg border border-amber-400/50 bg-amber-400/10 p-2 text-amber-200">{problem}</p>

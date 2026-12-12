@@ -36,6 +36,7 @@ import fs from "node:fs";
 import path from "node:path";
 
 // Frames from grid needs a model that sees images; this one read the grid in the research test (README, Storyboard grids).
+import { isFullTake, takeQuality } from "@/lib/types";
 const GRID_VISION_MODEL = "google/gemini-3.7-flash";
 
 // Width and height from a PNG's header, or null when the bytes are not a PNG.
@@ -82,7 +83,7 @@ const cut = (text: string, n: number) => {
 
 // One line for a take: what an agent needs to decide its next call.
 export function takeLine(v: VideoRun): string {
-  const kind = v.devMode ? (v.devPlus ? "DEV+" : "DEV") : "FULL";
+  const kind = takeQuality(v);
   const fin = v.finish ? ` finish:${v.finish.size}/${v.finish.status}` : "";
   const rr = v.rerendered?.length ? ` rerendered:${v.rerendered.join(",")}` : "";
   const err = v.error ? ` error:${cut(v.error, 80)}` : "";
@@ -162,8 +163,8 @@ export function whatNext(story: Story, base = "http://localhost:38217"): string 
   if (active.length) return out(`${active.length} take(s) rendering: ${active.map(takeLine).join(" ; ")}`, `h3_wait {runs:[{id, runId:"${active[0].id}"}]}`);
   const finished = videos.filter((v) => v.status === "done");
   if (!finished.length) return out("no take yet.", `h3_start_video {id, devMode:true} (DEV first; owner reviews before FULL)`);
-  const full = finished.find((v) => !v.devMode);
-  const dev = finished.find((v) => v.devMode);
+  const full = finished.find((v) => isFullTake(v));
+  const dev = finished.find((v) => !isFullTake(v));
   done.push(`takes ${finished.length}`);
   const notes = (story.reviewNotes || []).length;
   const blocked = dev ? hardFailures(story, dev.id) : [];
@@ -567,7 +568,7 @@ export function h3Tools(api: Api): McpTool[] {
     segmentsDone: run.segmentsDone,
     segmentCount: run.segmentCount,
     engine: run.engine,
-    quality: run.ultraFast ? "ultra fast" : run.devPlus ? "DEV+" : run.devMode ? (run.devTwoPass ? "DEV 2nd pass" : "DEV") : run.twoPass ? `FULL 2-pass ${run.twoPass}` : "FULL",
+    quality: run.twoPass && !run.devMode ? `FULL 2-pass ${run.twoPass}` : run.ultraFast ? "ultra fast" : takeQuality(run),
     seed: run.seed,
     createdAt: run.createdAt,
     ...(run.runningSince ? { runningSince: run.runningSince } : {}),
@@ -1105,7 +1106,7 @@ export function h3Tools(api: Api): McpTool[] {
         return list
           .map((s) => {
             const v = s.latestVideo;
-            const take = v ? `${v.devMode ? "DEV" : "FULL"} ${v.createdAt.slice(0, 10)}` : "no video";
+            const take = v ? `${takeQuality(v)} ${v.createdAt.slice(0, 10)}` : "no video";
             const flags = `${s.archived ? " archived" : ""}${s.completedAt ? " done" : ""}`;
             return `#${s.code} ${s.title} | ${s.step} | f${s.frameCount}/s${s.segmentCount} | ${take}${flags} | ${s.id}`;
           })

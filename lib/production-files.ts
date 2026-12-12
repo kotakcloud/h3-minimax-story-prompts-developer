@@ -14,6 +14,7 @@ import { buildVideoPackage } from "./video-package";
 // ComfyUI ran, the Easy-Media project files (segments, context latents), the models it used and ComfyUI's log of the
 // run. One folder per generation; preparing again replaces it.
 
+import { isFullTake, takeQuality } from "./types";
 const run = promisify(execFile);
 const FFPROBE = process.env.FFPROBE_PATH || "ffprobe";
 const MODEL_FILE = /\.(safetensors|gguf|ckpt|pt|pth|sft|bin)$/i;
@@ -44,7 +45,7 @@ export function productionFolder(story: Story, videoRun: VideoRun): string {
   return path.join(
     productionRoot(),
     `${story.code}-${slug(story.title)}`,
-    `${stamp(videoRun.createdAt)}_${videoRun.devMode ? "dev" : "final"}_${videoRun.id.slice(0, 8)}`,
+    `${stamp(videoRun.createdAt)}_${isFullTake(videoRun) ? "final" : "dev"}_${videoRun.id.slice(0, 8)}`,
   );
 }
 
@@ -130,7 +131,7 @@ function promptsMarkdown(story: Story, videoRun: VideoRun, segments: { id: strin
 
 // The app's own video file (lib/video-package.ts) for exactly this generation, so "Import video file" renders it again.
 function storyAsRun(story: Story, videoRun: VideoRun, segments: Story["segments"]): Story {
-  const settings = { ...story.videoSettings, devMode: videoRun.devMode, ultraFast: Boolean(videoRun.ultraFast), seed: videoRun.seed };
+  const settings = { ...story.videoSettings, devMode: videoRun.devMode, devPlus: Boolean(videoRun.devPlus), devTwoPass: Boolean(videoRun.devTwoPass), ultraFast: Boolean(videoRun.ultraFast), seed: videoRun.seed };
   if (videoRun.engine) settings.engine = videoRun.engine;
   if (videoRun.loras) settings.loras = videoRun.loras.map((lora) => ({ ...lora, enabled: true }));
   if (videoRun.sampler) settings.sampler = videoRun.sampler;
@@ -255,7 +256,7 @@ function readme(
   const lines = [
     `# Production files — #${story.code} ${story.title}`,
     "",
-    `- Generation: ${videoRun.id} (${videoRun.devMode ? "DEV draft" : "final"}), made ${new Date(videoRun.createdAt).toLocaleString()}${
+    `- Generation: ${videoRun.id} (${takeQuality(videoRun)}), made ${new Date(videoRun.createdAt).toLocaleString()}${
       took ? `, render ${Math.floor(took / 60)} min ${took % 60} s` : ""
     }`,
     `- Workflow: ${videoRun.engine || "long take"} · ${[videoRun.width && videoRun.height ? `${videoRun.width}×${videoRun.height}` : "", videoRun.megapixels !== undefined ? `${videoRun.megapixels} MP` : "", videoRun.steps !== undefined ? `${videoRun.steps} steps` : "", videoRun.aspectRatio || ""].filter(Boolean).join(" · ")}`,

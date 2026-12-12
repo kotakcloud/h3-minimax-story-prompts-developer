@@ -4,6 +4,7 @@ import { useEffect, useMemo, useState, type ReactNode } from "react";
 import { engineInfo } from "@/lib/engines";
 import type { Story, StorySummary, VideoRun } from "@/lib/types";
 
+import { takeQuality } from "@/lib/types";
 export type PickedTake = { story: Story; run: VideoRun & { video: NonNullable<VideoRun["video"]> } };
 
 function viewSrc(video: { filename: string; subfolder: string; type: string }) {
@@ -11,7 +12,7 @@ function viewSrc(video: { filename: string; subfolder: string; type: string }) {
 }
 
 function takeLabel(run: VideoRun) {
-  const quality = run.ultraFast ? "ULTRA FAST" : run.devMode ? "DEV" : "FULL";
+  const quality = takeQuality(run);
   const range =
     run.firstSegment || (run.totalSegments && run.segmentCount < run.totalSegments)
       ? ` · segments ${run.firstSegment || 1}-${(run.firstSegment || 1) + run.segmentCount - 1} of ${run.totalSegments || "?"}`

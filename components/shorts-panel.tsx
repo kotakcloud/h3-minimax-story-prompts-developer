@@ -15,6 +15,7 @@ import {
 } from "@/lib/shorts";
 import type { ShortsCandidate, Story } from "@/lib/types";
 
+import { takeQuality } from "@/lib/types";
 const LEVEL_STYLE: Record<ShortsSignal["level"], string> = {
   none: "border-red-500/60 bg-red-500/15 text-red-300",
   one: "border-amber-400/60 bg-amber-400/15 text-amber-300",
@@ -287,7 +288,7 @@ function ShortCutter({ story, cutter, candidates }: { story: Story; cutter: Retu
           >
             {cutter.takes.map((t) => (
               <option key={t.id} value={t.id}>
-                {new Date(t.finishedAt || t.createdAt).toLocaleString()} · {t.devMode ? "DEV" : "FULL"} · seed {t.seed}
+                {new Date(t.finishedAt || t.createdAt).toLocaleString()} · {takeQuality(t)} · seed {t.seed}
                 {t.aspectRatio ? ` · ${t.aspectRatio.split(" ")[0]}` : ""}
               </option>
             ))}

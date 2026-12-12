@@ -9,6 +9,7 @@ import { VideoPlayer } from "./video-player";
 
 // Minutes per second of video, measured at 720p (5 s segment in 2:15) and 1080p; 1440p has 1.78x the pixels of
 // 1080p (estimate, not measured).
+import { isFullTake } from "@/lib/types";
 const MIN_PER_SECOND = { "720p": 0.45, "1080p-vsr": 0.47, "1080p": 2.1, "1440p": 4 } as const;
 
 const SIZES: { value: VideoFinish["size"]; label: string }[] = [
@@ -111,7 +112,7 @@ export function Finish2k({
   // Saves the new finish state on this take.
   onChange: (finish: VideoFinish | undefined) => void;
 }) {
-  const [size, setSize] = useState<VideoFinish["size"]>(run.finish?.size || (run.devMode ? "720p" : "1080p"));
+  const [size, setSize] = useState<VideoFinish["size"]>(run.finish?.size || (isFullTake(run) ? "1080p" : "720p"));
   const [starting, setStarting] = useState(false);
   const [error, setError] = useState("");
   const [open, setOpen] = useState(false);
@@ -252,7 +253,7 @@ export function Finish2k({
                 title="Refine this take with Open-H3 Regenerate: sharper hair, eyes, skin and fabric, same people, motion and sound. 720p (for DEV takes): segment by segment, about half a minute per second of video. 1080p: about 2 minutes per second."
                 className="rounded-full border border-accent/60 px-2.5 py-0.5 text-accent hover:bg-accent/10"
               >
-                {finish?.status === "done" ? "Finish again…" : run.devMode ? "Finish (720p / 2K)…" : "Finish in 2K…"}
+                {finish?.status === "done" ? "Finish again…" : isFullTake(run) ? "Finish in 2K…" : "Finish (720p / 2K)…"}
               </button>
             )}
             {open && (

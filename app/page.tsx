@@ -20,6 +20,7 @@ import { DEFAULT_STEP_MODELS, RECOMMENDED_MODEL, storyModelsLabel } from "@/lib/
 import { StepModelSelect } from "@/components/step-model-select";
 
 // v3: choices saved before the current Prompts default are not reused.
+import { isFullTake, takeQuality } from "@/lib/types";
 const NEW_STEP_MODELS_KEY = "h3-new-story-step-models-v3";
 
 const LAST_PROJECT_KEY = "h3-last-project";
@@ -700,7 +701,7 @@ export default function Home() {
                     />
                   )}
                   <p className="mt-1 text-xs text-muted">
-                    Latest video · {story.latestVideo.ultraFast ? "Ultra fast" : story.latestVideo.devMode ? "DEV" : "FULL"} ·{" "}
+                    Latest video · {story.latestVideo.ultraFast ? "Ultra fast" : isFullTake(story.latestVideo) ? takeQuality(story.latestVideo) : "DEV"} ·{" "}
                     {formatDate(story.latestVideo.createdAt)}
                   </p>
                 </div>
