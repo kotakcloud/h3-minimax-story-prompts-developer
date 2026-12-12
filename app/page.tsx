@@ -583,7 +583,8 @@ export default function Home() {
           {visible.map((story) => (
             <li
               key={story.id}
-              className="flex flex-col gap-4 rounded-2xl border border-line bg-card px-4 py-4 sm:flex-row sm:items-start"
+              id={`story-${story.id}`}
+              className="flex scroll-mt-6 flex-col gap-4 rounded-2xl border border-line bg-card px-4 py-4 sm:flex-row sm:items-start"
             >
               <div className="flex min-w-0 flex-1 flex-col gap-3">
               <div className="min-w-0">

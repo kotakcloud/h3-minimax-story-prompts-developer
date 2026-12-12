@@ -31,7 +31,9 @@ export function MentionInput({
   const ordered = [...named.filter((c) => firstIds.includes(c.id)), ...named.filter((c) => !firstIds.includes(c.id))];
   const q = (query || "").toLowerCase();
   const options = query === null ? [] : ordered.filter((c) => !q || c.name.toLowerCase().includes(q) || c.id.toLowerCase() === q);
-  const open = options.length > 0;
+  // With "@" typed and no characters in the story at all, the list says so instead of staying shut.
+  const noCharacters = query !== null && named.length === 0;
+  const open = options.length > 0 || noCharacters;
 
   // The "@word" right before the caret, if any.
   const mentionAt = (text: string, caret: number) => {
@@ -72,19 +74,19 @@ export function MentionInput({
         onBlur={() => setQuery(null)}
         onKeyDown={(event) => {
           if (open) {
-            if (event.key === "ArrowDown" || event.key === "ArrowUp") {
+            if (event.key === "Escape") {
+              event.preventDefault();
+              setQuery(null);
+              return;
+            }
+            if (options.length > 0 && (event.key === "ArrowDown" || event.key === "ArrowUp")) {
               event.preventDefault();
               setActive((i) => (i + (event.key === "ArrowDown" ? 1 : options.length - 1)) % options.length);
               return;
             }
-            if (event.key === "Enter" || event.key === "Tab") {
+            if (options.length > 0 && (event.key === "Enter" || event.key === "Tab")) {
               event.preventDefault();
               pick(options[Math.min(active, options.length - 1)]);
-              return;
-            }
-            if (event.key === "Escape") {
-              event.preventDefault();
-              setQuery(null);
               return;
             }
           }
@@ -97,6 +99,7 @@ export function MentionInput({
       />
       {open && (
         <ul role="listbox" className="absolute bottom-full left-0 z-20 mb-1 max-h-64 w-72 overflow-auto rounded-lg border border-line bg-card py-1 text-sm shadow-lg">
+          {noCharacters && <li className="px-3 py-1.5 text-xs text-muted">No characters in this story yet</li>}
           {options.map((c, i) => (
             <li
               key={c.id}

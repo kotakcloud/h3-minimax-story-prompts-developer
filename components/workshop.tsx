@@ -30,8 +30,8 @@ import { DurationInput } from "@/components/duration-input";
 import { SegmentRangeInput } from "@/components/segment-range-input";
 import { newId, copyText } from "@/lib/browser-safe";
 import { duplicateSegmentId, frameFor, segmentTitle } from "@/lib/segment-ids";
-import { CharacterIdsEditor } from "@/components/character-ids-editor";
-import { renumberCharacters } from "@/lib/character-ids";
+import { CastEditor } from "@/components/cast-editor";
+import { applyCast } from "@/lib/character-ids";
 import { Money } from "@/components/money";
 import { formatInr } from "@/lib/money";
 import type { StoryCost } from "@/lib/story-cost";
@@ -5194,25 +5194,25 @@ ${text}`)) return;
             </div>
             {busy && <p className="mb-4 text-xs text-muted">OpenRouter can take one to two minutes.</p>}
 
-            {story.characters.length > 0 && (
-              <div className="mb-2 flex flex-wrap items-center gap-2">
-                <CharacterIdsEditor
-                  characters={story.characters}
-                  cards={projects.find((item) => item.id === story.projectId)?.characters || []}
-                  onSave={(next, fromCards) => {
-                    const current = storyRef.current || story;
-                    if (
-                      current.segments.length > 0 &&
-                      !window.confirm("Change the S numbers? The frames are updated to match and the current prompts are cleared; earlier prompt sets stay.")
-                    ) {
-                      return;
-                    }
-                    const patch = renumberCharacters(current, next, fromCards);
-                    if (patch) patchStory(patch);
-                  }}
-                />
-              </div>
-            )}
+            <div className="mb-2 flex flex-wrap items-center gap-2">
+              <CastEditor
+                story={story}
+                cards={projects.find((item) => item.id === story.projectId)?.characters || []}
+                onSave={(rows) => {
+                  const current = storyRef.current || story;
+                  const patch = applyCast(current, rows);
+                  if (
+                    "segments" in patch &&
+                    current.segments.length > 0 &&
+                    !window.confirm("Save the cast? The frames are updated to the new numbers and the current prompts are cleared; earlier prompt sets stay.")
+                  ) {
+                    return;
+                  }
+                  patchStory(patch);
+                }}
+              />
+            </div>
+            {story.characters.length === 0 && <p className="mb-5 text-sm text-muted">No characters in this story yet.</p>}
             {story.characters.length > 0 && (
               <div className="mb-5 grid gap-3 md:grid-cols-2">
                 {story.characters.map((character) => (
