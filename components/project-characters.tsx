@@ -1,7 +1,8 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { CopyCharactersDialog } from "@/components/copy-characters-dialog";
+import { useLoggedFetch } from "@/components/debug-log";
 import { voiceSampleUrl } from "@/components/voice-samples";
 import { parseCharacterCards } from "@/lib/character-cards";
 import type { Character, Project, StorySummary, VoiceSample } from "@/lib/types";
@@ -36,12 +37,24 @@ export function ProjectCharacters({
   const [note, setNote] = useState("");
   const [voices, setVoices] = useState<Record<string, VoiceSample>>(project.voices || {});
   const [voiceWorking, setVoiceWorking] = useState<string | null>(null);
+  const [voiceSince, setVoiceSince] = useState(0);
+  const [now, setNow] = useState(() => Date.now());
+  const [removeMusic, setRemoveMusic] = useState(true);
+  const logged = useLoggedFetch();
   const cards = project.characters || [];
+
+  // While a voice is being saved, the seconds it has taken show on the card (the debug panel lists the request too).
+  useEffect(() => {
+    if (!voiceWorking) return;
+    const timer = setInterval(() => setNow(Date.now()), 1000);
+    return () => clearInterval(timer);
+  }, [voiceWorking]);
+  const elapsed = voiceWorking && voiceSince ? Math.floor((now - voiceSince) / 1000) : 0;
 
   // A voice for one card: the recording (first 15 s, music removed) is made, then saved on the project, which relays it to
   // the stories whose character has the same number and name.
   async function saveVoice(cardId: string, sample: VoiceSample | null) {
-    const response = await fetch(`/api/projects/${encodeURIComponent(project.id)}`, {
+    const response = await logged(`/api/projects/${encodeURIComponent(project.id)}`, {
       method: "PATCH",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ voice: { characterId: cardId, sample } }),
@@ -61,14 +74,16 @@ export function ProjectCharacters({
 
   async function uploadVoice(cardId: string, file: File) {
     setVoiceWorking(cardId);
+    setVoiceSince(Date.now());
+    setNow(Date.now());
     setNote("");
     try {
       const form = new FormData();
       form.append("projectId", project.id);
       form.append("characterId", cardId);
-      form.append("separate", "1");
+      form.append("separate", removeMusic ? "1" : "0");
       form.append("file", file);
-      const response = await fetch("/api/voices", { method: "POST", body: form });
+      const response = await logged("/api/voices", { method: "POST", body: form });
       const data = (await response.json()) as { sample?: VoiceSample; error?: string };
       if (!response.ok || !data.sample) throw new Error(data.error || "Could not make the voice sample.");
       await saveVoice(cardId, data.sample);
@@ -223,6 +238,10 @@ export function ProjectCharacters({
               </button>
             </div>
           )}
+          <label className="flex items-center gap-1.5 text-xs text-muted">
+            <input type="checkbox" checked={removeMusic} onChange={(event) => setRemoveMusic(event.target.checked)} />
+            Remove the music from new voices (Mel-Band RoFormer in ComfyUI: it waits behind queued renders)
+          </label>
           {note && <p className="text-xs text-muted">{note}</p>}
           {preview.length > 0 && (
             <ul className="grid gap-2 sm:grid-cols-2">
@@ -248,7 +267,10 @@ export function ProjectCharacters({
                         <span className="text-muted">No voice yet</span>
                       )}
                       {voiceWorking === card.id ? (
-                        <span className="text-amber-300">Saving voice…</span>
+                        <span className="text-amber-300">
+                          Saving voice… {elapsed} s
+                          {removeMusic && elapsed > 20 ? " (removing the music waits for ComfyUI's queue; see the debug panel)" : ""}
+                        </span>
                       ) : (
                         <>
                           <label className="cursor-pointer rounded-full border border-line px-3 py-1 text-muted hover:text-foreground">
