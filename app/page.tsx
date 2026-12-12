@@ -485,6 +485,7 @@ export default function Home() {
             projects={projects}
             stories={stories}
             onSave={(text) => saveProjectCharacters(project.id, text)}
+            onChanged={() => void refresh().catch(() => {})}
           />
         )}
       </section>

@@ -2,8 +2,9 @@
 
 import { useState } from "react";
 import { CopyCharactersDialog } from "@/components/copy-characters-dialog";
+import { voiceSampleUrl } from "@/components/voice-samples";
 import { parseCharacterCards } from "@/lib/character-cards";
-import type { Character, Project, StorySummary } from "@/lib/types";
+import type { Character, Project, StorySummary, VoiceSample } from "@/lib/types";
 
 const plainName = (value: string) => value.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, " ").trim();
 const numberOf = (id: string) => Number(id.slice(1));
@@ -15,6 +16,7 @@ export function ProjectCharacters({
   projects = [],
   stories = [],
   onSave,
+  onChanged,
 }: {
   project: Project;
   // Other projects whose characters can be copied in.
@@ -22,6 +24,8 @@ export function ProjectCharacters({
   // Every story (any project): their characters can be copied in too.
   stories?: StorySummary[];
   onSave: (characterText: string) => Promise<void>;
+  // After a voice is saved (the stories were updated): the page reloads its lists.
+  onChanged?: () => void;
 }) {
   const sources = projects.filter((item) => item.id !== project.id && item.characterText?.trim());
   const [open, setOpen] = useState(false);
@@ -30,7 +34,62 @@ export function ProjectCharacters({
   const [saving, setSaving] = useState(false);
   const [filling, setFilling] = useState(false);
   const [note, setNote] = useState("");
+  const [voices, setVoices] = useState<Record<string, VoiceSample>>(project.voices || {});
+  const [voiceWorking, setVoiceWorking] = useState<string | null>(null);
   const cards = project.characters || [];
+
+  // A voice for one card: the recording (first 15 s, music removed) is made, then saved on the project, which relays it to
+  // the stories whose character has the same number and name.
+  async function saveVoice(cardId: string, sample: VoiceSample | null) {
+    const response = await fetch(`/api/projects/${encodeURIComponent(project.id)}`, {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ voice: { characterId: cardId, sample } }),
+    });
+    const data = (await response.json()) as { project?: Project; updated?: number; skipped?: string[]; error?: string };
+    if (!response.ok || !data.project) throw new Error(data.error || "Could not save the voice.");
+    setVoices(data.project.voices || {});
+    const updated = data.updated ?? 0;
+    const skipped = data.skipped ?? [];
+    setNote(
+      `${sample ? "Voice saved" : "Voice removed"} for ${cardId}; ${updated} ${updated === 1 ? "story" : "stories"} updated` +
+        (skipped.length ? `. Not updated: ${skipped.join(", ")}` : "") +
+        ".",
+    );
+    onChanged?.();
+  }
+
+  async function uploadVoice(cardId: string, file: File) {
+    setVoiceWorking(cardId);
+    setNote("");
+    try {
+      const form = new FormData();
+      form.append("projectId", project.id);
+      form.append("characterId", cardId);
+      form.append("separate", "1");
+      form.append("file", file);
+      const response = await fetch("/api/voices", { method: "POST", body: form });
+      const data = (await response.json()) as { sample?: VoiceSample; error?: string };
+      if (!response.ok || !data.sample) throw new Error(data.error || "Could not make the voice sample.");
+      await saveVoice(cardId, data.sample);
+    } catch (err) {
+      setNote(err instanceof Error ? err.message : "Could not save the voice.");
+    } finally {
+      setVoiceWorking(null);
+    }
+  }
+
+  async function removeVoice(cardId: string) {
+    setVoiceWorking(cardId);
+    try {
+      await saveVoice(cardId, null);
+    } catch (err) {
+      setNote(err instanceof Error ? err.message : "Could not remove the voice.");
+    } finally {
+      setVoiceWorking(null);
+    }
+  }
+
   const text = draft ?? project.characterText ?? "";
   const preview = draft !== null ? parseCharacterCards(draft) : cards;
   const storiesHere = stories.filter((story) => story.projectId === project.id && (story.characterCount ?? 0) > 0);
@@ -102,7 +161,6 @@ export function ProjectCharacters({
               >
                 {filling ? "Reading the stories…" : "Get cast from its stories"}
               </button>
-              {note && <span>{note}</span>}
             </div>
           )}
           {(sources.length > 0 || stories.some((story) => (story.characterCount ?? 0) > 0)) && (
@@ -165,6 +223,7 @@ export function ProjectCharacters({
               </button>
             </div>
           )}
+          {note && <p className="text-xs text-muted">{note}</p>}
           {preview.length > 0 && (
             <ul className="grid gap-2 sm:grid-cols-2">
               {preview.map((card) => (
@@ -176,6 +235,48 @@ export function ProjectCharacters({
                   <p className="mt-1 line-clamp-3 text-muted" title={card.look}>
                     {card.look}
                   </p>
+                  {draft === null && (
+                    <div className="mt-2 flex flex-wrap items-center gap-2 border-t border-line pt-2">
+                      {voices[card.id] ? (
+                        <>
+                          <audio controls preload="none" src={voiceSampleUrl(voices[card.id])} className="h-8 max-w-[14rem]" />
+                          <span className="text-muted" title={voices[card.id].source}>
+                            {voices[card.id].seconds} s
+                          </span>
+                        </>
+                      ) : (
+                        <span className="text-muted">No voice yet</span>
+                      )}
+                      {voiceWorking === card.id ? (
+                        <span className="text-amber-300">Saving voice…</span>
+                      ) : (
+                        <>
+                          <label className="cursor-pointer rounded-full border border-line px-3 py-1 text-muted hover:text-foreground">
+                            {voices[card.id] ? "Replace voice" : "Upload voice"}
+                            <input
+                              type="file"
+                              accept="audio/*,video/*"
+                              className="hidden"
+                              onChange={(event) => {
+                                const file = event.target.files?.[0];
+                                event.target.value = "";
+                                if (file) void uploadVoice(card.id, file);
+                              }}
+                            />
+                          </label>
+                          {voices[card.id] && (
+                            <button
+                              type="button"
+                              onClick={() => void removeVoice(card.id)}
+                              className="rounded-full border border-line px-3 py-1 text-muted hover:text-red-300"
+                            >
+                              Remove
+                            </button>
+                          )}
+                        </>
+                      )}
+                    </div>
+                  )}
                 </li>
               ))}
             </ul>

@@ -5226,6 +5226,25 @@ ${text}`)) return;
                   ) {
                     return;
                   }
+                  // A character picked from the project's cast takes the project's voice (when the story has none yet).
+                  const projectNow = projects.find((item) => item.id === current.projectId);
+                  const plain = (value: string) => value.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, " ").trim();
+                  const fromProject: Record<string, VoiceSample> = {};
+                  for (const row of rows) {
+                    const sample = projectNow?.voices?.[row.id];
+                    const card = projectNow?.characters?.find((item) => item.id === row.id);
+                    if (sample && card && plain(card.name) === plain(row.name) && !current.voiceSamples?.[row.id]) {
+                      fromProject[row.id] = { ...sample, source: `project cast: ${card.name} · ${sample.source}`.slice(0, 240) };
+                    }
+                  }
+                  if (Object.keys(fromProject).length) {
+                    const samples = { ...(current.voiceSamples || {}), ...fromProject };
+                    const before = Object.keys(current.voiceSamples || {}).length;
+                    Object.assign(patch, {
+                      voiceSamples: samples,
+                      videoSettings: { ...current.videoSettings, useVoiceSamples: current.videoSettings.useVoiceSamples || before === 0 },
+                    });
+                  }
                   patchStory(patch);
                 }}
               />

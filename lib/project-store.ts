@@ -3,7 +3,7 @@ import path from "node:path";
 import { randomUUID } from "node:crypto";
 import { replaceFile } from "./story-store";
 import { parseCharacterCards } from "./character-cards";
-import { DEFAULT_PROJECT_ID, type Project } from "./types";
+import { DEFAULT_PROJECT_ID, type Project, type VoiceSample } from "./types";
 
 // Projects group stories (data/projects.json). Stories from before projects existed belong to "unknown", which is
 // always there and can be renamed like any other.
@@ -115,6 +115,20 @@ export function setProjectCharacters(id: string, text: unknown): Promise<Project
     if (!project) return null;
     project.characterText = characterText;
     project.characters = parseCharacterCards(characterText);
+    await saveProjects(list);
+    return project;
+  });
+}
+
+// Sets the voice sample of one character card (sample null = removes it). The stories are updated by lib/project-voices.ts.
+export function setProjectVoice(id: string, cardId: string, sample: VoiceSample | null): Promise<Project | null> {
+  return change(async (list) => {
+    const project = list.find((item) => item.id === id);
+    if (!project) return null;
+    const voices = { ...(project.voices || {}) };
+    if (sample) voices[cardId] = sample;
+    else delete voices[cardId];
+    project.voices = Object.keys(voices).length ? voices : undefined;
     await saveProjects(list);
     return project;
   });

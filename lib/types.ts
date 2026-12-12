@@ -531,6 +531,9 @@ export type Project = {
   createdAt: string;
   characterText?: string;
   characters?: Character[];
+  // A voice sample per character card (by S number), for the project's stories: a story whose character has the same
+  // number and name gets it as its voice sample (lib/project-voices.ts).
+  voices?: Record<string, VoiceSample>;
   videoSeed?: number;
   // Archived projects are folded away in the project list (their stories stay as they are).
   archived?: boolean;

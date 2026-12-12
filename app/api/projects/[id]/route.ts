@@ -1,5 +1,7 @@
 import { NextResponse } from "next/server";
 import { renameProject, setProjectArchived, setProjectCharacters, setProjectCompleted, setProjectSeed } from "@/lib/project-store";
+import { relayProjectVoice } from "@/lib/project-voices";
+import type { VoiceSample } from "@/lib/types";
 
 type RouteContext = { params: Promise<{ id: string }> };
 
@@ -15,7 +17,22 @@ export async function PATCH(request: Request, context: RouteContext) {
       videoSeed?: unknown;
       archived?: unknown;
       completed?: unknown;
+      voice?: unknown;
     };
+    if (body.voice !== undefined) {
+      const voice = (body.voice || {}) as { characterId?: unknown; sample?: unknown };
+      const cardId = String(voice.characterId || "");
+      if (!/^S\d+$/i.test(cardId)) return NextResponse.json({ error: "Missing character." }, { status: 400 });
+      const raw = voice.sample && typeof voice.sample === "object" ? (voice.sample as Record<string, unknown>) : null;
+      const sample =
+        raw && typeof raw.filename === "string" && typeof raw.subfolder === "string" && typeof raw.type === "string"
+          ? (raw as unknown as VoiceSample)
+          : null;
+      if (raw && !sample) return NextResponse.json({ error: "Invalid voice sample." }, { status: 400 });
+      const relay = await relayProjectVoice(id, cardId, sample);
+      if (!relay.project) return NextResponse.json({ error: "Project not found." }, { status: 404 });
+      return NextResponse.json({ project: relay.project, updated: relay.updated, skipped: relay.skipped });
+    }
     const project =
       body.completed !== undefined
         ? await setProjectCompleted(id, body.completed)

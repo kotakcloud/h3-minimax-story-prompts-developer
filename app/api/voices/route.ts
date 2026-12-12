@@ -31,6 +31,7 @@ export async function POST(request: Request) {
   const work = await mkdtemp(path.join(os.tmpdir(), "h3-voice-in-"));
   try {
     let storyId = "";
+    let projectId = "";
     let characterId = "";
     let separate = true;
     let source = "";
@@ -39,6 +40,7 @@ export async function POST(request: Request) {
     if ((request.headers.get("content-type") || "").includes("multipart/form-data")) {
       const form = await request.formData();
       storyId = String(form.get("storyId") || "");
+      projectId = String(form.get("projectId") || "");
       characterId = String(form.get("characterId") || "");
       separate = form.get("separate") === "1";
       const file = form.get("file");
@@ -72,6 +74,8 @@ export async function POST(request: Request) {
       }
       if (!parts.length) return NextResponse.json({ error: "Give the seconds to use (start and end)." }, { status: 400 });
     }
+    // A project's character card (project cast list): its file is kept under the project, not a story.
+    if (!storyId && projectId) storyId = `project-${projectId}`;
     if (!ID.test(storyId) || !/^S\d+$/i.test(characterId)) {
       return NextResponse.json({ error: "Missing story or character." }, { status: 400 });
     }
