@@ -4,10 +4,10 @@ import Link from "next/link";
 import type { StorySummary } from "@/lib/types";
 
 // The project's story numbers as standing pills in one row, in a story's view: each digit stands under the one before it.
-// Clicking one opens that story (at the same step). Sorted high to low. Shown only when the project has more than two stories.
+// Clicking one opens that story (at the same step). Sorted first to last (low to high). Shown only when the project has more than two stories.
 export function StoryPills({ stories, currentId, step }: { stories: StorySummary[]; currentId: string; step: string }) {
   if (stories.length <= 2) return null;
-  const sorted = [...stories].sort((a, b) => (Number(b.code) || 0) - (Number(a.code) || 0));
+  const sorted = [...stories].sort((a, b) => (Number(a.code) || 0) - (Number(b.code) || 0));
   return (
     <nav aria-label="Stories in this project" className="flex flex-wrap gap-1.5 pb-3">
       {sorted.map((story) => {
