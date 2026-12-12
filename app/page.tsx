@@ -8,6 +8,7 @@ import { IconButton, IconLink, Icons } from "@/components/icons";
 import { ImportVideoFile } from "@/components/import-video-file";
 import { Money } from "@/components/money";
 import { StoryNote } from "@/components/story-note";
+import { StoryPills } from "@/components/story-pills";
 import { StoryRail } from "@/components/story-rail";
 import { VideoPlayer } from "@/components/video-player";
 import type { Project, StoryStep, StorySummary, StoryType } from "@/lib/types";
@@ -534,6 +535,7 @@ export default function Home() {
             {Icons.plus}
           </IconButton>
         </div>
+        <StoryPills stories={visible} />
       </header>
 
       {error && (
