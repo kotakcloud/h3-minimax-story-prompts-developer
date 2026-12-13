@@ -1,8 +1,9 @@
 // Spoken lines read straight from a written H3 prompt (<d>[Language] words</d>), no AI involved.
 
-const WORDS_PER_SECOND = 2.2;
-// H3 starts about 0.5 s late, lines run long and must end 1.5 s before the clip ends, plus a short lead-in.
-const SILENCE_SECONDS = 2.5;
+const WORDS_PER_SECOND = 2.6;
+// H3 starts about 0.5 s late and a line must end 1.5 s before the clip ends: 2 s of silence in all. (At 2.2 words per
+// second plus 2.5 s, the clips ran about 50% longer than the speech, H3 stretched it, and the dialogue sounded slow.)
+const SILENCE_SECONDS = 2;
 // H3 accepts clips of 4–15 s, but the owner's rule (2026-12-08) is 12 s at most for every new segment: longer clips
 // lose quality and speech drifts. A beat that needs more is split into two segments (/api/frames/split), never stretched.
 export const MAX_CLIP_SECONDS = 12;

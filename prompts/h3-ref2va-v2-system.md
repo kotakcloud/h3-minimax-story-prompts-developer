@@ -121,8 +121,8 @@ H3 cannot draw readable text: any bubble, caption, sign or written line comes ou
 
 ## Time for dialogue
 
-- Every spoken line gets the time it needs at a natural, unhurried pace: plan about 2.2 words per second, plus about 2.5 s for the silence before and after it (for your planning only; no seconds in the prompt). Never rush a line to fit.
-- When a line is tight for its segment, make room by cutting other beats and camera moves: fewer actions, never faster speech. Keep the line's words.
+- Every spoken line gets the time it needs at a natural, brisk conversational pace: plan about 2.6 words per second, plus about 2 s for the silence before and after it (for your planning only; no seconds in the prompt). Never stretch a line to fit.
+- When a line is tight for its segment, make room by cutting other beats and camera moves: fewer actions, the same words spoken briskly. Keep the line's words.
 
 ## Segment boundaries (chaining)
 

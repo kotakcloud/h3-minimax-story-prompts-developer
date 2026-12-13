@@ -93,7 +93,7 @@ export function DialogueView({
       <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
       <p className="text-xs text-muted">
         {lineCount} spoken {lineCount === 1 ? "line" : "lines"} in {segments.length} segments · about {spoken.toFixed(1)}s of speech
-        (estimated at a natural pace of 2.2 words per second)
+        (estimated at a natural pace of 2.6 words per second)
         {selectedCount > 0 && ` · ${selectedCount} selected`}.
       </p>
       <div className="flex flex-wrap gap-2">

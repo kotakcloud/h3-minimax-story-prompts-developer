@@ -35,8 +35,8 @@ Rules:
 - `join`: "cut" when the next panel is a new shot (another framing, angle, place or moment), which is the normal case
   for a storyboard; "continuous" only when this panel visibly continues the previous one's exact shot (same framing,
   same moment). The first frame's join is ignored.
-- `duration`: integer 4-11 seconds: 4-5 for a simple beat; with spoken lines, about 2.2 words per second plus 2.5 s, so
-  they are never rushed (a 13-word line needs 9 s).
+- `duration`: integer 4-11 seconds: 4-5 for a simple beat; with spoken lines, about 2.6 words per second plus 2 s, so
+  they are never rushed (a 13-word line needs 7 s).
 - If LOCATIONS (L1, L2...) are given, set `location` to the id of the place each panel shows and name that place in
   the summary with its exact name. Without LOCATIONS leave `location` out.
 - If PROPS are given, name a visible prop with its exact name and say who holds or wears it.

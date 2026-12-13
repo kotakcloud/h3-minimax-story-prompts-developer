@@ -8,3 +8,5 @@
 - **Moving or falling props:** name exactly which side of the FRAME it moves to, away from whom, as one continuous visible movement, and "only one <prop>".
 - **Tiny far-away figures** in a reference-image segment turn into ghost close-ups of the cast: keep cast members large and near, or leave their subject definitions out of that segment.
 - **Segments of 12 s or less.** Split a longer beat into two segments; never squeeze speech.
+- **Upbeat, lively characters (default).** Unless the story beat is clearly serious, characters are warm, friendly and lively: they smile, gesture, and move with energy. The light is bright and warm (daylight, golden tones). Do not write "somber", "heavy", "slow", "sad" or "quiet" into a light scene, and do not make a comedy or everyday beat gloomy. Use a cheerful face only when the line or beat supports it.
+- **Brisk speech.** Every spoken line is delivered at a lively, natural conversational pace, never slow or drawn out. Never add "slowly", "softly drawn out" or pauses inside a line. Fit a long line by cutting other beats, not by stretching the speech.
