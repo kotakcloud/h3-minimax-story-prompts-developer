@@ -7422,6 +7422,27 @@ ${text}`)) return;
                                         ))}
                                       </ul>
                                     )}
+                                    {run.status === "done" && run.devMode && !run.devPlus && !run.devTwoPass && !run.ultraFast && isFastEngine(run.engine) && (
+                                      <button
+                                        type="button"
+                                        disabled={busy !== null}
+                                        title="Queue a new take of this DEV take as Sharp 1.5x: DEV+ canvas (1152×640) with the 2nd pass (x1.5) to 1728×960. Same seed and engine; the story's current prompts."
+                                        onClick={() =>
+                                          void runVideo({
+                                            devMode: true,
+                                            devPlus: true,
+                                            devTwoPass: true,
+                                            ultraFast: false,
+                                            twoPass: "",
+                                            engine: run.engine,
+                                            seed: run.seed,
+                                          })
+                                        }
+                                        className="rounded-full border border-line px-2.5 py-0.5 text-foreground hover:border-accent disabled:opacity-50"
+                                      >
+                                        Sharp 1.5x from this take
+                                      </button>
+                                    )}
                                     {run.status === "done" && (
                                       <Finish2k
                                         storyId={storyId}
