@@ -1,6 +1,7 @@
 "use client";
 
 import { parseDialogue } from "@/lib/dialogue";
+import { REVIEW_CAST } from "@/lib/review-cast";
 import { frameFor, segmentTitle } from "@/lib/segment-ids";
 import type { ReferenceImage, Story } from "@/lib/types";
 
@@ -50,9 +51,27 @@ export function ReviewView({
           video, and nothing here can be edited: to change a line or a picture, go back to Prompts.
         </p>
         {story.characters.length > 0 && (
-          <p className="text-xs text-muted">
-            Cast: {story.characters.map((character) => `${character.name} (${character.id})`).join(", ")}
-          </p>
+          <div className="flex gap-3 overflow-x-auto pt-2">
+            {story.characters.map((character) => (
+              <figure key={character.id} className="m-0 w-20 shrink-0 text-center text-xs text-muted">
+                {REVIEW_CAST[character.name] ? (
+                  // eslint-disable-next-line @next/next/no-img-element
+                  <img
+                    src={`/api/review/cast?name=${encodeURIComponent(character.name)}`}
+                    alt={character.name}
+                    className="h-20 w-20 rounded-xl bg-black object-cover"
+                  />
+                ) : (
+                  <div className="flex h-20 w-20 items-center justify-center rounded-xl bg-black/40 text-lg text-muted">
+                    {character.name.charAt(0)}
+                  </div>
+                )}
+                <figcaption className="mt-1 leading-tight">
+                  {character.name} <span className="opacity-60">({character.id})</span>
+                </figcaption>
+              </figure>
+            ))}
+          </div>
         )}
         <nav className="flex flex-wrap gap-2 text-xs">
           {story.segments.map((segment) => (
