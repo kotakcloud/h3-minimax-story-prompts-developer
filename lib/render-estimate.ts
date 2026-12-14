@@ -1,0 +1,40 @@
+// Rough render time for the Video step's settings, shown on the Generate button. Seconds per segment are measured on
+// the RTX 5060 Ti (ComfyUI history, 13 Dec 2026): ultra fast ~10 min per 12-segment chapter, DEV ~26 min per 12 segments,
+// Sharp 1.5x (DEV+ with the 2nd pass x1.5) 531 s per segment, FULL 220 s per segment. Other combinations have no
+// measured time yet, so they get no estimate.
+export type RenderMode = "ultra" | "dev" | "devPlusSharp" | "full";
+
+const SECONDS_PER_SEGMENT: Record<RenderMode, number> = {
+  ultra: 50,
+  dev: 130,
+  devPlusSharp: 531,
+  full: 220,
+};
+
+export function renderMode(flags: {
+  fastEngine: boolean;
+  devMode: boolean;
+  ultra: boolean;
+  devPlus: boolean;
+  devTwoPass: boolean;
+  twoPass: string | null;
+}): RenderMode | null {
+  if (!flags.fastEngine) return null;
+  if (flags.devMode) {
+    if (flags.ultra) return "ultra";
+    if (flags.devPlus && flags.devTwoPass) return "devPlusSharp";
+    if (!flags.devPlus && !flags.devTwoPass) return "dev";
+    return null;
+  }
+  return flags.twoPass ? null : "full";
+}
+
+// "about 1 h 50 min" or "about 9 min" for the given number of segments; null when there is no measured time.
+export function renderEstimate(mode: RenderMode | null, segments: number): string | null {
+  if (!mode || segments < 1) return null;
+  const total = Math.round(SECONDS_PER_SEGMENT[mode] * segments);
+  const hours = Math.floor(total / 3600);
+  const minutes = Math.round((total % 3600) / 60);
+  if (hours === 0) return `about ${Math.max(1, Math.round(total / 60))} min`;
+  return minutes === 0 ? `about ${hours} h` : `about ${hours} h ${minutes} min`;
+}

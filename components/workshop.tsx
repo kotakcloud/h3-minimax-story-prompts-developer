@@ -7,6 +7,7 @@ import { useLoggedFetch } from "@/components/debug-log";
 import { IconButton, IconLink, Icons } from "@/components/icons";
 import { DialogueView, type PromptParts } from "@/components/dialogue-view";
 import { ReviewView } from "@/components/review-view";
+import { renderEstimate, renderMode } from "@/lib/render-estimate";
 import { ImportVideoFile } from "@/components/import-video-file";
 import { OtherAiButton, runWithOtherAi, useOtherAi } from "@/components/other-ai";
 import { ImportedDetails } from "@/components/imported-details";
@@ -6155,6 +6156,11 @@ ${text}`)) return;
               // DEV 2nd pass: first pass = the DEV canvas, final x1.5 (not with ultra or DEV+).
               const devTwoPass = Boolean(fastEngine) && settings.devMode && Boolean(settings.devTwoPass) && !ultra;
               const devTwoPassFit = devTwoPass ? twoPassSizes(videoAspect, "sharp", longestSegment, fastCanvas) : null;
+              // The time this combination should take (measured per segment), shown on the Generate button.
+              const estimate = renderEstimate(
+                renderMode({ fastEngine: Boolean(fastEngine), devMode: settings.devMode, ultra, devPlus, devTwoPass, twoPass }),
+                shownRange.to - shownRange.from + 1,
+              );
               const gridLongTake = Boolean(image?.grid) && settings.engine === "long-take";
               // Fast workflows: learn the time from this story's finished runs (same workflow and mode).
               const fastRuns = story.videos.filter(
@@ -6732,7 +6738,9 @@ ${text}`)) return;
                           disabled={busy !== null || !image || story.segments.length === 0 || gridLongTake}
                           className="rounded-full bg-accent px-6 py-2.5 text-sm font-semibold text-accent-ink disabled:opacity-50"
                         >
-                          {busy === "video" ? "Sending to ComfyUI…" : running ? "Queue another video" : "Generate video"}
+                          {busy === "video"
+                            ? "Sending to ComfyUI…"
+                            : `${running ? "Queue another video" : "Generate video"}${estimate ? ` · ${estimate}` : ""}`}
                         </button>
                         <p className="text-xs text-muted">
                           {fastEngine
