@@ -1056,7 +1056,7 @@ export function h3Tools(api: Api): McpTool[] {
           path: { type: "string", description: "e.g. /api/stories/<id>/cost or /api/video/status?promptId=…" },
           body: { type: "object", description: "JSON body." },
           storyId: { type: "string", description: "Sent as X-Story-Id (AI cost tracking)." },
-          step: { type: "string", enum: ["gist", "cast", "image", "frames", "prompts", "export", "video"], description: "Sent as X-Story-Step." },
+          step: { type: "string", enum: ["gist", "cast", "image", "frames", "prompts", "export", "review", "video"], description: "Sent as X-Story-Step." },
         },
         required: ["path"],
       },

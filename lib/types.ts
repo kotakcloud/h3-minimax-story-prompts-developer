@@ -469,7 +469,7 @@ export type PromptRevision = {
   variant?: string;
 };
 
-export const STORY_STEPS = ["gist", "cast", "image", "frames", "prompts", "export", "video"] as const;
+export const STORY_STEPS = ["gist", "cast", "image", "frames", "prompts", "export", "review", "video"] as const;
 export type StoryStep = (typeof STORY_STEPS)[number];
 
 // Chosen when a story is created. type-1 skips Cast and Export (it renders straight from the Video step), keeps a
@@ -500,6 +500,7 @@ export function stepLabel(step: StoryStep): string {
   if (step === "frames") return "Frames";
   if (step === "prompts") return "Prompts";
   if (step === "export") return "Export";
+  if (step === "review") return "Review";
   return "Video";
 }
 

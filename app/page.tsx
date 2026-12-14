@@ -47,6 +47,7 @@ function stepLabel(step: StorySummary["step"]) {
   if (step === "image") return "Image";
   if (step === "frames") return "Frames";
   if (step === "export") return "Export";
+  if (step === "review") return "Review";
   if (step === "video") return "Video";
   return "Prompts";
 }

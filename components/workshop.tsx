@@ -6,6 +6,7 @@ import { Fragment, useCallback, type ReactNode, useEffect, useLayoutEffect, useM
 import { useLoggedFetch } from "@/components/debug-log";
 import { IconButton, IconLink, Icons } from "@/components/icons";
 import { DialogueView, type PromptParts } from "@/components/dialogue-view";
+import { ReviewView } from "@/components/review-view";
 import { ImportVideoFile } from "@/components/import-video-file";
 import { OtherAiButton, runWithOtherAi, useOtherAi } from "@/components/other-ai";
 import { ImportedDetails } from "@/components/imported-details";
@@ -5706,11 +5707,11 @@ ${text}`)) return;
                 />
                 <button
                   type="button"
-                  onClick={() => goTo(storySteps(story).includes("export") ? "export" : "video")}
+                  onClick={() => goTo(storySteps(story).includes("export") ? "export" : "review")}
                   disabled={story.segments.length === 0}
                   className="rounded-full bg-foreground px-5 py-2 text-sm font-medium text-background"
                 >
-                  {storySteps(story).includes("export") ? "Progress: export" : "Progress: video"}
+                  {storySteps(story).includes("export") ? "Progress: export" : "Progress: review"}
                 </button>
               </div>
             </div>
@@ -6107,16 +6108,24 @@ ${text}`)) return;
                     <ImportVideoFile onError={setError} projectId={story.projectId} />
                     <button
                       type="button"
-                      onClick={() => goTo("video")}
+                      onClick={() => goTo("review")}
                       className="rounded-full border border-line px-4 py-1.5 text-sm text-muted"
                     >
-                      Open Video step
+                      Open Review step
                     </button>
                   </div>
                 </div>
               );
             })()}
           </section>
+        )}
+
+        {step === "review" && (
+          <ReviewView
+            story={story}
+            onBack={() => goTo(storySteps(story).includes("export") ? "export" : "prompts")}
+            onContinue={() => goTo("video")}
+          />
         )}
 
         {step === "video" && (
