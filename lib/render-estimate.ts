@@ -2,11 +2,13 @@
 // the RTX 5060 Ti (ComfyUI history, 13 Dec 2026): ultra fast ~10 min per 12-segment chapter, DEV ~26 min per 12 segments,
 // Sharp 1.5x (DEV+ with the 2nd pass x1.5) 531 s per segment, FULL 220 s per segment. Other combinations have no
 // measured time yet, so they get no estimate.
-export type RenderMode = "ultra" | "dev" | "devPlusSharp" | "full";
+export type RenderMode = "ultra" | "dev" | "devSecondPass" | "devPlusSharp" | "full";
 
 const SECONDS_PER_SEGMENT: Record<RenderMode, number> = {
   ultra: 50,
   dev: 130,
+  // Not measured yet: a guess from the earlier untested DEV 1.5x estimate (300-380 s per segment).
+  devSecondPass: 340,
   devPlusSharp: 531,
   full: 220,
 };
@@ -22,9 +24,8 @@ export function renderMode(flags: {
   if (!flags.fastEngine) return null;
   if (flags.devMode) {
     if (flags.ultra) return "ultra";
-    if (flags.devPlus && flags.devTwoPass) return "devPlusSharp";
-    if (!flags.devPlus && !flags.devTwoPass) return "dev";
-    return null;
+    if (flags.devTwoPass) return flags.devPlus ? "devPlusSharp" : "devSecondPass";
+    return flags.devPlus ? null : "dev";
   }
   return flags.twoPass ? null : "full";
 }
