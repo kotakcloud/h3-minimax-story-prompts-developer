@@ -67,7 +67,11 @@ function bestMoment(story: Story, segmentCount: number): { from: number; to: num
 }
 
 // The plan: what would be cut, chapter by chapter. Chapters with no finished whole-story take are listed as skipped.
-export async function trailerPlan(projectId: string): Promise<{ clips: TrailerClip[]; skipped: string[] }> {
+// ultraOnly: only the newest finished ULTRA FAST take of each chapter (a rough preview of the whole series).
+export async function trailerPlan(
+  projectId: string,
+  ultraOnly = false,
+): Promise<{ clips: TrailerClip[]; skipped: string[] }> {
   if (!SAFE.test(projectId)) throw new Error("Invalid project id.");
   const stories = (await readAllStories())
     .filter((story) => story.projectId === projectId)
@@ -75,7 +79,10 @@ export async function trailerPlan(projectId: string): Promise<{ clips: TrailerCl
   const clips: TrailerClip[] = [];
   const skipped: string[] = [];
   for (const story of stories) {
-    const take = shortTakes(story)[0];
+    const takes = shortTakes(story);
+    const take = ultraOnly
+      ? takes.filter((run) => run.ultraFast).sort((a, b) => b.createdAt.localeCompare(a.createdAt))[0]
+      : takes[0];
     if (!take || !take.durations?.length) {
       skipped.push(`#${story.code} ${story.title}: no finished whole-story take`);
       continue;
@@ -97,12 +104,12 @@ export async function trailerPlan(projectId: string): Promise<{ clips: TrailerCl
 }
 
 // Cuts every clip and joins them into the trailer. Runs in the background; progress is in status.json.
-export async function buildSeriesTrailer(projectId: string): Promise<void> {
+export async function buildSeriesTrailer(projectId: string, ultraOnly = false): Promise<void> {
   await mkdir(trailerDir(projectId), { recursive: true });
   const at = new Date().toISOString();
   await writeStatus(projectId, { state: "building", at, message: "Planning the clips…" });
   try {
-    const { clips, skipped } = await trailerPlan(projectId);
+    const { clips, skipped } = await trailerPlan(projectId, ultraOnly);
     if (clips.length === 0) throw new Error("No chapter has a finished whole-story take to cut from.");
     const stories = await readAllStories();
     const files: string[] = [];

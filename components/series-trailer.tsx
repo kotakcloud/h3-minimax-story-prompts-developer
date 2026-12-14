@@ -10,10 +10,15 @@ export function SeriesTrailer({ projectId }: { projectId: string }) {
   const [data, setData] = useState<TrailerData | null>(null);
   const [error, setError] = useState("");
   const [starting, setStarting] = useState(false);
+  // Ultra takes only: a rough preview of the whole series from the quick ultra renders.
+  const [ultraOnly, setUltraOnly] = useState(false);
 
   const load = useCallback(async () => {
     try {
-      const response = await fetch(`/api/trailer?projectId=${encodeURIComponent(projectId)}`, { cache: "no-store" });
+      const response = await fetch(
+        `/api/trailer?projectId=${encodeURIComponent(projectId)}&ultraOnly=${ultraOnly ? "1" : "0"}`,
+        { cache: "no-store" },
+      );
       const body = await response.json();
       if (!response.ok) throw new Error(body.error || "Could not load the trailer.");
       setData(body as TrailerData);
@@ -21,7 +26,7 @@ export function SeriesTrailer({ projectId }: { projectId: string }) {
     } catch (err) {
       setError(err instanceof Error ? err.message : "Could not load the trailer.");
     }
-  }, [projectId]);
+  }, [projectId, ultraOnly]);
 
   useEffect(() => {
     void load();
@@ -42,7 +47,7 @@ export function SeriesTrailer({ projectId }: { projectId: string }) {
       const response = await fetch("/api/trailer", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ projectId }),
+        body: JSON.stringify({ projectId, ultraOnly }),
       });
       const body = await response.json();
       if (!response.ok) throw new Error(body.error || "Could not start the trailer.");
@@ -66,6 +71,15 @@ export function SeriesTrailer({ projectId }: { projectId: string }) {
           {clips.length} chapter clip{clips.length === 1 ? "" : "s"}
           {clips.length ? ` · about ${Math.round(clips.reduce((sum, clip) => sum + clip.seconds, 0))} s` : ""}
         </span>
+        <label className="flex items-center gap-1.5 text-xs text-muted">
+          <input
+            type="checkbox"
+            checked={ultraOnly}
+            disabled={building}
+            onChange={(event) => setUltraOnly(event.target.checked)}
+          />
+          Ultra takes only (rough preview)
+        </label>
         <button
           type="button"
           onClick={() => void start()}
