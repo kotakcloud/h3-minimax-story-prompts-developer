@@ -7,7 +7,7 @@ export type RenderMode = "ultra" | "dev" | "devSecondPass" | "devPlusSharp" | "f
 const SECONDS_PER_SEGMENT: Record<RenderMode, number> = {
   ultra: 50,
   dev: 130,
-  // Not measured yet: a guess from the earlier untested DEV 1.5x estimate (300-380 s per segment).
+  // Not measured yet: a guess from the earlier untested DEV-PLUS 1.5 estimate (300-380 s per segment).
   devSecondPass: 340,
   devPlusSharp: 531,
   full: 220,

@@ -187,7 +187,7 @@ export function activePromptStyle(story: Pick<Story, "segments" | "promptRevisio
 
 export type TwoPassMode = "" | "fast" | "sharp";
 
-// A take counts as FULL when it is a FULL render, or DEV with the 2nd pass (x1.5): "FULL 1.5x", or DEV+ with it: "DEV 1.5x".
+// A take counts as FULL when it is a FULL render, or DEV with the 2nd pass (x1.5): "FULL 1.5x", or DEV+ with it: "DEV-PLUS 1.5".
 export function isFullTake(run: { devMode: boolean; devPlus?: boolean; devTwoPass?: boolean }): boolean {
   return !run.devMode || Boolean(run.devTwoPass);
 }
@@ -195,7 +195,7 @@ export function isFullTake(run: { devMode: boolean; devPlus?: boolean; devTwoPas
 // The quality word shown for a take.
 export function takeQuality(run: { ultraFast?: boolean; devMode: boolean; devPlus?: boolean; devTwoPass?: boolean }): string {
   if (run.ultraFast) return "ULTRA FAST";
-  if (run.devMode && run.devPlus && run.devTwoPass) return "DEV 1.5x";
+  if (run.devMode && run.devPlus && run.devTwoPass) return "DEV-PLUS 1.5";
   if (run.devMode && run.devTwoPass) return "FULL 1.5x";
   if (run.devMode && run.devPlus) return "DEV+";
   return isFullTake(run) ? "FULL" : "DEV";

@@ -305,7 +305,7 @@ function runLabelLines(run: VideoRun, story: Story, letter: string): string[] {
   const revision = revisions[setNumber - 1];
   const durations = run.durations || revision?.segments.map((segment) => segment.duration) || [];
   const quality = [
-    run.ultraFast ? "ULTRA FAST" : run.devMode && run.devPlus && run.devTwoPass ? "DEV 1.5x" : run.devMode && run.devTwoPass ? "FULL 1.5x" : run.devPlus ? "DEV+" : run.devMode ? (run.devTwoPass ? "DEV 2nd pass" : "DEV") : run.engine === "long-take" || !run.engine ? "Final" : run.twoPass ? `FULL 2P ${run.twoPass}` : "FULL",
+    run.ultraFast ? "ULTRA FAST" : run.devMode && run.devPlus && run.devTwoPass ? "DEV-PLUS 1.5" : run.devMode && run.devTwoPass ? "FULL 1.5x" : run.devPlus ? "DEV+" : run.devMode ? (run.devTwoPass ? "DEV 2nd pass" : "DEV") : run.engine === "long-take" || !run.engine ? "Final" : run.twoPass ? `FULL 2P ${run.twoPass}` : "FULL",
     run.width && run.height ? `${run.width}×${run.height}` : run.megapixels ? `${run.megapixels} MP` : "",
     run.steps ? `${run.steps} steps` : "",
   ]
@@ -2605,7 +2605,7 @@ The file stays in ComfyUI output: ${run.video.subfolder}\${run.video.filename}` 
     const own = current?.videos.find((run) => run.id === runId);
     if (!current || !own?.video) return;
     const label = (run: VideoRun) =>
-      `${engineInfo(run.engine).short} · ${run.ultraFast ? "ULTRA FAST" : run.devMode && run.devPlus && run.devTwoPass ? "DEV 1.5x" : run.devMode && run.devTwoPass ? "FULL 1.5x" : run.devPlus ? "DEV+" : run.devMode ? (run.devTwoPass ? "DEV 2nd pass" : "DEV") : run.twoPass ? `FULL 2P ${run.twoPass}` : "FULL"} · ${new Date(run.createdAt).toLocaleString()}`;
+      `${engineInfo(run.engine).short} · ${run.ultraFast ? "ULTRA FAST" : run.devMode && run.devPlus && run.devTwoPass ? "DEV-PLUS 1.5" : run.devMode && run.devTwoPass ? "FULL 1.5x" : run.devPlus ? "DEV+" : run.devMode ? (run.devTwoPass ? "DEV 2nd pass" : "DEV") : run.twoPass ? `FULL 2P ${run.twoPass}` : "FULL"} · ${new Date(run.createdAt).toLocaleString()}`;
     const mine = { storyId: current.id, code: current.code, title: current.title, runId: own.id, label: label(own), video: own.video };
     const theirs = { storyId: take.story.id, code: take.story.code, title: take.story.title, runId: take.run.id, label: label(take.run), video: take.run.video };
     const parts = thisFirst ? [mine, theirs] : [theirs, mine];
@@ -6091,7 +6091,7 @@ ${text}`)) return;
                         {language ? ` (${language})` : ""}: {story.segments.length} segments · {seconds}s
                       </p>
                       <p>
-                        {engineInfo(settings.engine).short} · {settings.ultraFast && settings.devMode && isFastEngine(settings.engine) ? "ULTRA FAST" : settings.devMode && settings.devPlus && settings.devTwoPass && isFastEngine(settings.engine) ? "DEV 1.5x" : settings.devMode && settings.devTwoPass && isFastEngine(settings.engine) ? "FULL 1.5x" : settings.devMode && settings.devPlus && isFastEngine(settings.engine) ? "DEV+" : settings.devMode ? (settings.devTwoPass && isFastEngine(settings.engine) ? "DEV 2nd pass" : "DEV") : settings.twoPass && isFastEngine(settings.engine) ? `FULL 2P ${settings.twoPass}` : "FULL"} · seed {settings.seed}
+                        {engineInfo(settings.engine).short} · {settings.ultraFast && settings.devMode && isFastEngine(settings.engine) ? "ULTRA FAST" : settings.devMode && settings.devPlus && settings.devTwoPass && isFastEngine(settings.engine) ? "DEV-PLUS 1.5" : settings.devMode && settings.devTwoPass && isFastEngine(settings.engine) ? "FULL 1.5x" : settings.devMode && settings.devPlus && isFastEngine(settings.engine) ? "DEV+" : settings.devMode ? (settings.devTwoPass && isFastEngine(settings.engine) ? "DEV 2nd pass" : "DEV") : settings.twoPass && isFastEngine(settings.engine) ? `FULL 2P ${settings.twoPass}` : "FULL"} · seed {settings.seed}
                       </p>
                       <p>LoRAs: {loras.length ? loras.map((lora) => `${lora.name} @ ${lora.strength}`).join(", ") : "none"}</p>
                       {image?.grid && <p>Storyboard grid with {image.grid.panels.length} panels, feed: {story.gridFeed}</p>}
@@ -6291,7 +6291,7 @@ ${text}`)) return;
                               const only = range.from > 1 || range.to < story.segments.length;
                               return [
                                 engineInfo(settings.engine).short,
-                                ultra ? "ULTRA FAST" : devPlus && devTwoPass ? "DEV 1.5x" : devTwoPass ? "FULL 1.5x" : devPlus ? "DEV+" : settings.devMode ? (devTwoPass ? "DEV 2nd pass" : "DEV") : twoPass ? `FULL 2P ${twoPass}` : "FULL",
+                                ultra ? "ULTRA FAST" : devPlus && devTwoPass ? "DEV-PLUS 1.5" : devTwoPass ? "FULL 1.5x" : devPlus ? "DEV+" : settings.devMode ? (devTwoPass ? "DEV 2nd pass" : "DEV") : twoPass ? `FULL 2P ${twoPass}` : "FULL",
                                 only ? `segments ${range.from}-${range.to} of ${story.segments.length}` : `${story.segments.length} segments`,
                                 `seed ${settings.seed}`,
                                 running ? "a video is running" : "",
