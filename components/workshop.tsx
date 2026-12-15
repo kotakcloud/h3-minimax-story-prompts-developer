@@ -690,7 +690,7 @@ export function Workshop({
   // In Review & save: after saving, render the changed segments (from the one before) as a Veda Turbo DEV Ultra fast video.
   const [rerunAfterSave, setRerunAfterSave] = useState(true);
   // Instead of that: re-render the changed segments inside the Latest FULL take (the others reused, the take's seed).
-  const [updateFullAfterSave, setUpdateFullAfterSave] = useState(false);
+  const [updateFullAfterSave, setUpdateFullAfterSave] = useState(true);
   // Move up / down: the moved block, and where it was on screen, to put it back there once the new order is drawn.
   const moveAnchor = useRef<{ id: string; top: number } | null>(null);
   useLayoutEffect(() => {
@@ -955,6 +955,7 @@ export function Workshop({
         setDurationDrafts(only(pending.durations));
         setImportNote({ text: pending.note, warn: false });
         setRerunAfterSave(true);
+        setUpdateFullAfterSave(true);
         setRerunOverride(null);
         setPromptReviewOpen(true);
       }
@@ -3961,6 +3962,7 @@ ${text}`)) return;
     setDurationDrafts((drafts) => ({ ...drafts, ...result.durations }));
     setImportNote(importNotes(name, result, ""));
     setRerunAfterSave(true);
+    setUpdateFullAfterSave(true);
     setRerunOverride(null);
     setPromptReviewOpen(true);
   }
@@ -5984,6 +5986,7 @@ ${text}`)) return;
                         type="button"
                         onClick={() => {
                           setRerunAfterSave(true);
+                          setUpdateFullAfterSave(true);
                           setRerunOverride(null);
                           setPromptReviewOpen(true);
                         }}
@@ -6051,7 +6054,7 @@ ${text}`)) return;
                             checked={rerunAfterSave}
                             onChange={(event) => {
                               setRerunAfterSave(event.target.checked);
-                              if (!event.target.checked) setUpdateFullAfterSave(false);
+                              setUpdateFullAfterSave(event.target.checked);
                             }}
                           />
                           Re-run video for segments
