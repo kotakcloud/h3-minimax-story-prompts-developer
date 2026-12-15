@@ -259,7 +259,7 @@ export async function planRerender(
   numbers: number[],
   seed: number,
   loadStory: (ref: StoryRef) => Promise<Story>,
-  options: { resume?: boolean } = {},
+  options: { resume?: boolean; notifySound?: boolean } = {},
 ): Promise<{ plan: VideoPlan; ranges: { start: number; count: number }[]; rerendered: number[] }> {
   const ranges = rerenderRanges(current, numbers);
   const rendered = new Set(ranges.flatMap((range) => Array.from({ length: range.count }, (_, index) => range.start + index)));
@@ -281,6 +281,7 @@ export async function planRerender(
     startFrom: undefined,
     sampler: base.sampler || "",
     scheduler: base.scheduler || "",
+    ...(options.notifySound ? { notifySound: true } : {}),
     ...(v2 && base.megapixels && base.steps
       ? { v2Megapixels: base.megapixels, v2DevMegapixels: base.megapixels, v2Steps: base.steps, v2DevSteps: base.steps }
       : {}),

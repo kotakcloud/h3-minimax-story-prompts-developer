@@ -1755,7 +1755,7 @@ The file stays in ComfyUI output: ${run.video.subfolder}\${run.video.filename}` 
   }
 
   // Re-renders some segments of a finished take (and the ones continuing from them); the others are reused from it.
-  async function rerenderTake(run: VideoRun, numbers: number[], newSeed: boolean): Promise<boolean> {
+  async function rerenderTake(run: VideoRun, numbers: number[], newSeed: boolean, notifySound = false): Promise<boolean> {
     const current = storyRef.current || story;
     if (!current) return false;
     setBusy("video");
@@ -1767,7 +1767,7 @@ The file stays in ComfyUI output: ${run.video.subfolder}\${run.video.filename}` 
         const otherData = await otherResponse.json();
         if (!otherResponse.ok || !otherData.story) throw new Error(`Could not load #${ref.code}.`);
         return otherData.story as Story;
-      });
+      }, { notifySound });
       const response = await request("/api/video", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
@@ -2906,7 +2906,7 @@ The file stays in ComfyUI output: ${run.video.subfolder}\${run.video.filename}` 
       if (full) {
         closePictureInPicture();
         // The take's own seed: the prompt edits make the difference, the rest stays as close to the take as it can.
-        if (await rerenderTake(full.run, full.numbers, false)) router.push(storyPath(storyRef.current || storyId, "video"));
+        if (await rerenderTake(full.run, full.numbers, false, true)) router.push(storyPath(storyRef.current || storyId, "video"));
       } else if (range) {
         // A new take: the one floating from before closes (as with Queue another video).
         closePictureInPicture();
