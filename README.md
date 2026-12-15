@@ -865,7 +865,7 @@ When the file changes anything, a panel asks where the changes go:
   "… · imported") and the copy opens on its Prompts step with the changes as unsaved edits there. The story you were
   in stays as it is, unsaved edits included.
 
-Either way **Review & save** opens on them, with *Re-run video* unticked. Nothing is saved until you confirm there, and
+Either way **Review & save** opens on them, with *Re-run video* ticked (as always). Nothing is saved until you confirm there, and
 confirming makes a new prompt set as usual. A note says how many segments changed, what was skipped and any warnings.
 
 ### Prompt sets

@@ -954,7 +954,7 @@ export function Workshop({
         setPromptDrafts(only(pending.prompts));
         setDurationDrafts(only(pending.durations));
         setImportNote({ text: pending.note, warn: false });
-        setRerunAfterSave(false);
+        setRerunAfterSave(true);
         setRerunOverride(null);
         setPromptReviewOpen(true);
       }
@@ -3960,7 +3960,7 @@ ${text}`)) return;
     setPromptDrafts((drafts) => ({ ...drafts, ...result.prompts }));
     setDurationDrafts((drafts) => ({ ...drafts, ...result.durations }));
     setImportNote(importNotes(name, result, ""));
-    setRerunAfterSave(false);
+    setRerunAfterSave(true);
     setRerunOverride(null);
     setPromptReviewOpen(true);
   }
