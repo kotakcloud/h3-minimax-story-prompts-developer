@@ -481,15 +481,22 @@ export function otherOrientationRun(
   return { source, overrides, aspectRatio, samePrompts: Boolean(revision) };
 }
 
+// The time from which a run's segment files count as its own. A kept take has a folder of its own, so its clips count
+// from when the run was made: runningSince is only set by the first reading that sees the run running, which is late
+// when the story page was closed at the start, and the clips written before it would be missed. Other runs count from
+// when they started running: a run queued behind another in the same shared folder must not count the earlier run's clips.
+export function videoCountStart(run: Pick<VideoRun, "createdAt" | "runningSince" | "keptSegments">): number {
+  const start = run.keptSegments ? run.createdAt : run.runningSince || run.createdAt;
+  return Date.parse(start) || 0;
+}
+
 // The query for GET /api/video/status of a run.
 export function videoStatusQuery(run: VideoRun): string {
   return new URLSearchParams({
     promptId: run.promptId,
     project: run.project,
     segments: String(run.segmentCount),
-    // Segment files count from when this run started running: a run queued behind another in the same
-    // project folder must not count the earlier run's clips as its own.
-    startedAt: run.runningSince || run.createdAt,
+    startedAt: new Date(videoCountStart(run)).toISOString(),
     ...(run.promptIds && run.promptIds.length > 1 ? { earlier: run.promptIds.slice(0, -1).join(",") } : {}),
     // Re-renders: the segments rendered again; the others are reused from the base take and count as done.
     ...(run.rerendered?.length ? { redo: run.rerendered.join(",") } : {}),

@@ -7,6 +7,7 @@ import { mkdir, readFile, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { cancelPrompt, longTakeStatus } from "./comfyui";
 import { readStory, updateStory } from "./story-store";
+import { videoCountStart } from "./video-run";
 import type { VideoRun } from "./types";
 
 export type StopRequest = { storyId: string; runId: string; after: number; requestedAt: string };
@@ -43,7 +44,7 @@ function runStatus(run: VideoRun) {
     run.promptId,
     run.project,
     run.segmentCount,
-    Date.parse(run.runningSince || run.createdAt) || 0,
+    videoCountStart(run),
     run.promptIds && run.promptIds.length > 1 ? run.promptIds.slice(0, -1) : [],
     run.rerendered || [],
   );

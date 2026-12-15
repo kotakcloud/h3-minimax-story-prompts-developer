@@ -1,5 +1,6 @@
 import { comfyQueue, longTakeStatus } from "@/lib/comfyui";
 import { readAllStories } from "@/lib/story-store";
+import { videoCountStart } from "@/lib/video-run";
 
 export const dynamic = "force-dynamic";
 
@@ -35,7 +36,7 @@ export async function GET() {
           run.promptId,
           run.project,
           run.segmentCount,
-          Date.parse(run.runningSince || run.createdAt) || 0,
+          videoCountStart(run),
           (run.promptIds || []).slice(0, -1),
         ).catch(() => null);
         if (!live || (live.status !== "queued" && live.status !== "running")) return null;
