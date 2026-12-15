@@ -7022,18 +7022,36 @@ ${text}`)) return;
                                       {durations.length} segments (
                                       {durations.map((value, index) => {
                                         // While a video renders (or after it stopped part way), the lengths of the
-                                        // segments already rendered show as green chips.
-                                        const rendered =
-                                          Boolean(run.durations) &&
-                                          run.status !== "done" &&
-                                          index < run.segmentsDone;
+                                        // segments already rendered show as green chips. A re-render redoes only some
+                                        // segments (the others are reused from the take): those are marked as they are
+                                        // rendered, the one being rendered now is yellow.
+                                        const unfinished = Boolean(run.durations) && run.status !== "done";
+                                        const redone = run.rerendered?.length ? [...run.rerendered].sort((a, b) => a - b) : null;
+                                        const redoneIndex = redone ? redone.indexOf(index + 1) : -1;
+                                        const redoneDone = redone ? Math.max(0, run.segmentsDone - (durations.length - redone.length)) : 0;
+                                        let state: "done" | "rendering" | null = null;
+                                        if (unfinished && redone) {
+                                          if (redoneIndex < 0) state = "done";
+                                          else state = redoneIndex < redoneDone ? "done" : "rendering";
+                                        } else if (unfinished && index < run.segmentsDone) state = "done";
+                                        const className =
+                                          state === "done"
+                                            ? "rounded bg-emerald-400 px-1 font-semibold text-black"
+                                            : state === "rendering"
+                                              ? "rounded bg-yellow-300 px-1 font-semibold text-black"
+                                              : undefined;
+                                        const title =
+                                          state === "rendering"
+                                            ? `Segment ${index + 1}: rendering now`
+                                            : state === "done"
+                                              ? redoneIndex >= 0
+                                                ? `Segment ${index + 1}: rendered`
+                                                : `Segment ${index + 1}: reused from the take`
+                                              : undefined;
                                         return (
                                           <span key={index}>
                                             {index > 0 && " + "}
-                                            <span
-                                              className={rendered ? "rounded bg-emerald-400 px-1 font-semibold text-black" : undefined}
-                                              title={rendered ? `Segment ${index + 1}: rendered` : undefined}
-                                            >
+                                            <span className={className} title={title}>
                                               {value}
                                             </span>
                                           </span>
