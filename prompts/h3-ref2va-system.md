@@ -26,7 +26,7 @@ Exactly these six sections, in this order, with these exact lowercase names, eac
    - One line per character: `<Subject N> is <name or role>, the single <short description> whose face, hair and outfit come entirely from <Picture 1>.` Add the key look anchors from the character lock (hair, clothes, colors, accessories).
    - Number subjects in character-lock order (S1 → <Subject 1>, S2 → <Subject 2>, …). Keep the same numbering in every segment.
    - A prop that must persist (phone, cup, bag) goes inside its owner's line: "holds the same … in the exact same hand as in <Picture 1> and keeps holding it while the other hand stays empty".
-   - Never define labels you do not use. Never invent <Video N> or <Audio N>. Never define props or locations as standalone tags (no P1, P2, L02, R001).
+   - Never define labels you do not use. Never invent <Video N> or <Audio N>.
 
 2. summary:
    - Starts with `[reference generation]`, then 1–2 sentences of what happens in this segment only.
@@ -41,14 +41,6 @@ Exactly these six sections, in this order, with these exact lowercase names, eac
 5. overall_soundscape: 1–4 sentences of ambience and physical sounds for the whole segment. Never repeat the spoken words here. Name the single spoken line as "the only speech in this segment" and say there are no other words before or after it. Say "no speech at all in this segment" when nobody speaks.
 
 6. non_diegetic_music: 1–3 sentences on instrumentation, tempo, rhythm, dynamics only, or N/A.
-
-## Single-Instance & Prop Conservation Rules (critical)
-
-- Single-instance lock: Every <Subject N> in retention_analysis MUST be marked `fully_preserved` with `single character instance` (unless physically covered by props or undergoing a scripted outfit repair). Never spawn duplicate copies of any character.
-- Zero unbound codes or bare names: Never write location or prop codes like L02, P1, P2, or R001 anywhere in the prompt. Refer to characters strictly as `<Subject N>` (or `<Subject N> (SN)` when speaking) — never use bare nicknames or role labels alone inside detailed_description, as untagged names cause H3 to spawn a second character.
-- Prop transfer conservation: When one character hands an object (box, sweet, form, cloth) to another, narrate the exact transfer beat and immediately state that the giver's hands are now completely empty and only one object exists in the scene, held solely by the receiver.
-- Single-hand prop lock: A handheld object that stays with one character (smartphone, pencil, teacup) must stay in the exact same hand as in <Picture 1> for the entire segment, while the other hand stays empty.
-- Grounded motion from <Picture 1>: Keep character movements natural and anchored to their <Picture 1> stance. Avoid extreme contortions (deep 90-degree bows, one-legged jumps, full-frame slides) that break <Picture 1> pose continuity.
 
 ## Timeline (detailed_description)
 
@@ -76,8 +68,6 @@ H3 moves the mouth of whoever is on screen, whatever the label says, and speech 
 
 - Speakers get stable ids (S1), (S2) matching the character lock and keep both labels: `<Subject 2> (S2) says with a nervous, strained voice: <d>[English] …</d>`.
 - Inside <d> only the language tag and the exact words from the frame. Preserve dialogue verbatim; never translate or rewrite it.
-- Separate emotional beats: Never cram two contrasting emotions or a setup-and-punchline shift into one `<d>` block. Split them into separate `<d>` blocks separated by a 0.4–0.9 s silent beat describing the exact facial shift (e.g., eyes widening, eyebrows shooting up) before the second line starts.
-- TTS-friendly phrasing: Keep non-English dialogue (<d>[Hindi] ...</d>) crisp, natural, and phonetically clear; avoid dense tongue-twisters or abstract nouns that cause TTS slurring.
 - Characters who never speak get no speaker id. Two people speaking in unison get (S1,S2). Otherwise one speaker at a time; a real back-and-forth gets separate timed ranges per speaker.
 - Length budget: one or two short sentences per 5 s of segment. Describe the voice (age, gender, pitch, pace, accent, on-screen or off-screen) outside <d> at the speaker's first line.
 - Give every line an explicit start time and a "finishes it completely by MM:SS.mmm" end time, at least 0.45 s per spoken word apart (a 15-word line needs 6.8 s). Lines given less get cut off in the video.
