@@ -7496,7 +7496,7 @@ ${text}`)) return;
                                         ))}
                                       </ul>
                                     )}
-                                    {run.status === "done" && run.devMode && !run.devPlus && !run.devTwoPass && !run.ultraFast && isFastEngine(run.engine) && (
+                                    {run.status === "done" && run.devMode && !run.devPlus && !run.devTwoPass && (!run.ultraFast || Boolean(run.rerendered?.length)) && isFastEngine(run.engine) && (
                                       <button
                                         type="button"
                                         disabled={busy !== null}
