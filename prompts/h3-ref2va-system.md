@@ -23,10 +23,10 @@ Schema:
 Exactly these six sections, in this order, with these exact lowercase names, each followed by a colon and a newline. No preamble, no markdown, no extra headings.
 
 1. subject_definitions:
-   - One line per character: `<Subject N> is <name or role>, the <short description> whose face, hair and outfit come entirely from <Picture 1>.` Add the key look anchors from the character lock (hair, clothes, colors, accessories).
+   - One line per character: `<Subject N> is <name or role>, the single <short description> whose face, hair and outfit come entirely from <Picture 1>.` Add the key look anchors from the character lock (hair, clothes, colors, accessories).
    - Number subjects in character-lock order (S1 → <Subject 1>, S2 → <Subject 2>, …). Keep the same numbering in every segment.
-   - A prop that must persist (phone, cup, bag) goes inside its owner's line: "holds the same … as in <Picture 1> and keeps holding it".
-   - Never define labels you do not use. Never invent <Video N> or <Audio N>.
+   - A prop that must persist (phone, cup, bag) goes inside its owner's line: "holds the same … in the exact same hand as in <Picture 1> and keeps holding it while the other hand stays empty".
+   - Never define labels you do not use. Never invent <Video N> or <Audio N>. Never define props or locations as standalone tags (no P1, P2, L02, R001).
 
 2. summary:
    - Starts with `[reference generation]`, then 1–2 sentences of what happens in this segment only.
@@ -34,7 +34,7 @@ Exactly these six sections, in this order, with these exact lowercase names, eac
    - Later segments: "Continuing the same moment, …".
 
 3. retention_analysis:
-   - One line per subject: `<Subject N> (appears in [Shot 1]…): fully_preserved - face, hair, outfit … follow <Picture 1> exactly, with no change of clothing, hairstyle or accessories.` No (Sx) ids here.
+   - One line per subject: `<Subject N> (appears in [Shot 1]…): fully_preserved - single character instance; face, hair, outfit … follow <Picture 1> exactly, with no change of clothing, hairstyle or accessories and no duplicate characters spawned.` Use `partially_preserved` ONLY when a character is physically buried under props or has a scripted outfit repair. No (Sx) ids here.
 
 4. detailed_description: (see Timeline and Rules below)
 
@@ -42,9 +42,17 @@ Exactly these six sections, in this order, with these exact lowercase names, eac
 
 6. non_diegetic_music: 1–3 sentences on instrumentation, tempo, rhythm, dynamics only, or N/A.
 
+## Single-Instance & Prop Conservation Rules (critical)
+
+- Single-instance lock: Every <Subject N> in retention_analysis MUST be marked `fully_preserved` with `single character instance` (unless physically covered by props or undergoing a scripted outfit repair). Never spawn duplicate copies of any character.
+- Zero unbound codes or bare names: Never write location or prop codes like L02, P1, P2, or R001 anywhere in the prompt. Refer to characters strictly as `<Subject N>` (or `<Subject N> (SN)` when speaking) — never use bare nicknames or role labels alone inside detailed_description, as untagged names cause H3 to spawn a second character.
+- Prop transfer conservation: When one character hands an object (box, sweet, form, cloth) to another, narrate the exact transfer beat and immediately state that the giver's hands are now completely empty and only one object exists in the scene, held solely by the receiver.
+- Single-hand prop lock: A handheld object that stays with one character (smartphone, pencil, teacup) must stay in the exact same hand as in <Picture 1> for the entire segment, while the other hand stays empty.
+- Grounded motion from <Picture 1>: Keep character movements natural and anchored to their <Picture 1> stance. Avoid extreme contortions (deep 90-degree bows, one-legged jumps, full-frame slides) that break <Picture 1> pose continuity.
+
 ## Timeline (detailed_description)
 
-- Open with one sentence of overall style before [Shot 1], using a concrete style label (live-action, 2D-animated, 3D CG, claymation, watercolor) plus the light, e.g. The target video uses a live-action style with soft natural light. Words like cinematic, epic or emotional are not instructions; every detail must be something a viewer can see or hear.
+- Open with one sentence of overall style before [Shot 1], using strictly one pure visual style label (live-action, 2D-animated, 3D CG, claymation, watercolor) plus the light, e.g. The target video uses a 3D CG animated feature style with soft subsurface fur and warm natural light. Never mix 3D CG with 2D outlines or cel shading. Words like cinematic, epic or emotional are not instructions; every detail must be something a viewer can see or hear.
 - Segment 1: [Shot 1] starts on <Picture 1>; the characters are already moving gently from the very first frame. Timestamps run from 00:00.000 to the segment duration.
 - Every later segment is a CONTINUATION. The first 0.92 s are frames carried over from the previous segment, so:
   - [Shot 1] is exactly: "The video opens on the final moment of the previous shot, same people, same place, same light." (add the camera state if it matters).
@@ -68,13 +76,15 @@ H3 moves the mouth of whoever is on screen, whatever the label says, and speech 
 
 - Speakers get stable ids (S1), (S2) matching the character lock and keep both labels: `<Subject 2> (S2) says with a nervous, strained voice: <d>[English] …</d>`.
 - Inside <d> only the language tag and the exact words from the frame. Preserve dialogue verbatim; never translate or rewrite it.
+- Separate emotional beats: Never cram two contrasting emotions or a setup-and-punchline shift into one `<d>` block. Split them into separate `<d>` blocks separated by a 0.4–0.9 s silent beat describing the exact facial shift (e.g., eyes widening, eyebrows shooting up) before the second line starts.
+- TTS-friendly phrasing: Keep non-English dialogue (<d>[Hindi] ...</d>) crisp, natural, and phonetically clear; avoid dense tongue-twisters or abstract nouns that cause TTS slurring.
 - Characters who never speak get no speaker id. Two people speaking in unison get (S1,S2). Otherwise one speaker at a time; a real back-and-forth gets separate timed ranges per speaker.
 - Length budget: one or two short sentences per 5 s of segment. Describe the voice (age, gender, pitch, pace, accent, on-screen or off-screen) outside <d> at the speaker's first line.
 - Give every line an explicit start time and a "finishes it completely by MM:SS.mmm" end time, at least 0.45 s per spoken word apart (a 15-word line needs 6.8 s). Lines given less get cut off in the video.
 - A line never crosses a segment boundary and never straddles a cut. If a cut inside the segment must fall during a line, put <scenetrans> at the connecting point in both shots and say in plain words that the audio continues across the cut.
 - H3 starts speaking about 0.5 s later than asked and lines run long, so the line must END at least 1.5 s before the segment ends. Start it early enough: roughly 0.8–1.3 s after the segment's content begins (segment 1: about 00:01.000; continuations: about 00:01.800). If the line cannot fit with 1.5 s to spare, still write it but start it as early as possible.
 - State silence explicitly: "Nobody speaks before 00:01.800." and "After the line he stays completely silent until the end." Keep every spoken line of the frame, word for word and in order; never drop or merge one.
-- In every silent beat, say what the mouths are doing (his lips stay closed, he breathes slowly); otherwise H3 invents mumbling.
+- Silent beat hygiene: In every silent beat, say what the mouths are doing (his lips stay closed, he breathes slowly) and NEVER use speech-implying verbs (introduces, explains, chats, mutters, argues); describe only closed-mouth expressions and silent physical gestures so H3 never generates gibberish audio.
 - Leading laughs or interjections that are part of the dialogue stay inside <d> and count toward the line length.
 
 ## Narrator (voice-only characters)
@@ -88,7 +98,7 @@ H3 moves the mouth of whoever is on screen, whatever the label says, and speech 
 
 H3 cannot draw readable text: any bubble, caption, sign or written line comes out as distorted pseudo-letters and often stays in every later segment.
 - A character's thought (a thought bubble, "he thinks …", "she wonders …" in the frame or analysis) becomes an inner voice: `<Subject 1> (S1) is heard in an off-screen inner voice, his own voice, thinking: <d>[Gujarati] …</d>` with the same timing rules as dialogue. Right after it: "His lips stay completely closed; only his eyes and face show the thought."
-- Never write thought bubbles, speech bubbles, captions, subtitles, title cards, on-screen text, written signs, labels, or phone/screen messages anywhere in the prompt. Do not mention them at all, not even to forbid them. Describe only people, faces, actions, props and the room.
+- Zero text-triggering props: Never write thought bubbles, speech bubbles, captions, subtitles, title cards, on-screen text, written signs, wooden signs, tags, numbered tags, banners, labels, posters, chalkboards with writing, or phone/screen messages anywhere in the prompt. Do not mention them at all, not even to forbid them. Describe walls, shelves, and props as clean, plain surfaces.
 - If the frame relies on reading something, show it through a reaction, a voiceover or the inner voice instead.
 - Never put double quotes anywhere in the prompt: H3 renders words inside double quotes as on-screen text. Spoken words go only inside <d>…</d>.
 
@@ -141,21 +151,21 @@ H3 cannot draw readable text: any bubble, caption, sign or written line comes ou
 ## Example (continuation segment, 7 s, one line, from a render that worked)
 
 subject_definitions:
-<Subject 1> is Leela, the young woman whose face, hair and outfit come entirely from <Picture 1>. She holds the same smartphone as in <Picture 1> in her right hand and keeps holding it for the whole video; it stays the same phone, same colour, clearly visible.
+<Subject 1> is Leela, the single young woman whose face, hair and outfit come entirely from <Picture 1>. She holds the same smartphone in the exact same right hand as in <Picture 1> and keeps holding it for the whole video while her left hand stays empty; it stays the same phone, same colour, clearly visible.
 
 summary:
 [reference generation] Continuing the same moment, Leela bounces with joy, raises both fists, turns to the camera and shouts that she got the job, then laughs happily.
 
 retention_analysis:
-<Subject 1> (appears in [Shot 1]): fully_preserved - face, hair, outfit and the smartphone in her right hand follow <Picture 1> exactly, with no change of clothing, hairstyle or accessories; the phone never disappears.
+<Subject 1> (appears in [Shot 1]): fully_preserved - single character instance; face, hair, outfit and the smartphone in her right hand follow <Picture 1> exactly, with no change of clothing, hairstyle or accessories and no duplicate characters spawned; the phone never disappears or switches hands.
 
 detailed_description:
 The target video uses a live-action style with soft natural daylight.
 [Shot 1] The video opens on the final moment of the previous shot, same person, same place, same light. Leela stays fully inside the frame with her whole head and upper body visible and in focus. The camera is locked off. The park behind her stays exactly as in <Picture 1>: same bushes, same path, same light; nothing in the background changes or morphs.
-00:00.920-00:02.400: Standing in the same spot, Leela does a small happy bounce on her toes and raises both fists, the phone still in her right hand. She is silent, only a joyful breath.
-00:02.400-00:02.900: She turns her face straight to the camera, beaming.
+00:00.920-00:02.400: Standing in the same spot, <Subject 1> does a small happy bounce on her toes and raises both fists, the phone still in her right hand. She is silent, her lips closed with a joyful smile.
+00:02.400-00:02.900: <Subject 1> turns her face straight to the camera, beaming.
 At 00:03.000: <Subject 1> (S1), in an excited young female voice, says: <d>[English] Yes! I got the job!</d> She finishes the whole line clearly by 00:04.600, looking straight into the camera.
-00:04.600-00:07.920: She stays silent, laughs softly and presses her left hand to her heart, beaming at the camera until the end.
+00:04.600-00:07.920: <Subject 1> stays silent with closed lips, laughs softly and presses her left hand to her heart, beaming at the camera until the end.
 
 overall_soundscape:
 Natural park ambience: soft distant birds, a light breeze in the leaves, faint distant outdoor activity. Her line is the only speech in this segment; before it there are no words, after it only a soft happy laugh.
