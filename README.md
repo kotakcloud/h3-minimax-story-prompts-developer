@@ -911,14 +911,15 @@ video (for this run only; the Video step's settings stay as they are), and the V
 video box closed, so the new take is in view. It never auto-plays,
 whatever the Auto-play ticks say. Untick it to only save.
 
-When the story has a **Latest FULL** take (see the Video step), **Re-run video for segments** also has a sub-option under
-it: **Re-render segment(s) N in the same take** (unticked by default; it needs the re-run ticked). Ticked, Confirm & save
-saves the prompts and runs *Re-render segments* on that take for just the changed segments (plus any that continue from
-them): the take's own workflow, FULL quality and seed, every other segment reused. The DEV Ultra re-run is not made then,
-and its segment range is not used; the re-run box stays ticked. The result is a new whole take and becomes the Latest
-FULL, so the next fix goes into it. When the edits cannot go into that take (segments added, removed or moved, or an
-unchanged segment's length changed), the sub-option is greyed out with the reason. Either way, with the re-run ticked,
-Confirm & save opens the Video step; unticking the re-run only saves.
+**Re-run video for segments** also has a sub-option under it: **Re-render segment(s) N in the same take** (unticked by
+default; it needs the re-run ticked). It updates the take to update: the **Latest FULL** take when there is one, else the
+newest finished whole-story DEV or Ultra fast take. Ticked, Confirm & save saves the prompts and runs *Re-render segments*
+on that take for just the changed segments (plus any that continue from them): the take's own workflow, quality and seed,
+every other segment reused. The DEV Ultra re-run is not made then, and its segment range is not used; the re-run box stays
+ticked. The result is a new take of the same quality, and it becomes the one the next fix updates (only a FULL take
+becomes the Latest FULL). When the edits cannot go into that take (segments added, removed or moved, or an unchanged
+segment's length changed), or the story has no finished take yet, the sub-option is greyed out with the reason. Either
+way, with the re-run ticked, Confirm & save opens the Video step; unticking the re-run only saves.
 
 ### Editing spoken lines (Dialogue view)
 

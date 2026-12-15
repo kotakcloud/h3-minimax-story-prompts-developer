@@ -192,6 +192,21 @@ export function latestFullTake(story: Story): VideoRun | null {
   return latest;
 }
 
+// The take a same-take re-render updates: the Latest FULL take when there is one, else the newest finished take of the
+// whole story that can be re-rendered segment by segment (DEV or Ultra fast too).
+export function latestWholeTake(story: Story): VideoRun | null {
+  const full = latestFullTake(story);
+  if (full) return full;
+  let latest: VideoRun | null = null;
+  for (const run of story.videos) {
+    if (run.status !== "done" || !run.video || !isFastOrV2(run.engine)) continue;
+    if (run.continuedInto || run.startedFrom || (run.firstSegment && run.firstSegment > 1)) continue;
+    if (run.totalSegments && run.segmentCount < run.totalSegments) continue;
+    if (!latest || (run.finishedAt || run.createdAt) > (latest.finishedAt || latest.createdAt)) latest = run;
+  }
+  return latest;
+}
+
 // The ranges a re-render of some segments needs (1-based, sorted): each chosen segment and every segment after it that
 // continues from it (join "continuous" starts from the previous segment's ending, so it must follow a new ending too).
 // Ranges that touch are one range (one ComfyUI job).

@@ -51,6 +51,7 @@ import {
   isFastOrV2,
   isWholeFullTake,
   latestFullTake,
+  latestWholeTake,
   otherOrientationRun,
   planRerender,
   planResume,
@@ -2500,12 +2501,12 @@ The file stays in ComfyUI output: ${run.video.subfolder}\${run.video.filename}` 
     return changed;
   }
 
-  // Update the Latest FULL take with the hand edits: that take, the changed segments, and why it cannot be done (null
-  // when it can). Null when the story has no Latest FULL take.
-  function fullUpdatePlan(): { run: VideoRun; numbers: number[]; problem: string | null } | null {
+  // Update the take to update (Latest FULL, else the newest DEV or FULL take) with the hand edits: that take, the changed
+  // segments, and why it cannot be done (null when it can). Null when the story has no finished take.
+  function sameTakePlan(): { run: VideoRun; numbers: number[]; problem: string | null } | null {
     const current = storyRef.current || story;
     const edited = editedSegments();
-    const run = current ? latestFullTake(current) : null;
+    const run = current ? latestWholeTake(current) : null;
     if (!current || !edited || !run) return null;
     const numbers = changedSegmentNumbers();
     const after = { ...current, segments: edited };
@@ -2890,7 +2891,7 @@ The file stays in ComfyUI output: ${run.video.subfolder}\${run.video.filename}` 
     const segments = editedSegments();
     if (!current || !segments) return;
     // Worked out before saving: saving clears the hand edits these come from.
-    const fullPlan = rerunAfterSave && updateFullAfterSave ? fullUpdatePlan() : null;
+    const fullPlan = rerunAfterSave && updateFullAfterSave ? sameTakePlan() : null;
     const full = fullPlan && !fullPlan.problem ? fullPlan : null;
     const range = !full && rerunAfterSave && current.selectedImageId ? (rerunOverride ?? rerunRange()) : null;
     setPromptSaving(true);
@@ -6010,7 +6011,7 @@ ${text}`)) return;
                     if (!suggested) return null;
                     const range = rerunOverride ?? suggested;
                     const count = editedSegments()?.length || story.segments.length;
-                    const fullPlan = fullUpdatePlan();
+                    const fullPlan = sameTakePlan();
                     const fullOn = Boolean(rerunAfterSave && fullPlan && !fullPlan.problem && updateFullAfterSave);
                     // Under the re-run: re-render the changed segments in the same take (no new take), when there is one.
                     const fullCheckbox = fullPlan ? (
@@ -6027,18 +6028,18 @@ ${text}`)) return;
                         <span className="text-xs text-muted">
                           {fullPlan.problem
                             ? `Not possible for the take of ${new Date(fullPlan.run.createdAt).toLocaleString()}: ${fullPlan.problem}`
-                            : `Latest FULL take of ${new Date(fullPlan.run.createdAt).toLocaleString()} (${engineInfo(fullPlan.run.engine).short} · FULL · seed ${fullPlan.run.seed}). Its own settings and seed; every other segment is reused. The result becomes the Latest FULL. Opens the Video step.`}
+                            : `Take of ${new Date(fullPlan.run.createdAt).toLocaleString()} (${engineInfo(fullPlan.run.engine).short} · ${fullPlan.run.devMode ? "DEV" : "FULL"}${fullPlan.run.ultraFast ? " · Ultra fast" : ""} · seed ${fullPlan.run.seed}). Its own settings and seed; every other segment is reused. The result is a new take of the same quality; the next fix updates it. Opens the Video step.`}
                         </span>
                       </div>
                     ) : (
-                      // No Latest FULL take yet: the option stays visible, greyed out, with the reason.
+                      // No finished take yet: the option stays visible, greyed out, with the reason.
                       <div className="flex w-full flex-col gap-1 pl-6">
                         <label className="flex items-center gap-2 text-muted">
                           <input type="checkbox" checked={false} disabled />
                           Re-render segments in the same take
                         </label>
                         <span className="text-xs text-muted">
-                          No Latest FULL take yet: this needs a finished FULL take. Make one on the Video step, then use Make Latest FULL on it.
+                          No finished take of the whole story yet: this needs a finished DEV or FULL take. Make one on the Video step.
                         </span>
                       </div>
                     );
