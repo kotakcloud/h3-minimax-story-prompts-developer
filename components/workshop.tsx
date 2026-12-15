@@ -6030,7 +6030,18 @@ ${text}`)) return;
                             : `Latest FULL take of ${new Date(fullPlan.run.createdAt).toLocaleString()} (${engineInfo(fullPlan.run.engine).short} · FULL · seed ${fullPlan.run.seed}). Its own settings and seed; every other segment is reused. The result becomes the Latest FULL. Opens the Video step.`}
                         </span>
                       </div>
-                    ) : null;
+                    ) : (
+                      // No Latest FULL take yet: the option stays visible, greyed out, with the reason.
+                      <div className="flex w-full flex-col gap-1 pl-6">
+                        <label className="flex items-center gap-2 text-muted">
+                          <input type="checkbox" checked={false} disabled />
+                          Re-render segments in the same take
+                        </label>
+                        <span className="text-xs text-muted">
+                          No Latest FULL take yet: this needs a finished FULL take. Make one on the Video step, then use Make Latest FULL on it.
+                        </span>
+                      </div>
+                    );
                     return story.selectedImageId ? (
                       <div className="flex flex-wrap items-center gap-2 text-sm text-foreground">
                         <label className="flex items-center gap-2">
