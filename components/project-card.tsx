@@ -1,5 +1,6 @@
 "use client";
 
+import { MilestoneChip } from "@/components/milestone-chip";
 import { Money } from "@/components/money";
 import type { Project, StorySummary } from "@/lib/types";
 
@@ -59,10 +60,9 @@ export function ProjectCard({
         {videos > 0 && ` · ${videos} with video`}
       </span>
       {kept.length > 0 && (
-        <span className="mt-0.5 block text-xs text-muted" title="Stories marked DEV done (✓) and HQ done (✓✓)">
-          <span className={devDone ? "text-emerald-400" : ""}>✓ DEV {devDone}/{kept.length}</span>
-          {" · "}
-          <span className={hqDone ? "text-emerald-400" : ""}>✓✓ HQ {hqDone}/{kept.length}</span>
+        <span className="mt-1.5 flex flex-wrap gap-1.5">
+          <MilestoneChip mark="✓" label="DEV" done={devDone} total={kept.length} />
+          <MilestoneChip mark="✓✓" label="HQ" done={hqDone} total={kept.length} />
         </span>
       )}
       <span className="mt-0.5 block text-xs text-muted">

@@ -1,6 +1,7 @@
 "use client";
 
 import Link from "next/link";
+import { MilestoneChip } from "@/components/milestone-chip";
 import type { StorySummary } from "@/lib/types";
 
 // The project's story numbers as standing pills in one row, in a story's view: each digit stands under the one before it.
@@ -34,8 +35,9 @@ export function StoryPills({ stories, currentId, step }: { stories: StorySummary
           </Link>
         );
       })}
-      <span className="pl-1 text-[11px] text-muted" title="Stories in this project with DEV done (✓) and HQ done (✓✓)">
-        DEV {devCount}/{sorted.length} · HQ {hqCount}/{sorted.length}
+      <span className="flex flex-wrap gap-1.5 pl-1">
+        <MilestoneChip mark="✓" label="DEV" done={devCount} total={sorted.length} />
+        <MilestoneChip mark="✓✓" label="HQ" done={hqCount} total={sorted.length} />
       </span>
     </nav>
   );
