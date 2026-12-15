@@ -31,6 +31,9 @@ export function ProjectCard({
   const archivedStories = stories.filter((story) => story.archived).length;
   const cost = stories.reduce((sum, story) => sum + (story.aiCostUsd ?? 0), 0);
   const videos = stories.filter((story) => story.latestVideo).length;
+  const kept = stories.filter((story) => !story.archived);
+  const devDone = kept.filter((story) => story.devDone).length;
+  const hqDone = kept.filter((story) => story.hqDone).length;
   const latest = stories.reduce((max, story) => (story.updatedAt > max ? story.updatedAt : max), "");
   return (
     <button
@@ -55,6 +58,13 @@ export function ProjectCard({
         {archivedStories > 0 && ` (+${archivedStories} archived)`}
         {videos > 0 && ` · ${videos} with video`}
       </span>
+      {kept.length > 0 && (
+        <span className="mt-0.5 block text-xs text-muted" title="Stories marked DEV done (✓) and HQ done (✓✓)">
+          <span className={devDone ? "text-emerald-400" : ""}>✓ DEV {devDone}/{kept.length}</span>
+          {" · "}
+          <span className={hqDone ? "text-emerald-400" : ""}>✓✓ HQ {hqDone}/{kept.length}</span>
+        </span>
+      )}
       <span className="mt-0.5 block text-xs text-muted">
         AI cost <Money usd={cost} />
         {latest && ` · ${ago(latest)}`}

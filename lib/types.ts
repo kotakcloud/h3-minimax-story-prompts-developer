@@ -681,6 +681,9 @@ export type Story = {
   archived: boolean;
   // When the story was marked complete (listed under Completed instead of the open stories); missing = still open.
   completedAt?: string;
+  // Production milestones the owner marks by hand: DEV done (one check on its pill), HQ done (two checks).
+  devDone?: boolean;
+  hqDone?: boolean;
   // Set when the story came from a video file: it then only has the Video step.
   imported: ImportedFrom | null;
   frames: Frame[];
@@ -713,6 +716,8 @@ export type StorySummary = {
   segmentCount: number;
   archived: boolean;
   completedAt?: string;
+  devDone?: boolean;
+  hqDone?: boolean;
   imported: boolean;
   storyType: StoryType;
   projectId: string;

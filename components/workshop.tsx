@@ -1066,6 +1066,25 @@ export function Workshop({
     );
   }
 
+  // DEV done / HQ done: two hand-set marks, shown as ✓ and ✓✓ on this story's pill. Only the milestone route changes them.
+  async function setMilestoneMark(milestone: "dev" | "hq", on: boolean) {
+    setError("");
+    const response = await request(`/api/stories/${storyId}/milestone`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(milestone === "dev" ? { dev: on } : { hq: on }),
+    });
+    const data = await response.json().catch(() => ({}));
+    if (!response.ok) {
+      setError(data.error || "Could not save the DEV / HQ mark.");
+      return;
+    }
+    setStory((current) => (current ? { ...current, devDone: Boolean(data.devDone), hqDone: Boolean(data.hqDone) } : current));
+    setPillStories((current) =>
+      current.map((item) => (item.id === storyId ? { ...item, devDone: Boolean(data.devDone), hqDone: Boolean(data.hqDone) } : item)),
+    );
+  }
+
   async function deleteThisStory() {
     const current = storyRef.current;
     if (!current || !window.confirm(`Delete "${current.title}" (#${current.code}) from this machine? This cannot be undone.`)) return;
@@ -4198,6 +4217,28 @@ ${text}`)) return;
               </div>
             </div>
             <div className="flex flex-wrap gap-2">
+              <button
+                type="button"
+                onClick={() => void setMilestoneMark("dev", !story.devDone)}
+                aria-pressed={Boolean(story.devDone)}
+                title={story.devDone ? "DEV done: click to clear the mark" : "Mark this story's DEV take as done (one ✓ on its pill)"}
+                className={`self-center rounded-full border px-3 py-1.5 text-sm ${
+                  story.devDone ? "border-emerald-600 bg-emerald-900/40 text-emerald-300" : "border-line text-muted hover:text-foreground"
+                }`}
+              >
+                {story.devDone ? "✓ DEV done" : "DEV done"}
+              </button>
+              <button
+                type="button"
+                onClick={() => void setMilestoneMark("hq", !story.hqDone)}
+                aria-pressed={Boolean(story.hqDone)}
+                title={story.hqDone ? "HQ done: click to clear the mark" : "Mark this story's HQ take as done (two ✓✓ on its pill)"}
+                className={`self-center rounded-full border px-3 py-1.5 text-sm ${
+                  story.hqDone ? "border-emerald-600 bg-emerald-900/40 text-emerald-300" : "border-line text-muted hover:text-foreground"
+                }`}
+              >
+                {story.hqDone ? "✓✓ HQ done" : "HQ done"}
+              </button>
               {(story.archived || story.completedAt) && (
                 <span className={`self-center text-xs ${story.archived ? "text-amber-300" : "text-emerald-400"}`}>
                   {story.archived

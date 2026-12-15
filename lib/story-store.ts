@@ -296,6 +296,8 @@ function asStory(value: unknown, fallbackId: string): Story {
     narrationOutside: raw.narrationOutside === true ? true : undefined,
     archived: raw.archived === true,
     completedAt: typeof raw.completedAt === "string" && raw.completedAt ? raw.completedAt : undefined,
+    devDone: raw.devDone === true ? true : undefined,
+    hqDone: raw.hqDone === true ? true : undefined,
     imported: raw.imported && typeof raw.imported === "object" ? (raw.imported as Story["imported"]) : null,
     gridFeed: raw.gridFeed === "panels" ? "panels" : "whole",
     frames: Array.isArray(raw.frames) ? (raw.frames as Story["frames"]) : [],
@@ -321,6 +323,8 @@ function toSummary(story: Story): StorySummary {
     segmentCount: story.segments.length,
     archived: story.archived,
     ...(story.completedAt ? { completedAt: story.completedAt } : {}),
+    ...(story.devDone ? { devDone: true } : {}),
+    ...(story.hqDone ? { hqDone: true } : {}),
     imported: story.imported !== null,
     storyType: story.storyType,
     projectId: story.projectId,
@@ -427,6 +431,8 @@ export async function duplicateStory(
     joins: undefined,
     archived: false,
     completedAt: undefined,
+    devDone: undefined,
+    hqDone: undefined,
     createdAt: now,
     updatedAt: now,
   };
@@ -497,6 +503,9 @@ export async function updateStory(id: string, patch: Partial<Story>): Promise<St
   // Only setArchived / setCompleted change these, so an open editor's autosave cannot undo them.
   delete rest.archived;
   delete rest.completedAt;
+  // Only setMilestone changes the DEV / HQ marks, so an open editor's autosave cannot undo them.
+  delete rest.devDone;
+  delete rest.hqDone;
   // Only setProject moves a story, so a page left open on it cannot move it back.
   delete rest.projectId;
   // Only setNote writes the note, so a page left open on the story cannot overwrite it.
@@ -564,6 +573,14 @@ export async function setCompleted(id: string, completed: boolean): Promise<Stor
   const current = await readStory(id);
   if (!current) return null;
   return writeStory({ ...current, completedAt: completed ? current.completedAt || new Date().toISOString() : undefined }, { touch: false });
+}
+
+// Marks a story DEV done or HQ done (or clears the mark); like completing it, it keeps updatedAt and its place in the list.
+export async function setMilestone(id: string, milestone: "dev" | "hq", on: boolean): Promise<Story | null> {
+  const current = await readStory(id);
+  if (!current) return null;
+  const key = milestone === "dev" ? "devDone" : "hqDone";
+  return writeStory({ ...current, [key]: on ? true : undefined }, { touch: false });
 }
 
 // The story list's note; it does not count as an edit, so the story keeps its place in the list.
