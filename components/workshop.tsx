@@ -2890,7 +2890,7 @@ The file stays in ComfyUI output: ${run.video.subfolder}\${run.video.filename}` 
     const segments = editedSegments();
     if (!current || !segments) return;
     // Worked out before saving: saving clears the hand edits these come from.
-    const fullPlan = updateFullAfterSave ? fullUpdatePlan() : null;
+    const fullPlan = rerunAfterSave && updateFullAfterSave ? fullUpdatePlan() : null;
     const full = fullPlan && !fullPlan.problem ? fullPlan : null;
     const range = !full && rerunAfterSave && current.selectedImageId ? (rerunOverride ?? rerunRange()) : null;
     setPromptSaving(true);
@@ -6011,35 +6011,36 @@ ${text}`)) return;
                     const range = rerunOverride ?? suggested;
                     const count = editedSegments()?.length || story.segments.length;
                     const fullPlan = fullUpdatePlan();
-                    const fullOn = Boolean(fullPlan && !fullPlan.problem && updateFullAfterSave);
-                    const fullCheckbox = fullPlan && (
-                      <div className="flex w-full flex-col gap-1 border-b border-line pb-2">
-                        <label className={`flex items-center gap-2 ${fullPlan.problem ? "text-muted" : ""}`}>
+                    const fullOn = Boolean(rerunAfterSave && fullPlan && !fullPlan.problem && updateFullAfterSave);
+                    // Under the re-run: re-render the changed segments in the same take (no new take), when there is one.
+                    const fullCheckbox = fullPlan ? (
+                      <div className="flex w-full flex-col gap-1 pl-6">
+                        <label className={`flex items-center gap-2 ${!rerunAfterSave || fullPlan.problem ? "text-muted" : ""}`}>
                           <input
                             type="checkbox"
                             checked={fullOn}
-                            disabled={Boolean(fullPlan.problem)}
+                            disabled={!rerunAfterSave || Boolean(fullPlan.problem)}
                             onChange={(event) => setUpdateFullAfterSave(event.target.checked)}
                           />
-                          Update the Latest FULL take instead: re-render segment{fullPlan.numbers.length === 1 ? "" : "s"}{" "}
-                          {fullPlan.numbers.join(", ")} in it
+                          Re-render segment{fullPlan.numbers.length === 1 ? "" : "s"} {fullPlan.numbers.join(", ")} in the same take
                         </label>
                         <span className="text-xs text-muted">
                           {fullPlan.problem
                             ? `Not possible for the take of ${new Date(fullPlan.run.createdAt).toLocaleString()}: ${fullPlan.problem}`
-                            : `Take of ${new Date(fullPlan.run.createdAt).toLocaleString()} (${engineInfo(fullPlan.run.engine).short} · FULL · seed ${fullPlan.run.seed}). Its own settings and seed; every other segment is reused. The result becomes the Latest FULL. Opens the Video step.`}
+                            : `Latest FULL take of ${new Date(fullPlan.run.createdAt).toLocaleString()} (${engineInfo(fullPlan.run.engine).short} · FULL · seed ${fullPlan.run.seed}). Its own settings and seed; every other segment is reused. The result becomes the Latest FULL. Opens the Video step.`}
                         </span>
                       </div>
-                    );
+                    ) : null;
                     return story.selectedImageId ? (
                       <div className="flex flex-wrap items-center gap-2 text-sm text-foreground">
-                        {fullCheckbox}
-                        <label className={`flex items-center gap-2 ${fullOn ? "text-muted" : ""}`}>
+                        <label className="flex items-center gap-2">
                           <input
                             type="checkbox"
-                            checked={rerunAfterSave && !fullOn}
-                            disabled={fullOn}
-                            onChange={(event) => setRerunAfterSave(event.target.checked)}
+                            checked={rerunAfterSave}
+                            onChange={(event) => {
+                              setRerunAfterSave(event.target.checked);
+                              if (!event.target.checked) setUpdateFullAfterSave(false);
+                            }}
                           />
                           Re-run video for segments
                         </label>
@@ -6061,10 +6062,13 @@ ${text}`)) return;
                             Reset
                           </button>
                         )}
-                        <span className="w-full text-xs text-muted">
-                          Veda Turbo · DEV · Ultra fast. Worked out from your edits (from the segment before the first change);
-                          type another range to override, e.g. 3-6, 4 or 5- (to the end). Opens the Video step.
-                        </span>
+                        {fullCheckbox}
+                        {!fullOn && (
+                          <span className="w-full text-xs text-muted">
+                            Veda Turbo · DEV · Ultra fast. Worked out from your edits (from the segment before the first change);
+                            type another range to override, e.g. 3-6, 4 or 5- (to the end). Opens the Video step.
+                          </span>
+                        )}
                       </div>
                     ) : (
                       <p className="text-xs text-muted">No reference image selected, so no video re-run after saving.</p>
