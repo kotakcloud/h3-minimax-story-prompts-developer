@@ -60,6 +60,7 @@ import {
   rerenderProblem,
   rerenderRanges,
   runOrientation,
+  sharpOverrides,
   videoRunChanges,
   videoRunRecord,
   videoStatusQuery,
@@ -7521,18 +7522,8 @@ ${text}`)) return;
                                       <button
                                         type="button"
                                         disabled={busy !== null}
-                                        title="Queue a new take of this DEV take as Sharp 1.5x: DEV+ canvas (1152×640) with the 2nd pass (x1.5) to 1728×960. Same seed and engine; the story's current prompts."
-                                        onClick={() =>
-                                          void runVideo({
-                                            devMode: true,
-                                            devPlus: true,
-                                            devTwoPass: true,
-                                            ultraFast: false,
-                                            twoPass: "",
-                                            engine: run.engine,
-                                            seed: run.seed,
-                                          })
-                                        }
+                                        title="Queue a new take of this DEV take as Sharp 1.5x: the whole story on the DEV+ canvas (1152×640) with the 2nd pass (x1.5) to 1728×960. Same seed and engine; the story's current prompts. A saved Only-segments range is ignored."
+                                        onClick={() => void runVideo(sharpOverrides(run))}
                                         className="rounded-full border border-line px-2.5 py-0.5 text-foreground hover:border-accent disabled:opacity-50"
                                       >
                                         Sharp 1.5x from this take

@@ -409,6 +409,27 @@ export function videoRunRecord(
   };
 }
 
+// Sharp 1.5x from a finished DEV take (Sharp 1.5x from this take): the WHOLE story again on the DEV+ canvas with the 2nd
+// pass, same seed and engine, the take's own continuations. The story's saved test range (Only segments: onlyFrom /
+// onlyFirst) is cleared, or the render would come back with just that range; a same-take re-render clears it too.
+export function sharpOverrides(run: VideoRun): Partial<Story["videoSettings"]> {
+  return {
+    devMode: true,
+    devPlus: true,
+    devTwoPass: true,
+    ultraFast: false,
+    twoPass: "",
+    engine: run.engine,
+    seed: run.seed,
+    onlyFrom: 0,
+    onlyFirst: 0,
+    continueInto: run.continuedInto,
+    startFrom: run.startedFrom
+      ? { storyId: run.startedFrom.storyId, code: run.startedFrom.code, title: run.startedFrom.title, segments: run.startedFrom.segments }
+      : undefined,
+  };
+}
+
 // Landscape, portrait or square, from a video's canvas or its aspect ratio ("3:2 (Photo)").
 export type Orientation = "landscape" | "portrait" | "square";
 
