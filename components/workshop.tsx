@@ -61,6 +61,7 @@ import {
   rerenderRanges,
   runOrientation,
   sharpOverrides,
+  videoCardId,
   videoRunChanges,
   videoRunRecord,
   videoStatusQuery,
@@ -7188,6 +7189,12 @@ ${text}`)) return;
                                     <span className="inline-block w-3 text-muted">{collapsed ? "▸" : "▾"}</span>
                                     {engineInfo(run.engine).short} · {!isFullTake(run) ? "DEV" : v2Run || fastRun ? takeQuality(run) : "Final"}
                                   </button>
+                                  <span
+                                    title={`Video id ${run.id}`}
+                                    className="font-mono text-xs text-muted"
+                                  >
+                                    {videoCardId(story, run)}
+                                  </span>
                                   {run.id === latestFull?.id ? (
                                     <span
                                       title="The FULL take segment updates go into (Prompts › Review & save). The newest whole FULL take, or the one you made Latest FULL; pinned on top."

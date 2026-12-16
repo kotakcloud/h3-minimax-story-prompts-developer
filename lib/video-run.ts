@@ -511,6 +511,12 @@ export function videoCountStart(run: Pick<VideoRun, "createdAt" | "runningSince"
   return Date.parse(start) || 0;
 }
 
+// A short id for a video card, unique across the app: the story's code (10149) and the first 8 characters of the run's
+// id, e.g. "10149-4b585799". The full run id is in the card's tooltip.
+export function videoCardId(story: Pick<Story, "code">, run: Pick<VideoRun, "id">): string {
+  return `${story.code}-${run.id.slice(0, 8)}`;
+}
+
 // The query for GET /api/video/status of a run.
 export function videoStatusQuery(run: VideoRun): string {
   return new URLSearchParams({
