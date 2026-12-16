@@ -647,6 +647,8 @@ export function Workshop({
   // A video card linked as #run-<id>: scrolled to once it is listed, and lit for a moment.
   const [flashRunId, setFlashRunId] = useState<string | null>(null);
   const scrolledHash = useRef("");
+  // The run whose link was just copied (its icon says Copied for a moment).
+  const [copiedRunId, setCopiedRunId] = useState<string | null>(null);
   useEffect(() => {
     function scrollToHashRun() {
       const hash = window.location.hash;
@@ -7218,19 +7220,28 @@ ${text}`)) return;
                                   </button>
                                   <span className="inline-flex items-center gap-1.5 font-mono text-xs text-muted">
                                     <span title={`Video id ${run.id}`}>{videoCardId(story, run)}</span>
-                                    <a
-                                      href={`${storyPath(story, "video")}#run-${run.id}`}
-                                      target="_blank"
-                                      rel="noopener noreferrer"
-                                      title="Open this video in a new tab"
-                                      aria-label={`Open video ${videoCardId(story, run)} in a new tab`}
-                                      className="inline-flex items-center rounded-full border border-line px-1.5 py-0.5 text-foreground hover:border-accent"
+                                    <button
+                                      type="button"
+                                      onClick={() => {
+                                        const url = `${window.location.origin}${storyPath(story, "video")}#run-${run.id}`;
+                                        void copyText(url).then(() => {
+                                          setCopiedRunId(run.id);
+                                          window.setTimeout(() => setCopiedRunId((current) => (current === run.id ? null : current)), 1500);
+                                        }).catch(() => setError("Could not copy the link."));
+                                      }}
+                                      title="Copy a link to this video (opens the story at this card)"
+                                      aria-label={`Copy link to video ${videoCardId(story, run)}`}
+                                      className="inline-flex items-center gap-1 rounded-full border border-line px-1.5 py-0.5 text-foreground hover:border-accent"
                                     >
-                                      <svg viewBox="0 0 24 24" width="12" height="12" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-                                        <path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71" />
-                                        <path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71" />
-                                      </svg>
-                                    </a>
+                                      {copiedRunId === run.id ? (
+                                        <span className="text-[10px]">Copied</span>
+                                      ) : (
+                                        <svg viewBox="0 0 24 24" width="12" height="12" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                                          <path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71" />
+                                          <path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71" />
+                                        </svg>
+                                      )}
+                                    </button>
                                   </span>
                                   {run.id === latestFull?.id ? (
                                     <span
