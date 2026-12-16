@@ -301,6 +301,11 @@ function newFrameId(frames: Frame[]): string {
   return `f${Math.max(0, ...frames.map((frame) => Number(frame.id.replace(/\D/g, "")) || 0)) + 1}`;
 }
 
+// The quality name of a take, as its card shows it (DEV 1.5, DEV+, FULL 2P x1.5 ...).
+function runQualityLabel(run: VideoRun): string {
+  return run.ultraFast ? "ULTRA FAST" : run.devMode && run.devPlus && run.devTwoPass ? "DEV-PLUS 1.5" : run.devMode && run.devTwoPass ? "DEV 1.5" : run.devPlus ? "DEV+" : run.devMode ? (run.devTwoPass ? "DEV 2nd pass" : "DEV") : run.engine === "long-take" || !run.engine ? "Final" : run.twoPass ? `FULL 2P ${run.twoPass}` : "FULL";
+}
+
 // The lines that describe a generation in a comparison (burned into the video and listed under it).
 function runLabelLines(run: VideoRun, story: Story, letter: string): string[] {
   const revisions = storyRevisions(story);
@@ -6057,8 +6062,8 @@ ${text}`)) return;
                         </label>
                         <span className="text-xs text-muted">
                           {fullPlan.problem
-                            ? `Not possible for the take of ${new Date(fullPlan.run.createdAt).toLocaleString()}: ${fullPlan.problem}`
-                            : `Take of ${new Date(fullPlan.run.createdAt).toLocaleString()} (${engineInfo(fullPlan.run.engine).short} · ${fullPlan.run.devMode ? "DEV" : "FULL"}${fullPlan.run.ultraFast ? " · Ultra fast" : ""} · seed ${fullPlan.run.seed}). Its own settings and seed; every other segment is reused. The result is a new take of the same quality; the next fix updates it. Opens the Video step.`}
+                            ? `Not possible for the take finished ${new Date(fullPlan.run.finishedAt || fullPlan.run.createdAt).toLocaleString()}: ${fullPlan.problem}`
+                            : `Take finished ${new Date(fullPlan.run.finishedAt || fullPlan.run.createdAt).toLocaleString()} (${engineInfo(fullPlan.run.engine).short} · ${runQualityLabel(fullPlan.run)} · seed ${fullPlan.run.seed}). Its own settings and seed; every other segment is reused. The result is a new take of the same quality; the next fix updates it. Opens the Video step.`}
                         </span>
                       </div>
                     ) : (
