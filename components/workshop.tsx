@@ -303,7 +303,19 @@ function newFrameId(frames: Frame[]): string {
 }
 
 // Under a take's player: the playhead time and the story segment it is in, as the Review shows them.
-function TakeClock({ storyId, run, time, length }: { storyId: string; run: VideoRun; time: number; length: number }) {
+function TakeClock({
+  storyId,
+  run,
+  time,
+  length,
+  onSegment,
+}: {
+  storyId: string;
+  run: VideoRun;
+  time: number;
+  length: number;
+  onSegment: (number: number) => void;
+}) {
   const [bounds, setBounds] = useState<number[] | undefined>(undefined);
   useEffect(() => {
     let alive = true;
@@ -321,7 +333,19 @@ function TakeClock({ storyId, run, time, length }: { storyId: string; run: Video
   return (
     <span className="font-mono">
       {clock(time)}
-      {segment !== null ? <span className="font-sans"> · segment {segment}</span> : null}
+      {segment !== null ? (
+        <>
+          <span className="font-sans"> · </span>
+          <button
+            type="button"
+            onClick={() => onSegment(segment)}
+            title={`Open segment ${segment} in the Prompts tab`}
+            className="font-sans underline underline-offset-2 hover:text-foreground"
+          >
+            segment {segment}
+          </button>
+        </>
+      ) : null}
     </span>
   );
 }
@@ -1182,6 +1206,16 @@ export function Workshop({
     }, 300);
     return () => window.clearTimeout(timer);
   }, [promptsReady, storyId]);
+
+  // A segment number (1-based) under a take's player: the Prompts tab opens scrolled to that prompt.
+  function jumpToSegment(number: number) {
+    try {
+      window.sessionStorage.setItem(SCROLL_SEGMENT_KEY, `${storyId}:${number}`);
+    } catch {
+      // The Prompts step opens at the top.
+    }
+    void goTo("prompts");
+  }
 
   async function goTo(next: StoryStep) {
     if (story && story.step !== next) {
@@ -7562,7 +7596,9 @@ ${text}`)) return;
                                       // Beside the open Generate video form on wide windows; else the page's full width.
                                       layout={videoFormOpen && wideWindow ? "split" : "single"}
                                       className="mt-2 w-full rounded-xl border border-line"
-                                      readout={(time, length) => <TakeClock storyId={story.id} run={run} time={time} length={length} />}
+                                      readout={(time, length) => (
+                                        <TakeClock storyId={story.id} run={run} time={time} length={length} onSegment={jumpToSegment} />
+                                      )}
                                       // Watch it floating while reading the prompts (from its first segment, for a test render).
                                       onFloat={() => {
                                         if (rangeLabel(run)) {
