@@ -644,6 +644,29 @@ export function Workshop({
   // Picking another story's take: for a prompt block's picture (its last frame), or to join with one of this story's takes.
   // Re-render segments: the take whose dialog is open.
   const [rerenderRunId, setRerenderRunId] = useState<string | null>(null);
+  // A video card linked as #run-<id>: scrolled to once it is listed, and lit for a moment.
+  const [flashRunId, setFlashRunId] = useState<string | null>(null);
+  const scrolledHash = useRef("");
+  useEffect(() => {
+    function scrollToHashRun() {
+      const hash = window.location.hash;
+      const match = /^#run-(.+)$/.exec(hash);
+      if (!match || scrolledHash.current === hash) return;
+      const element = document.getElementById(`run-${match[1]}`);
+      if (!element) return;
+      scrolledHash.current = hash;
+      element.scrollIntoView({ behavior: "smooth", block: "start" });
+      setFlashRunId(match[1]);
+      window.setTimeout(() => setFlashRunId((current) => (current === match[1] ? null : current)), 3000);
+    }
+    const onHash = () => {
+      scrolledHash.current = "";
+      scrollToHashRun();
+    };
+    scrollToHashRun();
+    window.addEventListener("hashchange", onHash);
+    return () => window.removeEventListener("hashchange", onHash);
+  }, [story?.id, story?.videos]);
   const [takePicker, setTakePicker] = useState<
     { mode: "last-frame"; segmentId: string } | { mode: "join"; runId: string } | null
   >(null);
@@ -7162,7 +7185,11 @@ ${text}`)) return;
                               ],
                             ];
                             return (
-                              <li key={run.id} className={`rounded-2xl border border-line bg-card ${collapsed ? "px-4 py-3" : "p-4"}`}>
+                              <li
+                                key={run.id}
+                                id={`run-${run.id}`}
+                                className={`scroll-mt-24 rounded-2xl border border-line bg-card transition-shadow ${collapsed ? "px-4 py-3" : "p-4"} ${flashRunId === run.id ? "ring-2 ring-accent" : ""}`}
+                              >
                                 <div className="mb-2 flex flex-wrap items-center justify-between gap-2 text-xs text-muted">
                                   {compareMode && run.video && !active && (
                                     <label className="flex items-center gap-1.5 rounded-full border border-accent/50 px-2 py-0.5 text-accent">
@@ -7189,11 +7216,21 @@ ${text}`)) return;
                                     <span className="inline-block w-3 text-muted">{collapsed ? "▸" : "▾"}</span>
                                     {engineInfo(run.engine).short} · {!isFullTake(run) ? "DEV" : v2Run || fastRun ? takeQuality(run) : "Final"}
                                   </button>
-                                  <span
-                                    title={`Video id ${run.id}`}
-                                    className="font-mono text-xs text-muted"
-                                  >
-                                    {videoCardId(story, run)}
+                                  <span className="inline-flex items-center gap-1.5 font-mono text-xs text-muted">
+                                    <span title={`Video id ${run.id}`}>{videoCardId(story, run)}</span>
+                                    <a
+                                      href={`${storyPath(story, "video")}#run-${run.id}`}
+                                      target="_blank"
+                                      rel="noopener noreferrer"
+                                      title="Open this video in a new tab"
+                                      aria-label={`Open video ${videoCardId(story, run)} in a new tab`}
+                                      className="inline-flex items-center rounded-full border border-line px-1.5 py-0.5 text-foreground hover:border-accent"
+                                    >
+                                      <svg viewBox="0 0 24 24" width="12" height="12" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                                        <path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71" />
+                                        <path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71" />
+                                      </svg>
+                                    </a>
                                   </span>
                                   {run.id === latestFull?.id ? (
                                     <span
