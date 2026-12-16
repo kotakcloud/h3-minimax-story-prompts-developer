@@ -29,7 +29,7 @@ import { modelLabel, stepModel, storyModelsLabel } from "@/lib/models";
 import { StepModelSelect } from "@/components/step-model-select";
 import { CameraPicker } from "@/components/camera-picker";
 import { DurationInput } from "@/components/duration-input";
-import { SegmentRangeInput } from "@/components/segment-range-input";
+import { SegmentListInput, SegmentRangeInput } from "@/components/segment-range-input";
 import { newId, copyText } from "@/lib/browser-safe";
 import { duplicateSegmentId, frameFor, segmentTitle } from "@/lib/segment-ids";
 import { CastEditor } from "@/components/cast-editor";
@@ -741,6 +741,8 @@ export function Workshop({
   const [cutPictures, setCutPictures] = useState<File[]>([]);
   // The segments to re-run as typed in the Review & save dialog (null: the ones worked out from the edits).
   const [rerunOverride, setRerunOverride] = useState<{ from: number; to: number } | null>(null);
+  // The segments the same-take re-render covers as typed in the Review & save dialog (null: the ones worked out from the edits).
+  const [sameTakeOverride, setSameTakeOverride] = useState<number[] | null>(null);
   // A video that just finished with an auto-play tick: its player starts it (in picture in picture for "pip").
   const [autoStartRun, setAutoStartRun] = useState<{ id: string; mode: "play" | "pip" } | null>(null);
   // The Video step's Generate video box: open each time the page opens, except right after the Review & save re-run,
@@ -2536,12 +2538,12 @@ The file stays in ComfyUI output: ${run.video.subfolder}\${run.video.filename}` 
 
   // Update the take to update (Latest FULL, else the newest DEV or FULL take) with the hand edits: that take, the changed
   // segments, and why it cannot be done (null when it can). Null when the story has no finished take.
-  function sameTakePlan(): { run: VideoRun; numbers: number[]; problem: string | null } | null {
+  function sameTakePlan(override: number[] | null = null): { run: VideoRun; numbers: number[]; problem: string | null } | null {
     const current = storyRef.current || story;
     const edited = editedSegments();
     const run = current ? latestWholeTake(current) : null;
     if (!current || !edited || !run) return null;
-    const numbers = changedSegmentNumbers();
+    const numbers = override ?? changedSegmentNumbers();
     const after = { ...current, segments: edited };
     const rendered = new Set(rerenderRanges(after, numbers).flatMap((range) => Array.from({ length: range.count }, (_, index) => range.start + index)));
     return { run, numbers, problem: rerenderProblem(after, run, false, rendered) };
@@ -2924,7 +2926,7 @@ The file stays in ComfyUI output: ${run.video.subfolder}\${run.video.filename}` 
     const segments = editedSegments();
     if (!current || !segments) return;
     // Worked out before saving: saving clears the hand edits these come from.
-    const fullPlan = rerunAfterSave && updateFullAfterSave ? sameTakePlan() : null;
+    const fullPlan = rerunAfterSave && updateFullAfterSave ? sameTakePlan(sameTakeOverride) : null;
     const full = fullPlan && !fullPlan.problem ? fullPlan : null;
     const range = !full && rerunAfterSave && current.selectedImageId ? (rerunOverride ?? rerunRange()) : null;
     setPromptSaving(true);
@@ -2936,6 +2938,7 @@ The file stays in ComfyUI output: ${run.video.subfolder}\${run.video.filename}` 
       setSegmentsDraft(null);
       setDeletedDrafts([]);
       setPromptReviewOpen(false);
+      setSameTakeOverride(null);
       if (full) {
         closePictureInPicture();
         // The take's own seed: the prompt edits make the difference, the rest stays as close to the take as it can.
@@ -6039,27 +6042,48 @@ ${text}`)) return;
                   newerLabel="Your edits"
                   frames={story.frames}
                   busy={promptSaving}
-                  onClose={() => setPromptReviewOpen(false)}
+                  onClose={() => {
+                    setPromptReviewOpen(false);
+                    setSameTakeOverride(null);
+                  }}
                   onConfirm={() => void saveEditedPrompts()}
                   extra={(() => {
                     const suggested = rerunRange();
                     if (!suggested) return null;
                     const range = rerunOverride ?? suggested;
                     const count = editedSegments()?.length || story.segments.length;
-                    const fullPlan = sameTakePlan();
+                    const fullPlan = sameTakePlan(sameTakeOverride);
                     const fullOn = Boolean(rerunAfterSave && fullPlan && !fullPlan.problem && updateFullAfterSave);
                     // Under the re-run: re-render the changed segments in the same take (no new take), when there is one.
                     const fullCheckbox = fullPlan ? (
                       <div className="flex w-full flex-col gap-1 pl-6">
-                        <label className={`flex items-center gap-2 ${!rerunAfterSave || fullPlan.problem ? "text-muted" : ""}`}>
-                          <input
-                            type="checkbox"
-                            checked={fullOn}
-                            disabled={!rerunAfterSave || Boolean(fullPlan.problem)}
-                            onChange={(event) => setUpdateFullAfterSave(event.target.checked)}
+                        <div className="flex flex-wrap items-center gap-2">
+                          <label className={`flex items-center gap-2 ${!rerunAfterSave || fullPlan.problem ? "text-muted" : ""}`}>
+                            <input
+                              type="checkbox"
+                              checked={fullOn}
+                              disabled={!rerunAfterSave || Boolean(fullPlan.problem)}
+                              onChange={(event) => setUpdateFullAfterSave(event.target.checked)}
+                            />
+                            Re-render segment{fullPlan.numbers.length === 1 ? "" : "s"} in the same take:
+                          </label>
+                          <SegmentListInput
+                            numbers={fullPlan.numbers}
+                            count={count}
+                            disabled={!rerunAfterSave || !updateFullAfterSave || Boolean(fullPlan.problem)}
+                            onCommit={(next) => setSameTakeOverride(next)}
                           />
-                          Re-render segment{fullPlan.numbers.length === 1 ? "" : "s"} {fullPlan.numbers.join(", ")} in the same take
-                        </label>
+                          {sameTakeOverride && (
+                            <button
+                              type="button"
+                              onClick={() => setSameTakeOverride(null)}
+                              title="Back to the segments worked out from your edits"
+                              className="text-xs text-muted underline underline-offset-2 hover:text-foreground"
+                            >
+                              Reset
+                            </button>
+                          )}
+                        </div>
                         <span className="text-xs text-muted">
                           {fullPlan.problem
                             ? `Not possible for the take finished ${new Date(fullPlan.run.finishedAt || fullPlan.run.createdAt).toLocaleString()}: ${fullPlan.problem}`
