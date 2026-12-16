@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef, useState, type VideoHTMLAttributes } from "react";
+import { useEffect, useRef, useState, type ReactNode, type VideoHTMLAttributes } from "react";
 
 // Chrome and Brave: an always-on-top window of its own, which stays open while you switch browser tabs.
 type DocumentPip = {
@@ -84,14 +84,22 @@ export function VideoPlayer({
   autoStart,
   onAutoStarted,
   layout = "split",
+  readout,
+  onTimeUpdate,
+  onSeeked,
+  onLoadedMetadata,
   ...props
 }: VideoHTMLAttributes<HTMLVideoElement> & {
   onFloat?: () => void;
   autoStart?: "play" | "pip";
   onAutoStarted?: () => void;
   layout?: Layout;
+  // A line under the controls that follows the playhead: the time and file length in seconds.
+  readout?: (time: number, length: number) => ReactNode;
 }) {
   const video = useRef<HTMLVideoElement>(null);
+  const [now, setNow] = useState(0);
+  const [length, setLength] = useState(0);
   const [floating, setFloating] = useState(false);
   const [retry, setRetry] = useState(false);
   const [waitingForClick, setWaitingForClick] = useState(false);
@@ -293,7 +301,24 @@ export function VideoPlayer({
 
   return (
     <>
-      <video ref={video} controls {...props} style={size === 100 ? props.style : { ...props.style, width: `${size}%` }} />
+      <video
+        ref={video}
+        controls
+        {...props}
+        onTimeUpdate={(event) => {
+          setNow(event.currentTarget.currentTime);
+          onTimeUpdate?.(event);
+        }}
+        onSeeked={(event) => {
+          setNow(event.currentTarget.currentTime);
+          onSeeked?.(event);
+        }}
+        onLoadedMetadata={(event) => {
+          setLength(event.currentTarget.duration);
+          onLoadedMetadata?.(event);
+        }}
+        style={size === 100 ? props.style : { ...props.style, width: `${size}%` }}
+      />
       <div className="mt-1 flex flex-wrap items-center justify-between gap-2">
         <div className="flex flex-wrap items-center gap-1" role="group" aria-label="Playback speed and player size">
           {SPEEDS.map((value) => (
@@ -345,6 +370,7 @@ export function VideoPlayer({
           </button>
         )}
       </div>
+      {readout && <div className="mt-1 text-xs text-muted">{readout(now, length)}</div>}
     </>
   );
 }

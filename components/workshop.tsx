@@ -30,6 +30,7 @@ import { StepModelSelect } from "@/components/step-model-select";
 import { CameraPicker } from "@/components/camera-picker";
 import { DurationInput } from "@/components/duration-input";
 import { SegmentListInput, SegmentRangeInput } from "@/components/segment-range-input";
+import { clock, segmentAt } from "@/lib/review";
 import { newId, copyText } from "@/lib/browser-safe";
 import { duplicateSegmentId, frameFor, segmentTitle } from "@/lib/segment-ids";
 import { CastEditor } from "@/components/cast-editor";
@@ -299,6 +300,30 @@ function formatDuration(ms: number) {
 
 function newFrameId(frames: Frame[]): string {
   return `f${Math.max(0, ...frames.map((frame) => Number(frame.id.replace(/\D/g, "")) || 0)) + 1}`;
+}
+
+// Under a take's player: the playhead time and the story segment it is in, as the Review shows them.
+function TakeClock({ storyId, run, time, length }: { storyId: string; run: VideoRun; time: number; length: number }) {
+  const [bounds, setBounds] = useState<number[] | undefined>(undefined);
+  useEffect(() => {
+    let alive = true;
+    fetch(`/api/segments/bounds?storyId=${encodeURIComponent(storyId)}&runId=${encodeURIComponent(run.id)}`)
+      .then((response) => (response.ok ? response.json() : { bounds: [] }))
+      .then((data: { bounds?: number[] }) => {
+        if (alive) setBounds(data.bounds || []);
+      })
+      .catch(() => {});
+    return () => {
+      alive = false;
+    };
+  }, [storyId, run.id]);
+  const segment = segmentAt(run, time, length, bounds);
+  return (
+    <span className="font-mono">
+      {clock(time)}
+      {segment !== null ? <span className="font-sans"> · segment {segment}</span> : null}
+    </span>
+  );
 }
 
 // The quality name of a take, as its card shows it (DEV 1.5, DEV+, FULL 2P x1.5 ...).
@@ -7537,6 +7562,7 @@ ${text}`)) return;
                                       // Beside the open Generate video form on wide windows; else the page's full width.
                                       layout={videoFormOpen && wideWindow ? "split" : "single"}
                                       className="mt-2 w-full rounded-xl border border-line"
+                                      readout={(time, length) => <TakeClock storyId={story.id} run={run} time={time} length={length} />}
                                       // Watch it floating while reading the prompts (from its first segment, for a test render).
                                       onFloat={() => {
                                         if (rangeLabel(run)) {
