@@ -3,7 +3,7 @@ import os from "node:os";
 import path from "node:path";
 import { fetchVideo, joinLocalFiles } from "./join";
 import { readProject, setProjectReleaseJoin } from "./project-store";
-import { readAllStories, readStory, updateStory } from "./story-store";
+import { readAllStories, readStory, setMilestone, updateStory } from "./story-store";
 import type { ReleaseJoin, ReleaseSection, VideoRun } from "./types";
 
 // Release chunks: finished takes marked for the project's dev release or prod release (VideoRun.release). The Release
@@ -90,8 +90,14 @@ export async function releaseClips(projectId: string): Promise<Record<ReleaseSec
   return result;
 }
 
-// Marks or unmarks one finished take for a release section.
-export async function setRunRelease(storyId: string, runId: string, section: ReleaseSection, on: boolean): Promise<VideoRun> {
+// Marks or unmarks one finished take for a release section. Marking a dev chunk makes the story DEV done, a prod chunk
+// makes it HQ done. Unmarking leaves the milestones alone: a DEV or HQ done the owner set by hand is never cleared here.
+export async function setRunRelease(
+  storyId: string,
+  runId: string,
+  section: ReleaseSection,
+  on: boolean,
+): Promise<{ run: VideoRun; devDone: boolean; hqDone: boolean }> {
   const story = await readStory(storyId);
   if (!story) throw new Error("Story not found.");
   const run = story.videos.find((item) => item.id === runId);
@@ -101,8 +107,11 @@ export async function setRunRelease(storyId: string, runId: string, section: Rel
   const videos = story.videos.map((item) => (item.id === runId ? { ...item, release } : item));
   const updated = await updateStory(storyId, { videos });
   const saved = updated?.videos.find((item) => item.id === runId);
-  if (!saved) throw new Error("Could not save the take.");
-  return saved;
+  if (!saved || !updated) throw new Error("Could not save the take.");
+  const milestone = section === "dev" ? "dev" : "hq";
+  const current = milestone === "dev" ? updated.devDone === true : updated.hqDone === true;
+  const final = on && !current ? await setMilestone(storyId, milestone, true) : await readStory(storyId);
+  return { run: saved, devDone: final?.devDone === true, hqDone: final?.hqDone === true };
 }
 
 // Joins a section's clips, in their order, into one video (the whole section, every clip at its own size scaled to the
