@@ -348,6 +348,8 @@ export type VideoRun = {
   rerendered?: number[];
   // "2K finish": the take refined at 1080p/1440p by Open-H3 Regenerate 2K (lib/finish2k.ts); the latest one only.
   finish?: VideoFinish;
+  // Release chunks (Release view of the project): this take is a chunk of the project's dev release and/or prod release.
+  release?: { dev?: boolean; prod?: boolean };
   // Queued with "Finish in 720p when done": the 720p DEV finish starts by itself once the take is done.
   autoFinish?: "720p" | "1080p-vsr";
 };
@@ -569,7 +571,13 @@ export type Project = {
   completedAt?: string;
   // A long video made of the project's stories as chapters (lib/production.ts).
   production?: Production;
+  // Release view: the order of each section's clips (takes marked with release), and the last full join of each section.
+  releaseOrder?: Partial<Record<ReleaseSection, ReleaseRef[]>>;
+  releaseJoins?: Partial<Record<ReleaseSection, ReleaseJoin>>;
 };
+export type ReleaseSection = "dev" | "prod";
+export type ReleaseRef = { storyId: string; runId: string };
+export type ReleaseJoin = { createdAt: string; duration: number; width: number; height: number; clips: number };
 export const DEFAULT_PROJECT_ID = "unknown";
 
 // One chapter of a production: a story, its YouTube chapter title, and the take that is its final (missing = the

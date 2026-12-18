@@ -654,6 +654,7 @@ export function Workshop({
   const [publishErrors, setPublishErrors] = useState<Record<string, string>>({});
   const [preparingProduction, setPreparingProduction] = useState<string[]>([]);
   const [productionErrors, setProductionErrors] = useState<Record<string, string>>({});
+  const [releasing, setReleasing] = useState<string | null>(null);
   const [showPublished, setShowPublished] = useState<string[]>([]);
   // The generation whose publish panel (intro, outro, fades for that publish only) is open.
   const [publishPanel, setPublishPanel] = useState<string | null>(null);
@@ -1533,6 +1534,62 @@ The file stays in ComfyUI output: ${run.video.subfolder}\${run.video.filename}` 
       setPublishErrors((errors) => ({ ...errors, [run.id]: err instanceof Error ? err.message : "Could not make the published version." }));
     } finally {
       setPublishing((list) => list.filter((id) => id !== run.id));
+    }
+  }
+
+  // The two release checkboxes of a finished take (Project › Release lists the marked takes).
+  function releaseToggles(run: VideoRun) {
+    return (
+      <>
+        {(["dev", "prod"] as const).map((section) => {
+          const on = Boolean(run.release?.[section]);
+          const pending = releasing === `${run.id}:${section}`;
+          return (
+            <button
+              key={section}
+              type="button"
+              role="checkbox"
+              aria-checked={on}
+              disabled={releasing !== null}
+              onClick={() => void toggleRelease(run, section)}
+              title={
+                section === "dev"
+                  ? "Chunk for the dev release: shows in the project's Release view, under Dev release"
+                  : "Chunk for the prod release: shows in the project's Release view, under Prod release"
+              }
+              className={`inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-[11px] disabled:opacity-50 ${
+                on ? "border-accent/70 text-accent" : "border-line text-muted hover:border-accent hover:text-foreground"
+              }`}
+            >
+              <span className={`inline-block h-2.5 w-2.5 rounded-sm border ${on ? "border-accent bg-accent" : "border-muted"}`} aria-hidden="true" />
+              {pending ? "Saving…" : `${section === "dev" ? "Dev" : "Prod"} release`}
+            </button>
+          );
+        })}
+      </>
+    );
+  }
+
+  // Marks a finished take as a dev or prod release chunk (Project › Release lists them); the card's checkbox follows.
+  async function toggleRelease(run: VideoRun, section: "dev" | "prod") {
+    const on = !run.release?.[section];
+    setError("");
+    setReleasing(`${run.id}:${section}`);
+    try {
+      const response = await request(`/api/stories/${storyId}/release`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ runId: run.id, section, on }),
+      });
+      const data = await response.json();
+      if (!response.ok) throw new Error(data.error || "Could not mark the take.");
+      const saved = data.run as VideoRun;
+      const latest = storyRef.current;
+      if (latest) patchStory({ videos: latest.videos.map((item) => (item.id === run.id ? { ...item, release: saved.release } : item)) });
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Could not mark the take.");
+    } finally {
+      setReleasing(null);
     }
   }
 
@@ -7332,6 +7389,7 @@ ${text}`)) return;
                                       )}
                                     </button>
                                   </span>
+                                  {run.status === "done" && releaseToggles(run)}
                                   {run.id === latestFull?.id ? (
                                     <span
                                       title="The FULL take segment updates go into (Prompts › Review & save). The newest whole FULL take, or the one you made Latest FULL; pinned on top."

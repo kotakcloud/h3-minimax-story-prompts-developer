@@ -373,6 +373,12 @@ now, because a run takes a single reference image.
     for when the DEV segment is fine but its refined version is not (`segments: [n]` on `/api/video/finish`).
   - The last completed finish stays visible ("earlier finish") while a new one runs, or after it is stopped or fails
     (`finish.previous`).
+- **Release chunks** (under every finished take, next to *Latest FULL*): two checkboxes, *Dev release* and *Prod release*, mark
+  a take as a chunk of the project's dev or prod release (`VideoRun.release`). The project's **Release** page
+  (`/projects/<id>/release`, link on the project row) lists each section's takes as playable clips in their order: move up or
+  down (saved as `Project.releaseOrder`), take one out of the section, or *Join all clips* to build the section's full video
+  (`data/releases/<project>/<dev|prod>.mp4`, served by `/api/projects/<id>/release/file`). The clips are joined the same way
+  as the Join step (`lib/join.ts`): every clip scaled to the first clip's size, sound kept.
 - **Prepare production files** (under every finished video): copies everything behind that generation into one backup
   folder, `data/production/<code>-<title>/<date>_<dev|final>_<generation id>/`: `video/` (and `published/` if made),
   `story/` (the story now, this generation's record, its exact prompt set as JSON and readable `prompts.md`, and

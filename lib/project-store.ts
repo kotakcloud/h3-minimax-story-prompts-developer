@@ -3,7 +3,7 @@ import path from "node:path";
 import { randomUUID } from "node:crypto";
 import { replaceFile } from "./story-store";
 import { parseCharacterCards } from "./character-cards";
-import { DEFAULT_PROJECT_ID, type Project, type VoiceSample } from "./types";
+import { DEFAULT_PROJECT_ID, type Project, type ReleaseJoin, type ReleaseRef, type ReleaseSection, type VoiceSample } from "./types";
 
 // Projects group stories (data/projects.json). Stories from before projects existed belong to "unknown", which is
 // always there and can be renamed like any other.
@@ -64,6 +64,28 @@ export function setProjectSeed(id: string, seed: unknown): Promise<Project | nul
 }
 
 // Archives (or brings back) a project. "unknown" stays, since new stories without a project go there.
+// A release section's clip order (the takes themselves are marked on their stories).
+export function setProjectReleaseOrder(id: string, section: ReleaseSection, refs: ReleaseRef[]): Promise<Project | null> {
+  return change(async (list) => {
+    const project = list.find((item) => item.id === id);
+    if (!project) return null;
+    project.releaseOrder = { ...project.releaseOrder, [section]: refs };
+    await saveProjects(list);
+    return project;
+  });
+}
+
+// The last full join of a release section (null to forget it).
+export function setProjectReleaseJoin(id: string, section: ReleaseSection, join: ReleaseJoin | null): Promise<Project | null> {
+  return change(async (list) => {
+    const project = list.find((item) => item.id === id);
+    if (!project) return null;
+    project.releaseJoins = { ...project.releaseJoins, [section]: join ?? undefined };
+    await saveProjects(list);
+    return project;
+  });
+}
+
 export function setProjectArchived(id: string, archived: unknown): Promise<Project | null> {
   if (id === DEFAULT_PROJECT_ID && archived === true) return Promise.reject(new Error("The unknown project cannot be archived."));
   return change(async (list) => {

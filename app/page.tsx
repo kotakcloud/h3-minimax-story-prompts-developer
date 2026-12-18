@@ -468,6 +468,15 @@ export default function Home() {
                   Production{project.production?.chapters?.length ? ` (${project.production.chapters.length})` : ""}
                 </Link>
               )}
+              {project && project.id !== DEFAULT_PROJECT_ID && (
+                <Link
+                  href={`/projects/${project.id}/release`}
+                  title="The takes marked as dev or prod release chunks: arrange them, play them, join each section into one video"
+                  className="px-2 py-1.5 text-sm text-muted underline-offset-2 hover:text-foreground hover:underline"
+                >
+                  Release
+                </Link>
+              )}
             </>
           )}
         </div>
