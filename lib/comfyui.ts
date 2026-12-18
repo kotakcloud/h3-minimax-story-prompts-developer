@@ -722,6 +722,8 @@ export type FastStoryOptions = {
   aspectRatio: string;
   projectBase: string;
   refImageSize?: "match" | "max";
+  // With devTwoPass: a finished project on the first-pass canvas whose clips stand in for the first pass.
+  firstPassSource?: string;
   loras?: LoraChoice[];
   sampler?: string;
   scheduler?: string;
@@ -794,6 +796,7 @@ export async function buildFastStory(
     project.sampling_mode = "dual";
     project.upscale_model = TWO_PASS_UPSCALER;
     project.upscale_by = TWO_PASS_UPSCALE;
+  if (devSecond && options.firstPassSource) project.first_pass_source = options.firstPassSource;
     if (twoPass.tiles) {
       project.enabled_tiling = "true";
       project["enabled_tiling.tile_count"] = twoPass.tiles;

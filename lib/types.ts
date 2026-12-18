@@ -216,6 +216,9 @@ export type VideoSettings = {
   // One render only (not saved): every segment gets the seed it had in this take's project folder (Sharp 1.5x from a
   // DEV take), so the first pass repeats the approved take instead of rolling a new one.
   seedsFromTake?: string;
+  // One render only (not saved), with devTwoPass: the 2nd pass runs on this take's own clips (Sharp 1.5x · 2nd pass
+  // only); a segment whose clip does not fit renders its first pass as usual.
+  firstPassFromTake?: string;
   seed: number;
   engine: VideoEngine;
   // Story V2 only: pass-1 megapixels and steps for FULL and DEV renders.
@@ -278,6 +281,8 @@ export type VideoRun = {
   devTwoPass?: boolean;
   // Rendered with each segment's own seed from this take's project folder (Sharp 1.5x from a DEV take).
   seedsFrom?: string;
+  // The 2nd pass ran on this take's clips (Sharp 1.5x · 2nd pass only).
+  firstPassFrom?: string;
   // Queued with "Play a sound when done".
   notifySound?: boolean;
   // Play when done (opens the Video step), or play in picture in picture.

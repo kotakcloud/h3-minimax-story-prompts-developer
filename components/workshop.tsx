@@ -62,6 +62,7 @@ import {
   rerenderRanges,
   runOrientation,
   sharpOverrides,
+  sharpReuseOverrides,
   videoCardId,
   videoRunChanges,
   videoRunRecord,
@@ -7673,6 +7674,17 @@ ${text}`)) return;
                                         className="rounded-full border border-line px-2.5 py-0.5 text-foreground hover:border-accent disabled:opacity-50"
                                       >
                                         Sharp 1.5x from this take
+                                      </button>
+                                    )}
+                                    {run.status === "done" && run.devMode && !run.devPlus && !run.devTwoPass && run.keptSegments && (!run.ultraFast || Boolean(run.rerendered?.length)) && isFastEngine(run.engine) && (
+                                      <button
+                                        type="button"
+                                        disabled={busy !== null}
+                                        title="Queue Sharp 1.5x that runs ONLY the 2nd pass on this take's own clips (each clip is encoded back and refined x1.5 to 1440×816): the first pass is skipped and the result follows the approved clip, even if prompts changed. A segment whose clip does not fit renders its first pass with its own seed, as the button before does."
+                                        onClick={() => void runVideo(sharpReuseOverrides(run))}
+                                        className="rounded-full border border-line px-2.5 py-0.5 text-foreground hover:border-accent disabled:opacity-50"
+                                      >
+                                        Sharp 1.5x · 2nd pass only
                                       </button>
                                     )}
                                     {run.status === "done" && (

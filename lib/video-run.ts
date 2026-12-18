@@ -160,6 +160,7 @@ export async function planVideo(
     ...(devTwoPass ? { devTwoPass: true } : {}),
     seed: settings.seed,
     ...(settings.seedsFromTake && isFastEngine(settings.engine) ? { seedsFrom: settings.seedsFromTake } : {}),
+    ...(settings.firstPassFromTake && devTwoPass ? { firstPassFrom: settings.firstPassFromTake } : {}),
     engine: settings.engine,
     aspectRatio: videoAspect,
     megapixels: settings.v2Megapixels,
@@ -357,6 +358,7 @@ export function videoRunRecord(
     ...(devPlus ? { devPlus: true } : {}),
     ...(devTwoPass ? { devTwoPass: true } : {}),
     ...(settings.seedsFromTake && isFastEngine(settings.engine) ? { seedsFrom: settings.seedsFromTake } : {}),
+    ...(settings.firstPassFromTake && devTwoPass ? { firstPassFrom: settings.firstPassFromTake } : {}),
     ...(!settings.devMode && isFastEngine(settings.engine) && (settings.twoPass === "fast" || settings.twoPass === "sharp") ? { twoPass: settings.twoPass } : {}),
     ...(settings.notifySound ? { notifySound: true } : {}),
     ...(settings.autoPlay ? { autoPlay: true } : {}),
@@ -435,6 +437,14 @@ export function sharpOverrides(run: VideoRun): Partial<Story["videoSettings"]> {
       ? { storyId: run.startedFrom.storyId, code: run.startedFrom.code, title: run.startedFrom.title, segments: run.startedFrom.segments }
       : undefined,
   };
+}
+
+// Sharp 1.5x · 2nd pass only: like sharpOverrides, but the 2nd pass runs on the take's own clips (encoded back into the
+// first-pass latent), so the first pass is skipped and the result follows the approved clip even if the prompts changed.
+// A segment whose clip is missing or does not fit (other canvas, length, continuation) renders its first pass with its
+// own seed, as sharpOverrides does. Needs the Easy-Media first_pass_source input (2026-12-18).
+export function sharpReuseOverrides(run: VideoRun): Partial<Story["videoSettings"]> {
+  return { ...sharpOverrides(run), ...(run.keptSegments && run.project ? { firstPassFromTake: run.project } : {}) };
 }
 
 // Landscape, portrait or square, from a video's canvas or its aspect ratio ("3:2 (Photo)").

@@ -43,6 +43,8 @@ export async function POST(request: Request) {
       // Every segment with the seed it had in this take's project folder (Sharp 1.5x from a DEV take): one job per run of
       // segments that share a seed, queued one after the other into this take's own new folder.
       seedsFrom?: string;
+      // With devTwoPass: the 2nd pass runs on this take's clips (first pass skipped where a clip fits).
+      firstPassFrom?: string;
       // Re-render only these ranges (1-based start, count) of an earlier take; every other segment is reused from it.
       rerender?: {
         project?: string;
@@ -238,6 +240,7 @@ export async function POST(request: Request) {
         plus: body.devPlus === true && body.devMode !== false,
         twoPass: body.devMode === false && (body.twoPass === "fast" || body.twoPass === "sharp") ? body.twoPass : undefined,
         devTwoPass: body.devMode !== false && body.ultra !== true && body.devTwoPass === true,
+        firstPassSource: !body.rerender && typeof body.firstPassFrom === "string" && /^[a-zA-Z0-9_-]+$/.test(body.firstPassFrom) ? body.firstPassFrom : undefined,
         seed: job.seed ?? Math.max(0, Math.floor(Number(body.seed) || 0)),
         aspectRatio,
         projectBase,
