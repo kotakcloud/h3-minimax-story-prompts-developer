@@ -693,6 +693,10 @@ const FAST_TEMPLATES: Record<FastStoryEngine, string> = {
 
 const TWO_PASS_UPSCALER = "minimax-h3\\minimax_h3_latent_upscaler_3d_conv_v1_fp16.safetensors";
 
+// DEV+ 2nd pass (veda-turbo only): the refine sigmas. The template's own run starts at 0.50, which redraws half the
+// upscaled picture and can add extra characters; this softer run keeps more of the first pass.
+const DEV_SECOND_SIGMAS = "0.30, 0.18, 0.09, 0.04, 0.0";
+
 const STORY_FAST = {
   project: "32",
   combine: "29",
@@ -801,6 +805,10 @@ export async function buildFastStory(
       project.enabled_tiling = "true";
       project["enabled_tiling.tile_count"] = twoPass.tiles;
     }
+  }
+  if (devSecond && options.engine === "veda-turbo") {
+    const sigmaId = Array.isArray(project.sigmas_2nd) ? String(project.sigmas_2nd[0]) : "";
+    if (workflow[sigmaId]?.class_type === "ManualSigmas") workflow[sigmaId].inputs.sigmas = DEV_SECOND_SIGMAS;
   }
 
   const activeProject = options.project?.name || (devMode ? devProject : fullProject);
