@@ -95,6 +95,34 @@ export function ReleaseView({ projectId, projectName }: { projectId: string; pro
     }
   }
 
+  // Moves a take from one section to the other: it is marked in the new section first, then taken out of the old one
+  // (so a failure leaves it in at least one section).
+  async function moveTo(from: ReleaseSection, clip: Clip) {
+    const to: ReleaseSection = from === "dev" ? "prod" : "dev";
+    setError("");
+    setBusy(`${from}:${clip.runId}`);
+    try {
+      for (const [section, on] of [
+        [to, true],
+        [from, false],
+      ] as const) {
+        const response = await fetch(`/api/stories/${clip.storyId}/release`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ runId: clip.runId, section, on }),
+        });
+        const data = await response.json();
+        if (!response.ok) throw new Error(data.error || "Could not move the take.");
+      }
+      await load();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : String(err));
+      await load().catch(() => undefined);
+    } finally {
+      setBusy("");
+    }
+  }
+
   async function join(section: ReleaseSection) {
     setError("");
     setBusy(`join:${section}`);
@@ -208,6 +236,15 @@ export function ReleaseView({ projectId, projectName }: { projectId: string; pro
                         className="rounded-full border border-line px-2.5 py-0.5 text-foreground hover:border-accent disabled:opacity-40"
                       >
                         Move down
+                      </button>
+                      <button
+                        type="button"
+                        disabled={busy !== ""}
+                        onClick={() => void moveTo(section.id, clip)}
+                        title={section.id === "dev" ? "Take this clip out of Dev release and add it to Prod release" : "Take this clip out of Prod release and add it to Dev release"}
+                        className="rounded-full border border-accent/60 px-2.5 py-0.5 text-accent hover:bg-accent/10 disabled:opacity-40"
+                      >
+                        {busy === `${section.id}:${clip.runId}` ? "Moving…" : section.id === "dev" ? "Move to Prod" : "Move to Dev"}
                       </button>
                       <button
                         type="button"
