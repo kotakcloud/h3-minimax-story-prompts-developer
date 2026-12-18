@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 import { listH3Loras, listSamplers, listSchedulers, queueFastStory, queueLongTake, queueStoryV2, type LoraChoice, type StorySegment, type VoiceRef } from "@/lib/comfyui";
-import { copyTakeProject, hasContextLatent, keptProjectName, takeProjectProblem } from "@/lib/take-projects";
+import { copyTakeProject, hasContextLatent, keptProjectName, takeProjectProblem, takeSegmentSeeds } from "@/lib/take-projects";
 import { FAST_ENGINE_TAG, isFastEngine } from "@/lib/engines";
 import { IMAGE_ASPECT_RATIOS } from "@/lib/types";
 import { parseDialogue } from "@/lib/dialogue";
@@ -40,6 +40,9 @@ export async function POST(request: Request) {
       voices?: { subject?: number; name?: string; file?: { filename?: string; subfolder?: string; type?: string } }[];
       // Render into a project folder of this take's own, so its segments can be re-rendered later (ref2va workflows).
       keepSegments?: boolean;
+      // Every segment with the seed it had in this take's project folder (Sharp 1.5x from a DEV take): one job per run of
+      // segments that share a seed, queued one after the other into this take's own new folder.
+      seedsFrom?: string;
       // Re-render only these ranges (1-based start, count) of an earlier take; every other segment is reused from it.
       rerender?: {
         project?: string;
@@ -160,7 +163,7 @@ export async function POST(request: Request) {
     // of segments, queued one after the other into that folder.
     const isRef2va = body.engine === "story-v2" || isFastEngine(body.engine);
     let ownProject = "";
-    let jobs: { start?: number; count?: number }[] = [{}];
+    let jobs: { start?: number; count?: number; seed?: number }[] = [{}];
     if (body.rerender) {
       if (!isRef2va) return NextResponse.json({ error: "Re-rendering single segments needs a ref2va workflow." }, { status: 400 });
       const base = body.rerender;
@@ -198,6 +201,24 @@ export async function POST(request: Request) {
       jobs = ranges;
     }
 
+    if (!body.rerender && typeof body.seedsFrom === "string" && body.seedsFrom && isFastEngine(body.engine)) {
+      const seeds = await takeSegmentSeeds(body.seedsFrom, segments.length);
+      if (!seeds) {
+        return NextResponse.json(
+          { error: `Take folder ${body.seedsFrom} has no seed for each of the ${segments.length} segments (deleted, or a different segment count), so its segments cannot be repeated.` },
+          { status: 409 },
+        );
+      }
+      const groups: { start: number; count: number; seed: number }[] = [];
+      seeds.forEach((seed, index) => {
+        const last = groups[groups.length - 1];
+        if (last && last.seed === seed) last.count += 1;
+        else groups.push({ start: index + 1, count: 1, seed });
+      });
+      jobs = groups;
+      body.keepSegments = true;
+    }
+
     // Veda Turbo / Sage SLA: single pass with the workflow's own steps; DEV switches the canvas.
     if (isFastEngine(body.engine)) {
       const projectBase = `h3s_${storyId.slice(0, 8)}_${FAST_ENGINE_TAG[body.engine]}`;
@@ -217,7 +238,7 @@ export async function POST(request: Request) {
         plus: body.devPlus === true && body.devMode !== false,
         twoPass: body.devMode === false && (body.twoPass === "fast" || body.twoPass === "sharp") ? body.twoPass : undefined,
         devTwoPass: body.devMode !== false && body.ultra !== true && body.devTwoPass === true,
-        seed: Math.max(0, Math.floor(Number(body.seed) || 0)),
+        seed: job.seed ?? Math.max(0, Math.floor(Number(body.seed) || 0)),
         aspectRatio,
         projectBase,
         refImageSize,

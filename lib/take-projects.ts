@@ -35,6 +35,22 @@ export function isKeptProject(project: string): boolean {
   return KEPT.test(project);
 }
 
+// The seed each segment of a take was rendered with (its active generation), 0-based, or null when the folder or a
+// segment's seed is missing. Re-rendered segments carry their own seed, so a take can mix several.
+export async function takeSegmentSeeds(project: string, segmentCount: number): Promise<number[] | null> {
+  const manifest = await readManifest(project);
+  if (!manifest?.segments) return null;
+  const seeds: number[] = [];
+  for (let index = 0; index < segmentCount; index++) {
+    const entry = manifest.segments[String(index)];
+    const generation = entry?.generations?.[String(entry.active_generation ?? 1)] as (Generation & { seed?: number }) | undefined;
+    const seed = Number(generation?.seed);
+    if (!Number.isFinite(seed) || seed < 0) return null;
+    seeds.push(seed);
+  }
+  return seeds;
+}
+
 async function readManifest(project: string): Promise<Manifest | null> {
   try {
     return JSON.parse(await readFile(path.join(projectDir(project), "project.json"), "utf8")) as Manifest;

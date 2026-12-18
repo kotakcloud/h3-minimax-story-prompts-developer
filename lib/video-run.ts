@@ -159,6 +159,7 @@ export async function planVideo(
     ...(twoPass ? { twoPass } : {}),
     ...(devTwoPass ? { devTwoPass: true } : {}),
     seed: settings.seed,
+    ...(settings.seedsFromTake && isFastEngine(settings.engine) ? { seedsFrom: settings.seedsFromTake } : {}),
     engine: settings.engine,
     aspectRatio: videoAspect,
     megapixels: settings.v2Megapixels,
@@ -355,6 +356,7 @@ export function videoRunRecord(
     ...(ultra ? { ultraFast: true } : {}),
     ...(devPlus ? { devPlus: true } : {}),
     ...(devTwoPass ? { devTwoPass: true } : {}),
+    ...(settings.seedsFromTake && isFastEngine(settings.engine) ? { seedsFrom: settings.seedsFromTake } : {}),
     ...(!settings.devMode && isFastEngine(settings.engine) && (settings.twoPass === "fast" || settings.twoPass === "sharp") ? { twoPass: settings.twoPass } : {}),
     ...(settings.notifySound ? { notifySound: true } : {}),
     ...(settings.autoPlay ? { autoPlay: true } : {}),
@@ -409,14 +411,19 @@ export function videoRunRecord(
   };
 }
 
-// Sharp 1.5x from a finished DEV take (Sharp 1.5x from this take): the WHOLE story again on the DEV+ canvas with the 2nd
-// pass, same seed and engine, the take's own continuations. The story's saved test range (Only segments: onlyFrom /
-// onlyFirst) is cleared, or the render would come back with just that range; a same-take re-render clears it too.
+// Sharp 1.5x from a finished DEV take (Sharp 1.5x from this take): the WHOLE story again with the 2nd pass, on the
+// take's OWN canvas (DEV 960x544 -> 1440x816; a DEV+ take 1152x640 -> 1728x960) and with every segment's OWN seed from
+// the take's folder (re-rolled segments have other seeds), same engine and continuations. Same canvas + seed + prompt =
+// the first pass repeats the approved take; only the 2nd pass adds detail. (Until 2026-12-18 it used the DEV+ canvas and
+// the take's main seed for every segment: a new roll of each segment, which brought back duplicate characters.)
+// The story's saved test range (Only segments: onlyFrom / onlyFirst) is cleared, or the render would come back with
+// just that range; a same-take re-render clears it too.
 export function sharpOverrides(run: VideoRun): Partial<Story["videoSettings"]> {
   return {
     devMode: true,
-    devPlus: true,
+    devPlus: Boolean(run.devPlus),
     devTwoPass: true,
+    ...(run.keptSegments && run.project ? { seedsFromTake: run.project } : {}),
     ultraFast: false,
     twoPass: "",
     engine: run.engine,

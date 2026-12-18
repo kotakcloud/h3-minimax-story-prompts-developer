@@ -213,6 +213,9 @@ export type VideoSettings = {
   twoPass?: TwoPassMode;
   // Fast workflows, DEV only (not with ultra or DEV+): a second pass on the DEV canvas, latent upscale x1.5 + refine.
   devTwoPass?: boolean;
+  // One render only (not saved): every segment gets the seed it had in this take's project folder (Sharp 1.5x from a
+  // DEV take), so the first pass repeats the approved take instead of rolling a new one.
+  seedsFromTake?: string;
   seed: number;
   engine: VideoEngine;
   // Story V2 only: pass-1 megapixels and steps for FULL and DEV renders.
@@ -273,6 +276,8 @@ export type VideoRun = {
   devPlus?: boolean;
   twoPass?: "fast" | "sharp";
   devTwoPass?: boolean;
+  // Rendered with each segment's own seed from this take's project folder (Sharp 1.5x from a DEV take).
+  seedsFrom?: string;
   // Queued with "Play a sound when done".
   notifySound?: boolean;
   // Play when done (opens the Video step), or play in picture in picture.

@@ -7668,7 +7668,7 @@ ${text}`)) return;
                                       <button
                                         type="button"
                                         disabled={busy !== null}
-                                        title="Queue a new take of this DEV take as Sharp 1.5x: the whole story on the DEV+ canvas (1152×640) with the 2nd pass (x1.5) to 1728×960. Same seed and engine; the story's current prompts. A saved Only-segments range is ignored."
+                                        title="Queue a new take of this DEV take as Sharp 1.5x: the whole story on this take's own canvas (960×544) with the 2nd pass (x1.5) to 1440×816, every segment with its own seed from this take, so the first pass repeats the approved take (no re-roll, no new duplicates). Same engine; the story's current prompts (changed prompts give a changed segment). A saved Only-segments range is ignored."
                                         onClick={() => void runVideo(sharpOverrides(run))}
                                         className="rounded-full border border-line px-2.5 py-0.5 text-foreground hover:border-accent disabled:opacity-50"
                                       >
