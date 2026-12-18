@@ -435,6 +435,15 @@ shows each video in progress, from any story: `#10012 Title 2/5 · 7m` while it 
 video. Click one to open that story's Video step; the story you are on is outlined. It is checked live against ComfyUI
 every 5 s while something runs (20 s when idle), so it is right even when the story's own page is closed.
 
+### ComfyUI queue (Queue in the top bar)
+
+The Queue page lists ComfyUI's queue live (refreshes every 3 s): the job running now, then the waiting ones in run order,
+each with its story (`#10012 Title`) or `Other ComfyUI job`. For a waiting job: **Top** runs it next, **↑** and **↓**
+swap it with its neighbour, and **Cancel** removes it. For the running job, **Stop** interrupts it (its progress is lost).
+Cancelling a story's job stops all of that video's jobs, as its Video step does. A move keeps the job's prompt id, so the
+take that waits on it still finds it. ComfyUI has no reorder call: a move takes the jobs out and queues them again with new
+numbers, and if ComfyUI refuses one, the queue is put back as it was.
+
 ### ComfyUI Logs (bottom of every page)
 
 A small dark window just above the Debug logs bar shows the last lines of ComfyUI's own log, the same text as its console.
