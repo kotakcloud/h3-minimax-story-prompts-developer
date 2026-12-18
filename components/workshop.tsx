@@ -294,6 +294,13 @@ function readCutOnNextPanel(): boolean {
   }
 }
 
+// Disk space in KB / MB / GB, for the archived takes' estimates.
+function formatBytes(bytes: number): string {
+  if (bytes >= 1e9) return `${(bytes / 1e9).toFixed(1)} GB`;
+  if (bytes >= 1e6) return `${Math.round(bytes / 1e6)} MB`;
+  return `${Math.max(1, Math.round(bytes / 1e3))} KB`;
+}
+
 function formatDuration(ms: number) {
   const total = Math.max(0, Math.round(ms / 1000));
   return `${Math.floor(total / 60)}:${String(total % 60).padStart(2, "0")}`;
@@ -648,6 +655,8 @@ export function Workshop({
   // Published versions (intro + video + outro) of this story's generations, and the intros and outros set in
   // Settings (loaded when the Video step opens).
   const [published, setPublished] = useState<Record<string, PublishedVideo>>({});
+  // Disk space each archived take would free on Delete (lib/take-storage.ts), by take id.
+  const [archivedStorage, setArchivedStorage] = useState<Record<string, { segmentBytes: number; videoBytes: number | null }>>({});
   const [branding, setBranding] = useState<Branding | null>(null);
   const [publishOptions, setPublishOptions] = useState<PublishOptions | null>(null);
   const [publishing, setPublishing] = useState<string[]>([]);
@@ -1129,6 +1138,26 @@ export function Workshop({
       setError(err instanceof Error ? err.message : "Could not create the new story.");
     }
   }
+
+  // The archived takes' disk estimate: fetched again whenever the set of archived takes changes.
+  const archivedIds = story ? story.videos.filter((run) => run.archived).map((run) => run.id).join(",") : "";
+  // It waits a moment first: the change is autosaved after it is made, and the server must have it before it can count.
+  useEffect(() => {
+    if (!archivedIds) return;
+    let cancelled = false;
+    const timer = window.setTimeout(() => {
+      fetch(`/api/stories/${storyId}/archived-storage`, { cache: "no-store" })
+        .then((response) => response.json())
+        .then((data: { takes?: { runId: string; segmentBytes: number; videoBytes: number | null }[] }) => {
+          if (!cancelled) setArchivedStorage(Object.fromEntries((data.takes || []).map((take) => [take.runId, take])));
+        })
+        .catch(() => undefined);
+    }, 1500);
+    return () => {
+      cancelled = true;
+      window.clearTimeout(timer);
+    };
+  }, [storyId, archivedIds]);
 
   function patchStory(patch: Partial<Story>) {
     setStory((current) => (current ? { ...current, ...patch } : current));
@@ -7349,6 +7378,18 @@ ${text}`)) return;
                               {run.id === (videoSort === "rating" ? [...story.videos].sort((a, b) => (b.rating || 0) - (a.rating || 0) || b.createdAt.localeCompare(a.createdAt)) : story.videos).find((item) => item.archived)?.id && (
                                 <li className="pt-2 text-xs font-medium uppercase tracking-wide text-muted">
                                   Archived takes ({story.videos.filter((item) => item.archived).length}) · kept until you delete them
+                                  {(() => {
+                                    const known = story.videos.filter((item) => item.archived && archivedStorage[item.id]);
+                                    if (known.length === 0) return null;
+                                    const free = known.reduce((sum, item) => sum + archivedStorage[item.id].segmentBytes, 0);
+                                    const kept = known.reduce((sum, item) => sum + (archivedStorage[item.id].videoBytes || 0), 0);
+                                    return (
+                                      <span className="ml-2 normal-case tracking-normal text-foreground/80">
+                                        · deleting them frees about {formatBytes(free)}
+                                        {kept > 0 ? `; their output videos (${formatBytes(kept)}) stay in ComfyUI's output folder` : ""}
+                                      </span>
+                                    );
+                                  })()}
                                 </li>
                               )}
                               <li
@@ -7582,6 +7623,14 @@ ${text}`)) return;
                                         >
                                           Delete
                                         </button>
+                                        {archivedStorage[run.id] && (
+                                          <span className="ml-2 text-xs text-muted">
+                                            Delete frees about {formatBytes(archivedStorage[run.id].segmentBytes)}
+                                            {archivedStorage[run.id].videoBytes
+                                              ? ` · its output video (${formatBytes(archivedStorage[run.id].videoBytes || 0)}) stays in ComfyUI's output folder`
+                                              : ""}
+                                          </span>
+                                        )}
                                       </>
                                     )}
                                   </span>
