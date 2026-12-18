@@ -55,7 +55,7 @@ export async function releaseClips(projectId: string): Promise<Record<ReleaseSec
   for (const section of RELEASE_SECTIONS) {
     const candidates: ReleaseClip[] = [];
     for (const story of stories) {
-      const runs = story.videos.filter((run) => run.release?.[section] && run.status === "done" && run.video);
+      const runs = story.videos.filter((run) => run.release?.[section] && run.status === "done" && run.video && !run.archived);
       for (const run of [...runs].reverse()) {
         if (!run.video) continue;
         candidates.push({

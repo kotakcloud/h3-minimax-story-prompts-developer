@@ -348,6 +348,8 @@ export type VideoRun = {
   rerendered?: number[];
   // "2K finish": the take refined at 1080p/1440p by Open-H3 Regenerate 2K (lib/finish2k.ts); the latest one only.
   finish?: VideoFinish;
+  // Archived takes sit at the bottom of the Video tab until restored or deleted; they leave the release lists.
+  archived?: boolean;
   // Release chunks (Release view of the project): this take is a chunk of the project's dev release and/or prod release.
   release?: { dev?: boolean; prod?: boolean };
   // Queued with "Finish in 720p when done": the 720p DEV finish starts by itself once the take is done.

@@ -1488,11 +1488,16 @@ export function Workshop({
   // The owner's rating (1-5, 0 = none) and note on a finished video, saved with the story.
   function rateVideo(
     runId: string,
-    patch: { rating?: number; note?: string; collapsed?: boolean; notifySound?: boolean; autoPlay?: boolean; autoPlayPip?: boolean },
+    patch: { rating?: number; note?: string; collapsed?: boolean; notifySound?: boolean; autoPlay?: boolean; autoPlayPip?: boolean; archived?: boolean },
   ) {
     const current = storyRef.current;
     if (!current) return;
     patchStory({ videos: current.videos.map((item) => (item.id === runId ? { ...item, ...patch } : item)) });
+  }
+
+  // Archives a take (moves it to the Archived takes at the bottom of the list; nothing is deleted) or restores it.
+  function archiveVideo(run: VideoRun, on: boolean) {
+    rateVideo(run.id, on ? { archived: true, collapsed: true } : { archived: false });
   }
 
   // Removes a finished (or failed / cancelled) generation from the story. The files stay in ComfyUI's
@@ -7145,6 +7150,8 @@ ${text}`)) return;
                           )
                             // The Latest FULL take is pinned on top, whatever the sort.
                             .sort((a, b) => Number(b.id === latestFull?.id) - Number(a.id === latestFull?.id))
+                            // Archived takes last, under their own heading.
+                            .sort((a, b) => Number(Boolean(a.archived)) - Number(Boolean(b.archived)))
                             .map((run) => {
                             // The clock starts when the run starts running, not while it waits in ComfyUI's queue (older runs
                             // without runningSince count from when they were queued).
@@ -7154,7 +7161,7 @@ ${text}`)) return;
                             const v2Run = run.engine === "story-v2";
                             const fastRun = isFastEngine(run.engine);
                             // Rated videos start collapsed; a manual expand/collapse sticks.
-                            const collapsed = run.collapsed ?? (Boolean(run.rating) && !active);
+                            const collapsed = run.collapsed ?? ((Boolean(run.rating) || Boolean(run.archived)) && !active);
                             const revisionIndex = revisions.findIndex((revision) => revision.id === run.revisionId);
                             const revision = revisions[revisionIndex];
                             const durations = run.durations || revision?.segments.map((segment) => segment.duration) || [];
@@ -7338,6 +7345,12 @@ ${text}`)) return;
                               ],
                             ];
                             return (
+                              <Fragment key={run.id}>
+                              {run.id === (videoSort === "rating" ? [...story.videos].sort((a, b) => (b.rating || 0) - (a.rating || 0) || b.createdAt.localeCompare(a.createdAt)) : story.videos).find((item) => item.archived)?.id && (
+                                <li className="pt-2 text-xs font-medium uppercase tracking-wide text-muted">
+                                  Archived takes ({story.videos.filter((item) => item.archived).length}) · kept until you delete them
+                                </li>
+                              )}
                               <li
                                 key={run.id}
                                 id={`run-${run.id}`}
@@ -7398,7 +7411,7 @@ ${text}`)) return;
                                       )}
                                     </button>
                                   </span>
-                                  {run.status === "done" && releaseToggles(run)}
+                                  {run.status === "done" && !run.archived && releaseToggles(run)}
                                   {run.id === latestFull?.id ? (
                                     <span
                                       title="The FULL take segment updates go into (Prompts › Review & save). The newest whole FULL take, or the one you made Latest FULL; pinned on top."
@@ -7541,14 +7554,35 @@ ${text}`)) return;
                                         {Icons.join}
                                       </IconButton>
                                     )}
-                                    {!active && (
-                                      <IconButton
-                                        label="Delete generation"
-                                        onClick={() => deleteVideo(run)}
-                                        className="ml-2 inline-flex h-6 w-6 items-center justify-center rounded-full text-muted hover:text-red-300"
+                                    {!active && !run.archived && (
+                                      <button
+                                        type="button"
+                                        onClick={() => archiveVideo(run, true)}
+                                        title="Archive this take: it moves to the Archived takes at the bottom of the list. Nothing is deleted; restore it any time."
+                                        className="ml-2 rounded-full border border-line px-2.5 py-0.5 text-foreground hover:border-accent"
                                       >
-                                        {Icons.trash}
-                                      </IconButton>
+                                        Archive
+                                      </button>
+                                    )}
+                                    {!active && run.archived && (
+                                      <>
+                                        <button
+                                          type="button"
+                                          onClick={() => archiveVideo(run, false)}
+                                          title="Put this take back in the list"
+                                          className="ml-2 rounded-full border border-line px-2.5 py-0.5 text-foreground hover:border-accent"
+                                        >
+                                          Restore
+                                        </button>
+                                        <button
+                                          type="button"
+                                          onClick={() => deleteVideo(run)}
+                                          title="Delete this take from the story for good (the file stays in ComfyUI's output folder)"
+                                          className="ml-2 rounded-full border border-red-400/50 px-2.5 py-0.5 text-red-300 hover:border-red-400"
+                                        >
+                                          Delete
+                                        </button>
+                                      </>
                                     )}
                                   </span>
                                 </div>
@@ -7926,6 +7960,7 @@ ${text}`)) return;
                                   </>
                                 )}
                               </li>
+                              </Fragment>
                             );
                           })}
                         </ol>
