@@ -152,6 +152,13 @@ now, because a run takes a single reference image.
   `sigmas` input), which every video workflow ships with set to `beta`. The list is ComfyUI's
   (`/object_info/BasicScheduler`: simple, karras, exponential, …); *Workflow's own (beta)* goes back to the template.
   Steps stay as they are. The second pass's fixed `ManualSigmas` are not touched.
+- **Sharp 1.5x from a DEV take** (buttons on a finished, kept DEV take of a fast engine):
+  *Sharp 1.5x from this take* renders the whole story again on the take's own canvas (960x544 -> 1440x816) with
+  each segment's own seed from its project folder, so the first pass repeats the approved take (no new roll, no
+  extra characters). *Sharp 1.5x · 2nd pass only* goes further: Easy-Media's `first_pass_source` loads each approved
+  clip, encodes it as the first-pass latent and runs only the 2nd pass, so the result is the exact DEV take, sharper,
+  about 20% faster. A segment whose clip is missing or does not fit (other canvas, length, continuation) renders its
+  first pass as usual. Older Easy-Media without that input ignores it. Since 2026-12-18.
 - **Rating**: give each finished video 1-5 stars (click the same star again to clear) and a short note; **Best rated**
   sorts the list by stars. Rated videos collapse to a one-line summary (stars and note stay visible); the ▸ / ▾
   title button expands or collapses any card, and that choice is kept.
