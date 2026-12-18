@@ -7350,11 +7350,15 @@ ${text}`)) return;
                                         type="checkbox"
                                         checked={comparePick.includes(run.id)}
                                         disabled={!comparePick.includes(run.id) && comparePick.length >= 4}
-                                        onChange={(event) =>
-                                          setComparePick((picked) =>
-                                            event.target.checked ? [...picked, run.id] : picked.filter((id) => id !== run.id),
-                                          )
-                                        }
+                                        onChange={(event) => {
+                                          if (event.target.checked) {
+                                            // The newest pick is the default audio source (B once two are picked).
+                                            setCompareAudio(comparePick.length);
+                                            setComparePick((picked) => [...picked, run.id]);
+                                          } else {
+                                            setComparePick((picked) => picked.filter((id) => id !== run.id));
+                                          }
+                                        }}
                                       />
                                       {comparePick.includes(run.id) ? "ABCD"[comparePick.indexOf(run.id)] : "pick"}
                                     </label>
