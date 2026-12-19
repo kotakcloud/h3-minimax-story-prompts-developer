@@ -34,6 +34,9 @@ import { isWholeFullTake, latestFullTake, planRerender, planResume, planVideo, v
 import { nearestAspectRatio } from "@/lib/grid";
 import fs from "node:fs";
 import path from "node:path";
+import { castCheck, findVoiceLine } from "@/lib/project-cast";
+import { readProject, setProjectVoiceJob } from "@/lib/project-store";
+import { readAllStories } from "@/lib/story-store";
 
 // Frames from grid needs a model that sees images; this one read the grid in the research test (README, Storyboard grids).
 import { isFullTake, takeQuality } from "@/lib/types";
@@ -993,6 +996,77 @@ export function h3Tools(api: Api): McpTool[] {
     }
   }
 
+  // Auto voice for one project card: the first mid-to-long line the character speaks alone (findVoiceLine) is rendered
+  // ULTRA FAST as a one-segment take, its voice is cut out (music removed, loudness matched) and set as the card's voice,
+  // which relays it to the project's stories; the throwaway take and its output file are deleted. The job's progress is
+  // kept on the project (voiceJobs) for the page. dryRun: only says which line it would use.
+  async function projectVoice(args: Record<string, unknown>) {
+    const projectId = str(args, "projectId", true);
+    const cardId = str(args, "cardId", true).toUpperCase();
+    const project = await readProject(projectId);
+    if (!project) throw new Error("Project not found.");
+    const card = (project.characters || []).find((item) => item.id === cardId);
+    if (!card) throw new Error(`The project has no card ${cardId}.`);
+    const stories = (await readAllStories()).filter((story) => story.projectId === projectId);
+    const line = findVoiceLine(stories, card);
+    if (args.dryRun === true) return { card: `${card.id} ${card.name}`, line, hasVoice: Boolean(project.voices?.[cardId]) };
+    const fail = async (message: string) => {
+      await setProjectVoiceJob(projectId, cardId, { status: "error", error: message });
+      throw new Error(message);
+    };
+    if (!line) return fail(`No segment where ${card.name} (${card.id}) speaks alone on screen: give the voice by upload or from the Segment studio.`);
+    await setProjectVoiceJob(projectId, cardId, {
+      status: "queued", storyId: line.storyId, code: line.code, segment: line.segment, line: line.text.slice(0, 200),
+      runId: undefined, error: undefined, startedAt: new Date().toISOString(),
+    });
+    try {
+      const story = await getStory(line.storyId);
+      const settings: Partial<Story["videoSettings"]> = {
+        devMode: true, ultraFast: true, devPlus: false, devTwoPass: false, twoPass: "",
+        onlyFrom: line.segment, onlyFirst: line.segment, continueInto: undefined, startFrom: undefined,
+        keepTakeSegments: false, notifySound: false, autoPlay: false, autoPlayPip: false,
+        seedsFromTake: undefined, firstPassFromTake: undefined,
+      };
+      const plan = await planVideo(story, settings, async (ref) => getStory(ref.storyId));
+      const data = (await api("/api/video", { body: plan.body, storyId: story.id, step: "video" })) as Parameters<typeof videoRunRecord>[2];
+      const run = { ...videoRunRecord(plan, story, data), note: `Auto voice for ${card.id} ${card.name} (deleted when the voice is made)` } as VideoRun;
+      const latest = await getStory(story.id);
+      await save(latest, { videos: [run, ...latest.videos] }, "video");
+      await setProjectVoiceJob(projectId, cardId, { status: "rendering", runId: run.id });
+      // Ultra fast is about a minute per segment; wait up to an hour for the queue ahead of it.
+      const until = Date.now() + 60 * 60 * 1000;
+      let done: VideoRun | undefined;
+      for (;;) {
+        await refreshRuns(story.id, run.id);
+        done = (await getStory(story.id)).videos.find((item) => item.id === run.id);
+        if (!done || done.status === "done" || done.status === "error" || done.status === "cancelled" || Date.now() > until) break;
+        await new Promise((resolve) => setTimeout(resolve, 10_000));
+      }
+      if (!done || done.status !== "done" || !done.video) return fail(`The ultra fast take ${done?.status === "error" ? `failed: ${done.error || ""}` : done?.status || "is missing"}.`);
+      await setProjectVoiceJob(projectId, cardId, { status: "extracting" });
+      const seconds = Math.min(15, (done.durations || []).reduce((sum, value) => sum + value, 0) || 15);
+      const made = (await api("/api/voices", {
+        body: {
+          storyId: `project-${projectId}`, characterId: cardId, separate: true,
+          source: `auto: #${line.code} seg ${line.segment} ultra · "${line.text.slice(0, 60)}"`,
+          take: { video: done.video }, ranges: [{ start: 0, end: seconds }],
+        },
+      })) as { sample: unknown };
+      await api(`/api/projects/${encodeURIComponent(projectId)}`, { method: "PATCH", body: { voice: { characterId: cardId, sample: made.sample } } });
+      // The throwaway take: off the story, and its output file deleted (the voice sample is its own file).
+      const after = await getStory(story.id);
+      await save(after, { videos: after.videos.filter((item) => item.id !== run.id) }, "video");
+      const root = process.env.COMFYUI_OUTPUT_DIR;
+      if (root && done.video.type === "output" && !done.video.subfolder.includes("..")) {
+        fs.rmSync(path.join(root, done.video.subfolder, done.video.filename), { force: true });
+      }
+      await setProjectVoiceJob(projectId, cardId, { status: "done" });
+      return { card: `${card.id} ${card.name}`, line, sample: made.sample };
+    } catch (error) {
+      return fail(error instanceof Error ? error.message.slice(0, 400) : "The auto voice failed.");
+    }
+  }
+
   async function cancelVideo(args: Record<string, unknown>) {
     const id = str(args, "id", true);
     const runId = str(args, "runId", true);
@@ -1486,6 +1560,38 @@ export function h3Tools(api: Api): McpTool[] {
           return [`Published ${Math.round(r.duration)} s (intro ${r.introSeconds.toFixed(1)} s): ${r.copiedTo || r.published}`, "YouTube chapters:", r.chapters].join("\n");
         }
         throw new Error("action is status, set, finish, join, music, bgm or publish.");
+      },
+    },
+    {
+      name: "h3_project_cast",
+      description: [
+        "The project cast (a project's character cards) for its stories. action check (projectId): per story, where its cast differs from the cards (look, name, missing voice or sheet).",
+        "action voice_line (projectId, cardId): the line auto voice would use. action auto_voice (projectId, cardId): renders that line ULTRA FAST as a one-segment take",
+        "(only that character speaks in it), cuts its voice out (music removed), sets it as the card's voice (relayed to the stories) and deletes the take. Needs ComfyUI; waits until done (a few minutes).",
+      ].join(" "),
+      inputSchema: {
+        type: "object",
+        properties: {
+          action: { type: "string", enum: ["check", "voice_line", "auto_voice"] },
+          projectId: { type: "string" },
+          cardId: { type: "string", description: "S1, S2…" },
+        },
+        required: ["action", "projectId"],
+      },
+      run: async (args) => {
+        const action = str(args, "action", true);
+        if (action === "voice_line") return projectVoice({ ...args, dryRun: true });
+        if (action === "auto_voice") return projectVoice(args);
+        const projectId = str(args, "projectId", true);
+        const project = await readProject(projectId);
+        if (!project) throw new Error("Project not found.");
+        const stories = (await readAllStories()).filter((story) => story.projectId === projectId && !story.archived);
+        return {
+          cards: (project.characters || []).map((card) => `${card.id} ${card.name}${project.voices?.[card.id] ? " · voice" : ""}${project.sheets?.[card.id] ? " · sheet" : ""}`),
+          stories: stories
+            .map((story) => ({ code: story.code, title: story.title, issues: castCheck(story, project).map((issue) => `${issue.characterId} ${issue.name} ${issue.text}`) }))
+            .filter((item) => item.issues.length),
+        };
       },
     },
     {

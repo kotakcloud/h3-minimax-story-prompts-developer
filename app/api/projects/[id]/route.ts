@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 import { renameProject, setProjectArchived, setProjectCharacters, setProjectCompleted, setProjectSeed } from "@/lib/project-store";
-import { relayProjectVoice } from "@/lib/project-voices";
+import { relayProjectLooks, relayProjectVoice } from "@/lib/project-voices";
 import type { VoiceSample } from "@/lib/types";
 
 type RouteContext = { params: Promise<{ id: string }> };
@@ -33,6 +33,13 @@ export async function PATCH(request: Request, context: RouteContext) {
       if (!relay.project) return NextResponse.json({ error: "Project not found." }, { status: 404 });
       return NextResponse.json({ project: relay.project, updated: relay.updated, skipped: relay.skipped });
     }
+    if (body.characterText !== undefined) {
+      const saved = await setProjectCharacters(id, body.characterText);
+      if (!saved) return NextResponse.json({ error: "Project not found." }, { status: 404 });
+      // Story characters that never changed their card's look follow the new one.
+      const looksUpdated = await relayProjectLooks(id, saved.before, saved.project.characters || []);
+      return NextResponse.json({ project: saved.project, looksUpdated });
+    }
     const project =
       body.completed !== undefined
         ? await setProjectCompleted(id, body.completed)
@@ -40,9 +47,7 @@ export async function PATCH(request: Request, context: RouteContext) {
         ? await setProjectArchived(id, body.archived)
         : body.videoSeed !== undefined
         ? await setProjectSeed(id, body.videoSeed)
-        : body.characterText !== undefined
-          ? await setProjectCharacters(id, body.characterText)
-          : await renameProject(id, body.name);
+        : await renameProject(id, body.name);
     if (!project) return NextResponse.json({ error: "Project not found." }, { status: 404 });
     return NextResponse.json({ project });
   } catch (error) {

@@ -583,6 +583,10 @@ export type Project = {
   // A voice sample per character card (by S number), for the project's stories: a story whose character has the same
   // number and name gets it as its voice sample (lib/project-voices.ts).
   voices?: Record<string, VoiceSample>;
+  // The reference sheet (a picture) per character card, in ComfyUI's input folder h3-cast/<project id>/.
+  sheets?: Record<string, ProjectSheet>;
+  // Automatic voice per card (lib/auto-voice.ts): the job that is making it, or how the last one ended.
+  voiceJobs?: Record<string, VoiceJob>;
   videoSeed?: number;
   // Archived projects are folded away in the project list (their stories stay as they are).
   archived?: boolean;
@@ -593,6 +597,20 @@ export type Project = {
   // Release view: the order of each section's clips (takes marked with release), and the last full join of each section.
   releaseOrder?: Partial<Record<ReleaseSection, ReleaseRef[]>>;
   releaseJoins?: Partial<Record<ReleaseSection, ReleaseJoin>>;
+};
+export type ProjectSheet = { filename: string; subfolder: string; type: string; source: string; createdAt: string };
+// Auto voice: the first mid-to-long line the character speaks alone is rendered ULTRA FAST, its voice is cut out, cleaned
+// and set as the card's voice; the throwaway take is deleted.
+export type VoiceJob = {
+  status: "queued" | "rendering" | "extracting" | "done" | "error";
+  storyId?: string;
+  code?: string;
+  segment?: number;
+  line?: string;
+  runId?: string;
+  error?: string;
+  startedAt: string;
+  updatedAt: string;
 };
 export type ReleaseSection = "dev" | "prod";
 export type ReleaseRef = { storyId: string; runId: string };

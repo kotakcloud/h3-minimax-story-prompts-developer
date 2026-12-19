@@ -3,7 +3,7 @@ import path from "node:path";
 import { randomUUID } from "node:crypto";
 import { replaceFile } from "./story-store";
 import { parseCharacterCards } from "./character-cards";
-import { DEFAULT_PROJECT_ID, type Project, type ReleaseJoin, type ReleaseRef, type ReleaseSection, type VoiceSample } from "./types";
+import { DEFAULT_PROJECT_ID, type Character, type Project, type ProjectSheet, type ReleaseJoin, type ReleaseRef, type ReleaseSection, type VoiceJob, type VoiceSample } from "./types";
 
 // Projects group stories (data/projects.json). Stories from before projects existed belong to "unknown", which is
 // always there and can be renamed like any other.
@@ -129,14 +129,46 @@ export function createProject(name: unknown): Promise<Project> {
   });
 }
 
-// Saves the pasted character designs and the cards read from them.
-export function setProjectCharacters(id: string, text: unknown): Promise<Project | null> {
+// Saves the pasted character designs and the cards read from them. `before`: the cards as they were (for the look relay).
+export function setProjectCharacters(id: string, text: unknown): Promise<{ project: Project; before: Character[] } | null> {
   const characterText = typeof text === "string" ? text.slice(0, 50_000) : "";
   return change(async (list) => {
     const project = list.find((item) => item.id === id);
     if (!project) return null;
+    const before = project.characters || [];
     project.characterText = characterText;
     project.characters = parseCharacterCards(characterText);
+    await saveProjects(list);
+    return { project, before };
+  });
+}
+
+// The reference sheet of one character card (null removes it).
+export function setProjectSheet(id: string, cardId: string, sheet: ProjectSheet | null): Promise<Project | null> {
+  return change(async (list) => {
+    const project = list.find((item) => item.id === id);
+    if (!project) return null;
+    const sheets = { ...(project.sheets || {}) };
+    if (sheet) sheets[cardId] = sheet;
+    else delete sheets[cardId];
+    project.sheets = Object.keys(sheets).length ? sheets : undefined;
+    await saveProjects(list);
+    return project;
+  });
+}
+
+// The auto-voice job of one card (null forgets it). `patch` is merged into the job there is.
+export function setProjectVoiceJob(id: string, cardId: string, patch: Partial<VoiceJob> | null): Promise<Project | null> {
+  return change(async (list) => {
+    const project = list.find((item) => item.id === id);
+    if (!project) return null;
+    const jobs = { ...(project.voiceJobs || {}) };
+    if (patch) {
+      const now = new Date().toISOString();
+      const base: VoiceJob = jobs[cardId] || { status: "queued", startedAt: now, updatedAt: now };
+      jobs[cardId] = { ...base, ...patch, updatedAt: now };
+    } else delete jobs[cardId];
+    project.voiceJobs = Object.keys(jobs).length ? jobs : undefined;
     await saveProjects(list);
     return project;
   });

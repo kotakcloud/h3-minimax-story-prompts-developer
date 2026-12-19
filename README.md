@@ -706,6 +706,29 @@ and number of characters, plus the project's own list for other projects. Click 
 and are flagged; an S number already used here moves to the next free one). **Add N to the list** appends them to the
 box, **Replace the list** swaps it; either way check the box, then Save (or Cancel). The lists stay separate after that.
 
+### Project cast (sheet, voice, look for every story)
+
+The project's cards are the one source for its stories (since 2026-12-19, `lib/project-cast.ts`). A story's character
+is a card when it has the same S number and the same name (names match loosely: "Guruji" is "GURUJI / SAINT").
+- **Look follows the card:** saving the cards gives every story character that still has the card's old look the new
+  one. A look the story changed itself stays its own.
+- **Reference sheet per card:** *Upload sheet* (PNG, JPG, WebP) on each card; kept in ComfyUI's output folder
+  `h3-cast/<project id>/`. (Using the sheets in the Image step and storyboards comes later, after GPU tests.)
+- **Voice per card** (as before): relayed to the stories with that S number and name.
+- **Import from cast library…** lists the channel cast library (FableYatra HQ `cast/cast.json`, or `CAST_LIBRARY_JSON`):
+  tick characters to add them as cards with their look, sheet and voice (a name the project has keeps its card and
+  gets the sheet and voice).
+- **Auto voice** (per card, or *Auto voice for N without a voice*): finds the character's first segment, in story
+  number order, where only that character speaks, on screen, for 3 s or more (else the longest one over 1.5 s),
+  shows the lines to confirm, renders that one segment ULTRA FAST, cuts the voice out (music removed, loudness
+  matched, at most 15 s), sets it on the card (relayed to the stories) and deletes the throwaway take and its output
+  file. Cards run one after the other; the card shows the job (queued, rendering, extracting, done or the error).
+  Check the confirm list: a story whose prompt gives a line to the wrong S number gives the wrong voice.
+- **Cast check** (story's Video step, above voice samples): where the story differs from the cards: another name on
+  that S number (old stories numbered their cast themselves), a look of its own (*Use the project's look*), the
+  project's voice not used (*Use the project's voice*), no voice yet for a speaking character, no sheet.
+- MCP `h3_project_cast {action: check | voice_line | auto_voice, projectId, cardId}`.
+
 ### Character numbers (S1, S2…)
 
 When the project has character cards, **Edit S numbers** shows a list per character with the project's cards, already
@@ -1194,6 +1217,8 @@ Built to be cheap for AI tools with small credit budgets (replies are compact JS
 - `h3_script_check {id}`: free check (no AI, no GPU) that every line quoted in the approved frames is spoken once, in
   its own segment, nothing invented or repeated, no narrator line inside a prompt when the narration is added outside;
   plus cut-off risk and speaker problems. `h3_what_next` stops at it before the first render when it finds hard issues.
+- `h3_project_cast`: the project cast: `check` (stories that differ from the cards), `voice_line` (the line auto voice
+  would use) and `auto_voice` (ultra take of that line -> the card's voice; see *Project cast*).
 - `h3_cancel_video`, `h3_rate_video`: stop a take; stars and note (`latestFull: true` makes a FULL take the Latest
   FULL, like *Make Latest FULL*). 4+ stars are refused while the take has open
   hard review notes (A2, A3, B1, B2, B3, F1: missing line, wrong speaker, extra or missing person, hidden cut) unless

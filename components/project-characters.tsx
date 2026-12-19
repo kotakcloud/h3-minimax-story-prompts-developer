@@ -5,7 +5,8 @@ import { CopyCharactersDialog } from "@/components/copy-characters-dialog";
 import { useLoggedFetch } from "@/components/debug-log";
 import { voiceSampleUrl } from "@/components/voice-samples";
 import { parseCharacterCards } from "@/lib/character-cards";
-import type { Character, Project, StorySummary, VoiceSample } from "@/lib/types";
+import type { VoiceLine } from "@/lib/project-cast";
+import type { Character, Project, StorySummary, VoiceJob, VoiceSample } from "@/lib/types";
 
 const plainName = (value: string) => value.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, " ").trim();
 const numberOf = (id: string) => Number(id.slice(1));
@@ -41,6 +42,129 @@ export function ProjectCharacters({
   const [now, setNow] = useState(() => Date.now());
   const logged = useLoggedFetch();
   const cards = project.characters || [];
+  // The project as the server has it now: sheets and auto-voice jobs change outside this panel.
+  const [fresh, setFresh] = useState<{ base: Project; value: Project } | null>(null);
+  const live = fresh && fresh.base === project ? fresh.value : project;
+  const setLive = (value: Project | ((current: Project) => Project)) =>
+    setFresh((previous) => {
+      const current = previous && previous.base === project ? previous.value : project;
+      return { base: project, value: typeof value === "function" ? value(current) : value };
+    });
+  const [lines, setLines] = useState<Record<string, VoiceLine | null> | null>(null);
+  const [library, setLibrary] = useState<{ id: string; name: string; hasSheet: boolean; hasVoice: boolean; card: string | null }[] | null>(null);
+  const [picked, setPicked] = useState<string[]>([]);
+  const [importing, setImporting] = useState(false);
+  const sheets = live.sheets || {};
+  const jobs: Record<string, VoiceJob> = live.voiceJobs || {};
+  const activeJobs = Object.values(jobs).some((job) => ["queued", "rendering", "extracting"].includes(job.status));
+
+  // While auto voices run, the project is read again every 5 s; when the last one ends, the page reloads its lists.
+  useEffect(() => {
+    if (!activeJobs) return;
+    const timer = setInterval(async () => {
+      const response = await fetch("/api/projects").catch(() => null);
+      const data = response?.ok ? ((await response.json()) as { projects?: Project[] }) : null;
+      const fresh = data?.projects?.find((item) => item.id === project.id);
+      if (!fresh) return;
+      setLive(fresh);
+      setVoices(fresh.voices || {});
+      const still = Object.values(fresh.voiceJobs || {}).some((job) => ["queued", "rendering", "extracting"].includes(job.status));
+      if (!still) onChanged?.();
+    }, 5000);
+    return () => clearInterval(timer);
+  }, [activeJobs, project.id, onChanged]);
+
+  async function loadLines() {
+    const response = await logged(`/api/projects/${encodeURIComponent(project.id)}/auto-voice`);
+    const data = (await response.json()) as { lines?: Record<string, VoiceLine | null>; error?: string };
+    if (!response.ok) throw new Error(data.error || "Could not find the lines.");
+    setLines(data.lines || {});
+    return data.lines || {};
+  }
+
+  // Auto voice: each card's first mid-to-long line spoken alone is rendered ULTRA FAST, its voice cut out and set.
+  async function autoVoice(cardIds: string[]) {
+    setNote("");
+    try {
+      const found = lines ?? (await loadLines());
+      const usable = cardIds.filter((cardId) => found[cardId]);
+      const missing = cardIds.filter((cardId) => !found[cardId]);
+      if (!usable.length) {
+        setNote(`No segment where ${missing.join(", ")} speaks alone on screen: upload a voice instead.`);
+        return;
+      }
+      const list = usable.map((cardId) => `${cardId}: #${found[cardId]!.code} segment ${found[cardId]!.segment} (${found[cardId]!.seconds} s) "${found[cardId]!.text.slice(0, 70)}"`).join("\n");
+      if (!window.confirm(`Render these lines ULTRA FAST (about 1-2 min each in ComfyUI), take each voice and set it on its card?\n\n${list}${missing.length ? `\n\nNo line for: ${missing.join(", ")}` : ""}\n\nThe throwaway takes are deleted afterwards.`)) return;
+      const response = await logged(`/api/projects/${encodeURIComponent(project.id)}/auto-voice`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ cardIds: usable }),
+      });
+      const data = (await response.json()) as { queued?: string[]; error?: string };
+      if (!response.ok) throw new Error(data.error || "Could not start the auto voices.");
+      const now = new Date().toISOString();
+      setLive((current) => ({
+        ...current,
+        voiceJobs: { ...(current.voiceJobs || {}), ...Object.fromEntries((data.queued || []).map((cardId) => [cardId, { status: "queued" as const, startedAt: now, updatedAt: now }])) },
+      }));
+      setNote(`Auto voice queued for ${(data.queued || []).join(", ") || "nothing new"}.`);
+    } catch (err) {
+      setNote(err instanceof Error ? err.message : "Could not start the auto voices.");
+    }
+  }
+
+  async function uploadSheet(cardId: string, file: File) {
+    setNote("");
+    const form = new FormData();
+    form.append("cardId", cardId);
+    form.append("file", file);
+    const response = await logged(`/api/projects/${encodeURIComponent(project.id)}/sheet`, { method: "POST", body: form });
+    const data = (await response.json()) as { project?: Project; error?: string };
+    if (!response.ok || !data.project) return setNote(data.error || "Could not save the sheet.");
+    setLive(data.project);
+    onChanged?.();
+  }
+
+  async function removeSheet(cardId: string) {
+    const response = await logged(`/api/projects/${encodeURIComponent(project.id)}/sheet?cardId=${cardId}`, { method: "DELETE" });
+    const data = (await response.json()) as { project?: Project; error?: string };
+    if (!response.ok || !data.project) return setNote(data.error || "Could not remove the sheet.");
+    setLive(data.project);
+    onChanged?.();
+  }
+
+  async function openLibrary() {
+    setNote("");
+    const response = await logged(`/api/projects/${encodeURIComponent(project.id)}/cast-library`);
+    const data = (await response.json()) as { characters?: NonNullable<typeof library>; error?: string };
+    if (!response.ok) return setNote(data.error || "Could not read the cast library.");
+    setLibrary(data.characters || []);
+    setPicked([]);
+  }
+
+  async function importLibrary() {
+    setImporting(true);
+    setNote("");
+    try {
+      const response = await logged(`/api/projects/${encodeURIComponent(project.id)}/cast-library`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ ids: picked }),
+      });
+      const data = (await response.json()) as { project?: Project; added?: number; storiesUpdated?: number; notes?: string[]; error?: string };
+      if (!response.ok || !data.project) throw new Error(data.error || "Could not import.");
+      setLive(data.project);
+      setVoices(data.project.voices || {});
+      setLibrary(null);
+      setLines(null);
+      setNote(`Imported ${picked.length} (${data.added ?? 0} new cards); ${data.storiesUpdated ?? 0} story voices updated.${data.notes?.length ? ` ${data.notes.join("; ")}.` : ""}`);
+      onChanged?.();
+    } catch (err) {
+      setNote(err instanceof Error ? err.message : "Could not import.");
+    } finally {
+      setImporting(false);
+    }
+  }
 
   // While a voice is being saved, the seconds it has taken show on the card (the debug panel lists the request too).
   useEffect(() => {
@@ -178,6 +302,58 @@ export function ProjectCharacters({
               </button>
             </div>
           )}
+          <div className="flex flex-wrap items-center gap-2 text-xs text-muted">
+            <button
+              type="button"
+              onClick={() => void (library ? setLibrary(null) : openLibrary())}
+              title="Add characters from the channel's cast library (FableYatra HQ cast.json) with their look, reference sheet and voice"
+              className="rounded-full border border-line px-3 py-1 text-foreground hover:border-accent"
+            >
+              {library ? "Close cast library" : "Import from cast library…"}
+            </button>
+            {cards.some((card) => !voices[card.id]) && (
+              <button
+                type="button"
+                disabled={activeJobs}
+                onClick={() => void autoVoice(cards.filter((card) => !voices[card.id]).map((card) => card.id))}
+                title="For every card without a voice: render its first mid-to-long line (spoken alone) ULTRA FAST, take the voice from it and set it on the card"
+                className="rounded-full border border-accent px-3 py-1 text-accent disabled:opacity-50"
+              >
+                Auto voice for {cards.filter((card) => !voices[card.id]).length} without a voice
+              </button>
+            )}
+          </div>
+          {library && (
+            <div className="rounded-xl border border-line bg-card p-3 text-xs">
+              <p className="mb-2 text-muted">Cast library: tick the characters to add (a name the project has keeps its card; its sheet and voice are updated).</p>
+              <ul className="grid gap-1 sm:grid-cols-2">
+                {library.map((item) => (
+                  <li key={item.id}>
+                    <label className="flex items-center gap-2">
+                      <input
+                        type="checkbox"
+                        checked={picked.includes(item.id)}
+                        onChange={(event) => setPicked((list) => (event.target.checked ? [...list, item.id] : list.filter((value) => value !== item.id)))}
+                      />
+                      <span className="text-foreground">{item.name}</span>
+                      <span className="text-muted">
+                        {item.hasSheet ? "sheet" : "no sheet"} · {item.hasVoice ? "voice" : "no voice"}
+                        {item.card ? ` · is ${item.card}` : ""}
+                      </span>
+                    </label>
+                  </li>
+                ))}
+              </ul>
+              <button
+                type="button"
+                disabled={importing || picked.length === 0}
+                onClick={() => void importLibrary()}
+                className="mt-2 rounded-full bg-accent px-4 py-1.5 font-medium text-accent-ink disabled:opacity-50"
+              >
+                {importing ? "Importing…" : `Import ${picked.length}`}
+              </button>
+            </div>
+          )}
           {(sources.length > 0 || stories.some((story) => (story.characterCount ?? 0) > 0)) && (
             <div className="flex flex-wrap items-center gap-2 text-xs text-muted">
               <button
@@ -252,6 +428,43 @@ export function ProjectCharacters({
                   </p>
                   {draft === null && (
                     <div className="mt-2 flex flex-wrap items-center gap-2 border-t border-line pt-2">
+                      {sheets[card.id] ? (
+                        <a href={voiceSampleUrl(sheets[card.id])} target="_blank" rel="noreferrer" title={sheets[card.id].source}>
+                          {/* eslint-disable-next-line @next/next/no-img-element */}
+                          <img src={voiceSampleUrl(sheets[card.id])} alt={`${card.name} sheet`} className="h-16 rounded border border-line object-contain" />
+                        </a>
+                      ) : (
+                        <span className="text-muted">No sheet yet</span>
+                      )}
+                      <label className="cursor-pointer rounded-full border border-line px-3 py-1 text-muted hover:text-foreground">
+                        {sheets[card.id] ? "Replace sheet" : "Upload sheet"}
+                        <input
+                          type="file"
+                          accept="image/png,image/jpeg,image/webp"
+                          className="hidden"
+                          onChange={(event) => {
+                            const file = event.target.files?.[0];
+                            event.target.value = "";
+                            if (file) void uploadSheet(card.id, file);
+                          }}
+                        />
+                      </label>
+                      {sheets[card.id] && (
+                        <button type="button" onClick={() => void removeSheet(card.id)} className="rounded-full border border-line px-3 py-1 text-muted hover:text-red-300">
+                          Remove
+                        </button>
+                      )}
+                    </div>
+                  )}
+                  {draft === null && jobs[card.id] && (
+                    <p className={`mt-2 ${jobs[card.id].status === "error" ? "text-red-300" : jobs[card.id].status === "done" ? "text-muted" : "text-amber-300"}`} title={jobs[card.id].line}>
+                      Auto voice: {jobs[card.id].status}
+                      {jobs[card.id].code ? ` · #${jobs[card.id].code} segment ${jobs[card.id].segment}` : ""}
+                      {jobs[card.id].error ? ` · ${jobs[card.id].error}` : ""}
+                    </p>
+                  )}
+                  {draft === null && (
+                    <div className="mt-2 flex flex-wrap items-center gap-2 border-t border-line pt-2">
                       {voices[card.id] ? (
                         <>
                           <audio controls preload="none" src={voiceSampleUrl(voices[card.id])} className="h-8 max-w-[14rem]" />
@@ -281,6 +494,16 @@ export function ProjectCharacters({
                               }}
                             />
                           </label>
+                          {!["queued", "rendering", "extracting"].includes(jobs[card.id]?.status || "") && (
+                            <button
+                              type="button"
+                              onClick={() => void autoVoice([card.id])}
+                              title="Render this character's first mid-to-long line (spoken alone) ULTRA FAST, take the voice from it and set it here"
+                              className="rounded-full border border-line px-3 py-1 text-muted hover:text-foreground"
+                            >
+                              {voices[card.id] ? "Redo auto voice" : "Auto voice"}
+                            </button>
+                          )}
                           {voices[card.id] && (
                             <button
                               type="button"

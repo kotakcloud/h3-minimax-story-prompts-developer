@@ -116,6 +116,7 @@ import {
 } from "@/lib/types";
 
 import { DEV_UPSCALES, devUpscale, isFullTake, takeQuality, upscaleLabel } from "@/lib/types";
+import { castCheck } from "@/lib/project-cast";
 type Busy = "analyze" | "shorts" | "cast" | "imagePrompt" | "image" | "upload" | "translate" | "compare" | "breakdown" | "prompts" | "update" | "export" | "import" | "video" | "split" | "assemble" | null;
 
 // Segment studio open on the Video step (remembered per browser).
@@ -6549,6 +6550,57 @@ ${text}`)) return;
                       voiceWorking={voiceWorking}
                     />
                   )}
+
+                  {(() => {
+                    // Cast check: where this story's cast differs from its project's character cards (lib/project-cast.ts).
+                    const castProject = projects.find((item) => item.id === story.projectId);
+                    const issues = castCheck(story, castProject);
+                    if (!castProject || !issues.length) return null;
+                    const serious = issues.filter((issue) => issue.kind !== "no-sheet");
+                    return (
+                      <details className="mb-6" open={serious.length > 0 || undefined}>
+                        <summary className="cursor-pointer text-xs uppercase tracking-wider text-muted hover:text-foreground">
+                          Cast check · {serious.length ? `${serious.length} to look at` : "ok"}
+                          {issues.length > serious.length ? ` · ${issues.length - serious.length} without a sheet` : ""}
+                        </summary>
+                        <ul className="mt-3 space-y-1 text-xs">
+                          {issues.map((issue) => {
+                            const card = (castProject.characters || []).find((item) => item.id === issue.characterId);
+                            return (
+                              <li key={`${issue.characterId}-${issue.kind}`} className="flex flex-wrap items-center gap-2">
+                                <span className={issue.kind === "no-sheet" ? "text-muted" : "text-amber-300"}>
+                                  <span className="font-mono">{issue.characterId}</span> {issue.name} {issue.text}
+                                </span>
+                                {issue.fix === "look" && card && (
+                                  <button
+                                    type="button"
+                                    onClick={() => patchStory({ characters: story.characters.map((item) => (item.id === issue.characterId ? { ...item, look: card.look } : item)) })}
+                                    title={card.look}
+                                    className="rounded-full border border-line px-2.5 py-0.5 text-foreground hover:border-accent"
+                                  >
+                                    Use the project&apos;s look
+                                  </button>
+                                )}
+                                {issue.fix === "voice" && card && castProject.voices?.[card.id] && (
+                                  <button
+                                    type="button"
+                                    onClick={() => {
+                                      const voice = castProject.voices![card.id];
+                                      setVoiceSample(issue.characterId, { ...voice, source: `project cast: ${card.name} · ${voice.source}`.slice(0, 240) });
+                                    }}
+                                    className="rounded-full border border-line px-2.5 py-0.5 text-foreground hover:border-accent"
+                                  >
+                                    Use the project&apos;s voice
+                                  </button>
+                                )}
+                              </li>
+                            );
+                          })}
+                        </ul>
+                        <p className="mt-2 text-xs text-muted">Sheets, voices and auto voice are on the project&apos;s Characters panel (home page).</p>
+                      </details>
+                    );
+                  })()}
 
                   {story.characters.length > 0 && (
                     <details className="mb-6" open={Object.keys(story.voiceSamples || {}).length > 0 || undefined}>
