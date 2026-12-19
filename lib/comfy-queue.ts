@@ -128,3 +128,44 @@ export function moveQueueJob(promptId: string, move: QueueMove): Promise<"moved"
     return "moved";
   });
 }
+
+// Which story job a queue entry belongs to: a take's video (its promptIds, one per range of segments) or a take's
+// 2K / DEV finish ("Finish (Open-H3 Regenerate)", one job per segment, or a single job).
+export type JobOwner = {
+  kind: "video" | "finish";
+  storyId: string;
+  code: string;
+  title: string;
+  runId: string;
+  // Every ComfyUI job of this video or finish (the ones "reused" or "-" are not in ComfyUI).
+  promptIds: string[];
+};
+
+type StoryLike = {
+  id: string;
+  code: string;
+  title: string;
+  videos: {
+    id: string;
+    promptId?: string;
+    promptIds?: string[];
+    finish?: { promptId?: string; promptIds?: string[] } | null;
+  }[];
+};
+
+export function ownersOf(stories: StoryLike[]): Map<string, JobOwner> {
+  const owner = new Map<string, JobOwner>();
+  for (const story of stories) {
+    for (const run of story.videos) {
+      const videoIds = (run.promptIds || [run.promptId]).filter((id): id is string => Boolean(id) && id !== "-");
+      for (const id of videoIds) {
+        owner.set(id, { kind: "video", storyId: story.id, code: story.code, title: story.title, runId: run.id, promptIds: videoIds });
+      }
+      const finishIds = (run.finish?.promptIds || [run.finish?.promptId]).filter((id): id is string => typeof id === "string" && id !== "-" && !id.startsWith("reused-"));
+      for (const id of finishIds) {
+        owner.set(id, { kind: "finish", storyId: story.id, code: story.code, title: story.title, runId: run.id, promptIds: finishIds });
+      }
+    }
+  }
+  return owner;
+}

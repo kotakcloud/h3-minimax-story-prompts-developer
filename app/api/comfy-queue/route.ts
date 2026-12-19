@@ -1,11 +1,11 @@
-import { cancelQueueJob, listQueue, moveQueueJob, type QueueEntry, type QueueMove } from "@/lib/comfy-queue";
+import { cancelQueueJob, listQueue, moveQueueJob, ownersOf, type JobOwner, type QueueEntry, type QueueMove } from "@/lib/comfy-queue";
 import { readAllStories } from "@/lib/story-store";
 
 export const dynamic = "force-dynamic";
 
 export type QueueJob = QueueEntry & {
-  // The story video this job belongs to (null for other ComfyUI jobs).
-  story: { storyId: string; code: string; title: string; runId: string; promptIds: string[] } | null;
+  // The story video or finish this job belongs to (null for other ComfyUI jobs).
+  story: JobOwner | null;
 };
 
 const MOVES: QueueMove[] = ["up", "down", "top"];
@@ -14,15 +14,7 @@ const MOVES: QueueMove[] = ["up", "down", "top"];
 async function snapshot(): Promise<QueueJob[]> {
   const entries = await listQueue();
   const stories = await readAllStories();
-  const owner = new Map<string, QueueJob["story"]>();
-  for (const story of stories) {
-    for (const run of story.videos) {
-      const promptIds = (run.promptIds || [run.promptId]).filter(Boolean);
-      for (const id of promptIds) {
-        owner.set(id, { storyId: story.id, code: story.code, title: story.title, runId: run.id, promptIds });
-      }
-    }
-  }
+  const owner = ownersOf(stories);
   return entries.map((entry) => ({ ...entry, story: owner.get(entry.promptId) ?? null }));
 }
 

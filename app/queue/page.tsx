@@ -50,7 +50,7 @@ export default function QueuePage() {
   async function act(job: QueueJob, action: Action) {
     if (action === "cancel") {
       const what = job.state === "running" ? "Stop the job running now? Its progress is lost." : "Remove this job from the queue?";
-      const label = job.story ? ` (#${job.story.code}${job.story.promptIds.length > 1 ? ", all its jobs" : ""})` : "";
+      const label = job.story ? ` (${job.story.kind === "finish" ? "finish of " : ""}#${job.story.code}${job.story.promptIds.length > 1 ? ", all its jobs" : ""})` : "";
       if (!window.confirm(`${what}${label}`)) return;
     }
     setBusy(job.promptId);
@@ -98,6 +98,7 @@ export default function QueuePage() {
                 <div className="min-w-0 flex-1">
                   {job.story ? (
                     <Link href={`/stories/${job.story.code || job.story.storyId}/video`} className="hover:underline">
+                      {job.story.kind === "finish" && <span className="mr-1.5 rounded bg-accent/15 px-1.5 text-xs text-accent">Finish (Open-H3 Regenerate)</span>}
                       <span className="font-mono">#{job.story.code}</span> <span className="truncate">{job.story.title}</span>
                     </Link>
                   ) : (
