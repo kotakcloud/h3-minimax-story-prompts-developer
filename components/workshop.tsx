@@ -115,7 +115,7 @@ import {
   storyRevisions,
 } from "@/lib/types";
 
-import { isFullTake, takeQuality } from "@/lib/types";
+import { DEV_UPSCALES, devUpscale, isFullTake, takeQuality, upscaleLabel } from "@/lib/types";
 type Busy = "analyze" | "shorts" | "cast" | "imagePrompt" | "image" | "upload" | "translate" | "compare" | "breakdown" | "prompts" | "update" | "export" | "import" | "video" | "split" | "assemble" | null;
 
 // Segment studio open on the Video step (remembered per browser).
@@ -360,7 +360,7 @@ function TakeClock({
 
 // The quality name of a take, as its card shows it (DEV 1.5, DEV+, FULL 2P x1.5 ...).
 function runQualityLabel(run: VideoRun): string {
-  return run.ultraFast ? "ULTRA FAST" : run.devMode && run.devPlus && run.devTwoPass ? "DEV-PLUS 1.5" : run.devMode && run.devTwoPass ? "DEV 1.5" : run.devPlus ? "DEV+" : run.devMode ? (run.devTwoPass ? "DEV 2nd pass" : "DEV") : run.engine === "long-take" || !run.engine ? "Final" : run.twoPass ? `FULL 2P ${run.twoPass}` : "FULL";
+  return run.ultraFast ? "ULTRA FAST" : run.devMode && run.devPlus && run.devTwoPass ? `DEV-PLUS ${upscaleLabel(run.devUpscale)}` : run.devMode && run.devTwoPass ? `DEV ${upscaleLabel(run.devUpscale)}` : run.devPlus ? "DEV+" : run.devMode ? (run.devTwoPass ? "DEV 2nd pass" : "DEV") : run.engine === "long-take" || !run.engine ? "Final" : run.twoPass ? `FULL 2P ${run.twoPass}` : "FULL";
 }
 
 // The lines that describe a generation in a comparison (burned into the video and listed under it).
@@ -370,7 +370,7 @@ function runLabelLines(run: VideoRun, story: Story, letter: string): string[] {
   const revision = revisions[setNumber - 1];
   const durations = run.durations || revision?.segments.map((segment) => segment.duration) || [];
   const quality = [
-    run.ultraFast ? "ULTRA FAST" : run.devMode && run.devPlus && run.devTwoPass ? "DEV-PLUS 1.5" : run.devMode && run.devTwoPass ? "DEV 1.5" : run.devPlus ? "DEV+" : run.devMode ? (run.devTwoPass ? "DEV 2nd pass" : "DEV") : run.engine === "long-take" || !run.engine ? "Final" : run.twoPass ? `FULL 2P ${run.twoPass}` : "FULL",
+    run.ultraFast ? "ULTRA FAST" : run.devMode && run.devPlus && run.devTwoPass ? `DEV-PLUS ${upscaleLabel(run.devUpscale)}` : run.devMode && run.devTwoPass ? `DEV ${upscaleLabel(run.devUpscale)}` : run.devPlus ? "DEV+" : run.devMode ? (run.devTwoPass ? "DEV 2nd pass" : "DEV") : run.engine === "long-take" || !run.engine ? "Final" : run.twoPass ? `FULL 2P ${run.twoPass}` : "FULL",
     run.width && run.height ? `${run.width}×${run.height}` : run.megapixels ? `${run.megapixels} MP` : "",
     run.steps ? `${run.steps} steps` : "",
   ]
@@ -2840,7 +2840,7 @@ The file stays in ComfyUI output: ${run.video.subfolder}\${run.video.filename}` 
     const own = current?.videos.find((run) => run.id === runId);
     if (!current || !own?.video) return;
     const label = (run: VideoRun) =>
-      `${engineInfo(run.engine).short} · ${run.ultraFast ? "ULTRA FAST" : run.devMode && run.devPlus && run.devTwoPass ? "DEV-PLUS 1.5" : run.devMode && run.devTwoPass ? "DEV 1.5" : run.devPlus ? "DEV+" : run.devMode ? (run.devTwoPass ? "DEV 2nd pass" : "DEV") : run.twoPass ? `FULL 2P ${run.twoPass}` : "FULL"} · ${new Date(run.createdAt).toLocaleString()}`;
+      `${engineInfo(run.engine).short} · ${run.ultraFast ? "ULTRA FAST" : run.devMode && run.devPlus && run.devTwoPass ? `DEV-PLUS ${upscaleLabel(run.devUpscale)}` : run.devMode && run.devTwoPass ? `DEV ${upscaleLabel(run.devUpscale)}` : run.devPlus ? "DEV+" : run.devMode ? (run.devTwoPass ? "DEV 2nd pass" : "DEV") : run.twoPass ? `FULL 2P ${run.twoPass}` : "FULL"} · ${new Date(run.createdAt).toLocaleString()}`;
     const mine = { storyId: current.id, code: current.code, title: current.title, runId: own.id, label: label(own), video: own.video };
     const theirs = { storyId: take.story.id, code: take.story.code, title: take.story.title, runId: take.run.id, label: label(take.run), video: take.run.video };
     const parts = thisFirst ? [mine, theirs] : [theirs, mine];
@@ -6387,7 +6387,7 @@ ${text}`)) return;
                         {language ? ` (${language})` : ""}: {story.segments.length} segments · {seconds}s
                       </p>
                       <p>
-                        {engineInfo(settings.engine).short} · {settings.ultraFast && settings.devMode && isFastEngine(settings.engine) ? "ULTRA FAST" : settings.devMode && settings.devPlus && settings.devTwoPass && isFastEngine(settings.engine) ? "DEV-PLUS 1.5" : settings.devMode && settings.devTwoPass && isFastEngine(settings.engine) ? "DEV 1.5" : settings.devMode && settings.devPlus && isFastEngine(settings.engine) ? "DEV+" : settings.devMode ? (settings.devTwoPass && isFastEngine(settings.engine) ? "DEV 2nd pass" : "DEV") : settings.twoPass && isFastEngine(settings.engine) ? `FULL 2P ${settings.twoPass}` : "FULL"} · seed {settings.seed}
+                        {engineInfo(settings.engine).short} · {settings.ultraFast && settings.devMode && isFastEngine(settings.engine) ? "ULTRA FAST" : settings.devMode && settings.devPlus && settings.devTwoPass && isFastEngine(settings.engine) ? `DEV-PLUS ${upscaleLabel(settings.devUpscale)}` : settings.devMode && settings.devTwoPass && isFastEngine(settings.engine) ? `DEV ${upscaleLabel(settings.devUpscale)}` : settings.devMode && settings.devPlus && isFastEngine(settings.engine) ? "DEV+" : settings.devMode ? (settings.devTwoPass && isFastEngine(settings.engine) ? "DEV 2nd pass" : "DEV") : settings.twoPass && isFastEngine(settings.engine) ? `FULL 2P ${settings.twoPass}` : "FULL"} · seed {settings.seed}
                       </p>
                       <p>LoRAs: {loras.length ? loras.map((lora) => `${lora.name} @ ${lora.strength}`).join(", ") : "none"}</p>
                       {image?.grid && <p>Storyboard grid with {image.grid.panels.length} panels, feed: {story.gridFeed}</p>}
@@ -6451,11 +6451,12 @@ ${text}`)) return;
               const twoPassFit = twoPass ? twoPassSizes(videoAspect, twoPass, longestSegment) : null;
               // DEV 2nd pass: first pass = the DEV canvas, final x1.5 (not with ultra or DEV+).
               const devTwoPass = Boolean(fastEngine) && settings.devMode && Boolean(settings.devTwoPass) && !ultra;
-              const devTwoPassFit = devTwoPass ? twoPassSizes(videoAspect, "sharp", longestSegment, fastCanvas) : null;
+              const devTwoPassFit = devTwoPass ? twoPassSizes(videoAspect, "sharp", longestSegment, fastCanvas, devUpscale(settings.devUpscale)) : null;
               // The time this combination should take (measured per segment), shown on the Generate button.
               const estimate = renderEstimate(
                 renderMode({ fastEngine: Boolean(fastEngine), devMode: settings.devMode, ultra, devPlus, devTwoPass, twoPass }),
                 shownRange.to - shownRange.from + 1,
+                devUpscale(settings.devUpscale),
               );
               const gridLongTake = Boolean(image?.grid) && settings.engine === "long-take";
               // Fast workflows: learn the time from this story's finished runs (same workflow and mode).
@@ -6468,6 +6469,7 @@ ${text}`)) return;
                   Boolean(run.devPlus) === devPlus &&
                   (run.twoPass || null) === twoPass &&
                   Boolean(run.devTwoPass) === devTwoPass &&
+                  (!devTwoPass || devUpscale(run.devUpscale) === devUpscale(settings.devUpscale)) &&
                   run.finishedAt &&
                   (run.durations?.length || 0) > 0,
               );
@@ -6587,7 +6589,7 @@ ${text}`)) return;
                               const only = range.from > 1 || range.to < story.segments.length;
                               return [
                                 engineInfo(settings.engine).short,
-                                ultra ? "ULTRA FAST" : devPlus && devTwoPass ? "DEV-PLUS 1.5" : devTwoPass ? "DEV 1.5" : devPlus ? "DEV+" : settings.devMode ? (devTwoPass ? "DEV 2nd pass" : "DEV") : twoPass ? `FULL 2P ${twoPass}` : "FULL",
+                                ultra ? "ULTRA FAST" : devPlus && devTwoPass ? `DEV-PLUS ${upscaleLabel(settings.devUpscale)}` : devTwoPass ? `DEV ${upscaleLabel(settings.devUpscale)}` : devPlus ? "DEV+" : settings.devMode ? (devTwoPass ? "DEV 2nd pass" : "DEV") : twoPass ? `FULL 2P ${twoPass}` : "FULL",
                                 only ? `segments ${range.from}-${range.to} of ${story.segments.length}` : `${story.segments.length} segments`,
                                 `seed ${settings.seed}`,
                                 running ? "a video is running" : "",
@@ -6684,7 +6686,7 @@ ${text}`)) return;
                           <span className="text-xs text-muted">
                             {fastEngine
                               ? devTwoPassFit
-                                ? `DEV 2nd pass · ${devTwoPassFit.first.width}×${devTwoPassFit.first.height} -> ${devTwoPassFit.final.width}×${devTwoPassFit.final.height} · ${FAST_ENGINE_STEPS[fastEngine]} steps + x1.5 latent refine${devTwoPassFit.tiles ? ` · ${devTwoPassFit.tiles} tiles` : ""}`
+                                ? `DEV 2nd pass · ${devTwoPassFit.first.width}×${devTwoPassFit.first.height} -> ${devTwoPassFit.final.width}×${devTwoPassFit.final.height} · ${FAST_ENGINE_STEPS[fastEngine]} steps + x${upscaleLabel(settings.devUpscale)} latent refine${devTwoPassFit.tiles ? ` · ${devTwoPassFit.tiles} tiles` : ""}`
                                 : twoPassFit
                                 ? `full · ${twoPassFit.first.width}×${twoPassFit.first.height} -> ${twoPassFit.final.width}×${twoPassFit.final.height} · ${FAST_ENGINE_STEPS[fastEngine]} steps + x1.5 latent refine${twoPassFit.tiles ? ` · ${twoPassFit.tiles} tiles` : ""}`
                                 : `${ultra ? "preview" : devPlus ? "draft+ (for 1080p fast)" : settings.devMode ? "draft" : "full"} · ${fastCanvas.width}×${fastCanvas.height} · ${ultra ? ULTRA_STEPS[fastEngine] : FAST_ENGINE_STEPS[fastEngine]} steps · single pass`
@@ -6731,7 +6733,19 @@ ${text}`)) return;
                               checked={Boolean(settings.devTwoPass)}
                               onChange={(event) => updateVideoSettings({ devTwoPass: event.target.checked, ...(event.target.checked ? { ultraFast: false } : {}) })}
                             />
-                            <span className="whitespace-nowrap">2nd pass (x1.5)</span>
+                            <span className="whitespace-nowrap">2nd pass</span>
+                            <select
+                              className="rounded border border-border bg-background px-1 py-0.5 text-xs"
+                              title="2nd pass upscale factor. From DEV 960x544: 1.5x = 1440x816 (default), 1.7x = 1632x928 (about +24% time), 2x = 1920x1088 (about +64% time). A larger factor gives finer detail but drifts a little more from the DEV take."
+                              value={upscaleLabel(settings.devUpscale)}
+                              onChange={(event) => updateVideoSettings({ devUpscale: Number(event.target.value) })}
+                            >
+                              {DEV_UPSCALES.map((scale) => (
+                                <option key={scale} value={String(scale)}>
+                                  x{scale}
+                                </option>
+                              ))}
+                            </select>
                           </label>
                         )}
                         {fastEngine && !settings.devMode && (
@@ -7848,25 +7862,44 @@ ${text}`)) return;
                                       </ul>
                                     )}
                                     {run.status === "done" && run.devMode && !run.devPlus && !run.devTwoPass && (!run.ultraFast || Boolean(run.rerendered?.length)) && isFastEngine(run.engine) && (
+                                      <span
+                                        className="inline-flex items-center gap-1 text-xs text-muted"
+                                        title="Sharp upscale factor for the Sharp buttons (saved with the story). From DEV 960x544: 1.5x = 1440x816, about 55 s per video second; 1.7x = 1632x928, about +24% time; 2x = 1920x1088, about +64% time. A larger factor gives finer detail but drifts a little more from the DEV take."
+                                      >
+                                        Sharp
+                                        {DEV_UPSCALES.map((scale) => (
+                                          <button
+                                            key={scale}
+                                            type="button"
+                                            disabled={busy !== null}
+                                            onClick={() => updateVideoSettings({ devUpscale: scale })}
+                                            className={`rounded-full border px-2 py-0.5 disabled:opacity-50 ${devUpscale(story.videoSettings.devUpscale) === scale ? "border-accent bg-accent/20 text-foreground" : "border-line text-muted hover:border-accent"}`}
+                                          >
+                                            {scale}x
+                                          </button>
+                                        ))}
+                                      </span>
+                                    )}
+                                    {run.status === "done" && run.devMode && !run.devPlus && !run.devTwoPass && (!run.ultraFast || Boolean(run.rerendered?.length)) && isFastEngine(run.engine) && (
                                       <button
                                         type="button"
                                         disabled={busy !== null}
-                                        title="Queue a new take of this DEV take as Sharp 1.5x: the whole story on this take's own canvas (960×544) with the 2nd pass (x1.5) to 1440×816, every segment with its own seed from this take, so the first pass repeats the approved take (no re-roll, no new duplicates). Same engine; the story's current prompts (changed prompts give a changed segment). A saved Only-segments range is ignored."
-                                        onClick={() => void runVideo(sharpOverrides(run))}
+                                        title="Queue a new take of this DEV take as Sharp (the factor picked before: 1.5x = 1440×816, 1.7x = 1632×928, 2x = 1920×1088): the whole story on this take's own canvas (960×544) with the 2nd pass, every segment with its own seed from this take, so the first pass repeats the approved take (no re-roll, no new duplicates). Same engine; the story's current prompts (changed prompts give a changed segment). A saved Only-segments range is ignored."
+                                        onClick={() => void runVideo(sharpOverrides(run, devUpscale(story.videoSettings.devUpscale)))}
                                         className="rounded-full border border-line px-2.5 py-0.5 text-foreground hover:border-accent disabled:opacity-50"
                                       >
-                                        Sharp 1.5x from this take
+                                        Sharp {upscaleLabel(story.videoSettings.devUpscale)}x from this take
                                       </button>
                                     )}
                                     {run.status === "done" && run.devMode && !run.devPlus && !run.devTwoPass && run.keptSegments && (!run.ultraFast || Boolean(run.rerendered?.length)) && isFastEngine(run.engine) && (
                                       <button
                                         type="button"
                                         disabled={busy !== null}
-                                        title="Queue Sharp 1.5x that runs ONLY the 2nd pass on this take's own clips (each clip is encoded back and refined x1.5 to 1440×816): the first pass is skipped and the result follows the approved clip, even if prompts changed. A segment whose clip does not fit renders its first pass with its own seed, as the button before does."
-                                        onClick={() => void runVideo(sharpReuseOverrides(run))}
+                                        title="Queue Sharp (the factor picked before) that runs ONLY the 2nd pass on this take's own clips (each clip is encoded back and refined: 1.5x = 1440×816, 1.7x = 1632×928, 2x = 1920×1088): the first pass is skipped and the result follows the approved clip, even if prompts changed. A segment whose clip does not fit renders its first pass with its own seed, as the button before does."
+                                        onClick={() => void runVideo(sharpReuseOverrides(run, devUpscale(story.videoSettings.devUpscale)))}
                                         className="rounded-full border border-line px-2.5 py-0.5 text-foreground hover:border-accent disabled:opacity-50"
                                       >
-                                        Sharp 1.5x · 2nd pass only
+                                        Sharp {upscaleLabel(story.videoSettings.devUpscale)}x · 2nd pass only
                                       </button>
                                     )}
                                     {run.status === "done" && (

@@ -7,7 +7,7 @@ import { isFastEngine } from "@/lib/engines";
 import { frameFor } from "@/lib/segment-ids";
 import { activePromptStyle, type PromptSegment, type ReferenceImage, type Story, type VideoEngine, type VideoRun } from "@/lib/types";
 
-import { isFullTake } from "@/lib/types";
+import { devUpscale, isFullTake } from "@/lib/types";
 type Picture = { filename: string; subfolder: string; type: string };
 type StoryRef = { storyId: string; code: string };
 
@@ -158,6 +158,7 @@ export async function planVideo(
     devPlus,
     ...(twoPass ? { twoPass } : {}),
     ...(devTwoPass ? { devTwoPass: true } : {}),
+    ...(devTwoPass && devUpscale(settings.devUpscale) !== 1.5 ? { devUpscale: devUpscale(settings.devUpscale) } : {}),
     seed: settings.seed,
     ...(settings.seedsFromTake && isFastEngine(settings.engine) ? { seedsFrom: settings.seedsFromTake } : {}),
     ...(settings.firstPassFromTake && devTwoPass ? { firstPassFrom: settings.firstPassFromTake } : {}),
@@ -275,6 +276,7 @@ export async function planRerender(
     ultraFast: Boolean(base.ultraFast),
     devPlus: Boolean(base.devPlus),
     devTwoPass: Boolean(base.devTwoPass),
+    devUpscale: devUpscale(base.devUpscale),
     twoPass: base.twoPass || "",
     seed,
     onlyFrom: 0,
@@ -357,6 +359,7 @@ export function videoRunRecord(
     ...(ultra ? { ultraFast: true } : {}),
     ...(devPlus ? { devPlus: true } : {}),
     ...(devTwoPass ? { devTwoPass: true } : {}),
+    ...(devTwoPass && devUpscale(settings.devUpscale) !== 1.5 ? { devUpscale: devUpscale(settings.devUpscale) } : {}),
     ...(settings.seedsFromTake && isFastEngine(settings.engine) ? { seedsFrom: settings.seedsFromTake } : {}),
     ...(settings.firstPassFromTake && devTwoPass ? { firstPassFrom: settings.firstPassFromTake } : {}),
     ...(!settings.devMode && isFastEngine(settings.engine) && (settings.twoPass === "fast" || settings.twoPass === "sharp") ? { twoPass: settings.twoPass } : {}),
@@ -420,11 +423,13 @@ export function videoRunRecord(
 // the take's main seed for every segment: a new roll of each segment, which brought back duplicate characters.)
 // The story's saved test range (Only segments: onlyFrom / onlyFirst) is cleared, or the render would come back with
 // just that range; a same-take re-render clears it too.
-export function sharpOverrides(run: VideoRun): Partial<Story["videoSettings"]> {
+// `scale`: the 2nd pass factor (1.5, 1.7 or 2), from the take card's Sharp factor buttons.
+export function sharpOverrides(run: VideoRun, scale = 1.5): Partial<Story["videoSettings"]> {
   return {
     devMode: true,
     devPlus: Boolean(run.devPlus),
     devTwoPass: true,
+    devUpscale: devUpscale(scale),
     ...(run.keptSegments && run.project ? { seedsFromTake: run.project } : {}),
     ultraFast: false,
     twoPass: "",
@@ -443,8 +448,8 @@ export function sharpOverrides(run: VideoRun): Partial<Story["videoSettings"]> {
 // first-pass latent), so the first pass is skipped and the result follows the approved clip even if the prompts changed.
 // A segment whose clip is missing or does not fit (other canvas, length, continuation) renders its first pass with its
 // own seed, as sharpOverrides does. Needs the Easy-Media first_pass_source input (2026-12-18).
-export function sharpReuseOverrides(run: VideoRun): Partial<Story["videoSettings"]> {
-  return { ...sharpOverrides(run), ...(run.keptSegments && run.project ? { firstPassFromTake: run.project } : {}) };
+export function sharpReuseOverrides(run: VideoRun, scale = 1.5): Partial<Story["videoSettings"]> {
+  return { ...sharpOverrides(run, scale), ...(run.keptSegments && run.project ? { firstPassFromTake: run.project } : {}) };
 }
 
 // Landscape, portrait or square, from a video's canvas or its aspect ratio ("3:2 (Photo)").
@@ -501,6 +506,7 @@ export function otherOrientationRun(
     ultraFast: Boolean(run.ultraFast),
     devPlus: Boolean(run.devPlus),
     devTwoPass: Boolean(run.devTwoPass),
+    devUpscale: devUpscale(run.devUpscale),
     twoPass: run.twoPass || "",
     seed: run.seed,
     sampler: run.sampler,

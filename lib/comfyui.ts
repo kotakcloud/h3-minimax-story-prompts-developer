@@ -2,6 +2,7 @@ import { access, readFile } from "node:fs/promises";
 import path from "node:path";
 import { randomUUID } from "node:crypto";
 import { FAST_ENGINE_STEPS, TWO_PASS_UPSCALE, ULTRA_STEPS, fastStorySize, twoPassSizes, type FastStoryEngine, type Size } from "./engines";
+import { devUpscale } from "./types";
 
 export const COMFYUI_URL = (process.env.COMFYUI_URL || "http://127.0.0.1:8188").replace(/\/+$/, "");
 
@@ -722,6 +723,8 @@ export type FastStoryOptions = {
   twoPass?: "fast" | "sharp";
   // DEV only (fast engines, not ultra): the second pass on the DEV canvas (or DEV+), final x1.5.
   devTwoPass?: boolean;
+  // With devTwoPass: the upscale factor (1.5, 1.7 or 2; default 1.5).
+  upscaleBy?: number;
   seed: number;
   aspectRatio: string;
   projectBase: string;
@@ -762,7 +765,8 @@ export async function buildFastStory(
   const devMode = options.devMode || Boolean(options.ultra);
   let size = (devMode ? dev : full).size;
   // DEV 2nd pass: first pass = the DEV canvas (same as the DEV take), final = x1.5.
-  const devSecond = devMode && options.devTwoPass && !options.ultra ? twoPassSizes(options.aspectRatio, "sharp", longest, dev.size) : null;
+  const devScale = devUpscale(options.upscaleBy);
+  const devSecond = devMode && options.devTwoPass && !options.ultra ? twoPassSizes(options.aspectRatio, "sharp", longest, dev.size, devScale) : null;
   const twoPass = devSecond ?? (!devMode && options.twoPass ? twoPassSizes(options.aspectRatio, options.twoPass, longest) : null);
   if (twoPass) {
     // The editor canvas is the first pass; the render node upscales it.
@@ -786,7 +790,7 @@ export async function buildFastStory(
   }
 
   const fullProject = `${options.projectBase}${twoPass && !devSecond ? (options.twoPass === "sharp" ? "_2ps" : "_2pf") : ""}`;
-  const devProject = `${options.projectBase}_${options.ultra ? "ultra" : options.plus ? "devplus" : "dev"}${devSecond ? "2p" : ""}`;
+  const devProject = `${options.projectBase}_${options.ultra ? "ultra" : options.plus ? "devplus" : "dev"}${devSecond ? `2p${devScale === 1.5 ? "" : Math.round(devScale * 10)}` : ""}`;
   workflow[STORY_FAST.devMode].inputs.value = devMode;
   workflow[STORY_FAST.projectName].inputs.value = options.project?.name || fullProject;
   workflow[STORY_FAST.devProjectName].inputs.value = options.project?.name || devProject;
@@ -799,7 +803,7 @@ export async function buildFastStory(
   if (twoPass) {
     project.sampling_mode = "dual";
     project.upscale_model = TWO_PASS_UPSCALER;
-    project.upscale_by = TWO_PASS_UPSCALE;
+    project.upscale_by = devSecond ? devScale : TWO_PASS_UPSCALE;
   if (devSecond && options.firstPassSource) project.first_pass_source = options.firstPassSource;
     if (twoPass.tiles) {
       project.enabled_tiling = "true";

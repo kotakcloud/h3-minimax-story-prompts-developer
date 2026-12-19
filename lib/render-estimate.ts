@@ -30,10 +30,15 @@ export function renderMode(flags: {
   return flags.twoPass ? null : "full";
 }
 
+// DEV 2nd pass factor vs 1.5x, measured 2026-12-19 on one 5 s segment (2nd pass only): 1.7x +24%, 2x +64%.
+const UPSCALE_TIME: Record<string, number> = { "1.5": 1, "1.7": 1.24, "2": 1.64 };
+
 // "about 1 h 50 min" or "about 9 min" for the given number of segments; null when there is no measured time.
-export function renderEstimate(mode: RenderMode | null, segments: number): string | null {
+// scale: the DEV 2nd pass factor (only used by the 2nd pass modes).
+export function renderEstimate(mode: RenderMode | null, segments: number, scale = 1.5): string | null {
   if (!mode || segments < 1) return null;
-  const total = Math.round(SECONDS_PER_SEGMENT[mode] * segments);
+  const factor = mode === "devSecondPass" || mode === "devPlusSharp" ? UPSCALE_TIME[String(scale)] || 1 : 1;
+  const total = Math.round(SECONDS_PER_SEGMENT[mode] * segments * factor);
   const hours = Math.floor(total / 3600);
   const minutes = Math.round((total % 3600) / 60);
   if (hours === 0) return `about ${Math.max(1, Math.round(total / 60))} min`;

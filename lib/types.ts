@@ -192,11 +192,24 @@ export function isFullTake(run: { devMode: boolean; devPlus?: boolean; devTwoPas
   return !run.devMode || Boolean(run.devTwoPass);
 }
 
+// DEV 2nd pass (Sharp) upscale factors. 1.5 is the default and every take before 2026-12-19 used it. Tested on Sherdil
+// ch02 seg 14 (5 s, 2nd pass only): 1.5x 1440x832 284 s, 1.7x 1632x928 352 s (+24%), 2x 1920x1088 467 s (+64%, 3 tiles);
+// a larger factor gives finer detail but drifts a little more from the DEV take.
+export const DEV_UPSCALES = [1.5, 1.7, 2] as const;
+export function devUpscale(value: unknown): number {
+  const n = Number(value);
+  return (DEV_UPSCALES as readonly number[]).includes(n) ? n : 1.5;
+}
+// "1.5", "1.7" or "2", for labels such as "DEV 1.7".
+export function upscaleLabel(value: unknown): string {
+  return String(devUpscale(value));
+}
+
 // The quality word shown for a take.
-export function takeQuality(run: { ultraFast?: boolean; devMode: boolean; devPlus?: boolean; devTwoPass?: boolean }): string {
+export function takeQuality(run: { ultraFast?: boolean; devMode: boolean; devPlus?: boolean; devTwoPass?: boolean; devUpscale?: number }): string {
   if (run.ultraFast) return "ULTRA FAST";
-  if (run.devMode && run.devPlus && run.devTwoPass) return "DEV-PLUS 1.5";
-  if (run.devMode && run.devTwoPass) return "DEV 1.5";
+  if (run.devMode && run.devPlus && run.devTwoPass) return `DEV-PLUS ${upscaleLabel(run.devUpscale)}`;
+  if (run.devMode && run.devTwoPass) return `DEV ${upscaleLabel(run.devUpscale)}`;
   if (run.devMode && run.devPlus) return "DEV+";
   return isFullTake(run) ? "FULL" : "DEV";
 }
@@ -213,6 +226,8 @@ export type VideoSettings = {
   twoPass?: TwoPassMode;
   // Fast workflows, DEV only (not with ultra or DEV+): a second pass on the DEV canvas, latent upscale x1.5 + refine.
   devTwoPass?: boolean;
+  // With devTwoPass: the upscale factor of the 2nd pass (1.5, 1.7 or 2; missing = 1.5).
+  devUpscale?: number;
   // One render only (not saved): every segment gets the seed it had in this take's project folder (Sharp 1.5x from a
   // DEV take), so the first pass repeats the approved take instead of rolling a new one.
   seedsFromTake?: string;
@@ -279,6 +294,8 @@ export type VideoRun = {
   devPlus?: boolean;
   twoPass?: "fast" | "sharp";
   devTwoPass?: boolean;
+  // The 2nd pass factor when not 1.5 (1.7 or 2).
+  devUpscale?: number;
   // Rendered with each segment's own seed from this take's project folder (Sharp 1.5x from a DEV take).
   seedsFrom?: string;
   // The 2nd pass ran on this take's clips (Sharp 1.5x · 2nd pass only).

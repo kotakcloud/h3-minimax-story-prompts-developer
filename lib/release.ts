@@ -4,7 +4,7 @@ import path from "node:path";
 import { fetchVideo, joinLocalFiles } from "./join";
 import { readProject, setProjectReleaseJoin } from "./project-store";
 import { readAllStories, readStory, setMilestone, updateStory } from "./story-store";
-import type { ReleaseJoin, ReleaseSection, VideoRun } from "./types";
+import { upscaleLabel, type ReleaseJoin, type ReleaseSection, type VideoRun } from "./types";
 
 // Release chunks: finished takes marked for the project's dev release or prod release (VideoRun.release). The Release
 // view of a project lists each section's marked takes in their saved order and joins them into one video per section.
@@ -34,7 +34,7 @@ export function releaseFile(projectId: string, section: ReleaseSection): string 
 
 function quality(run: VideoRun): string {
   if (run.ultraFast) return "ULTRA FAST";
-  if (run.devMode && run.devTwoPass) return run.devPlus ? "DEV-PLUS 1.5" : "DEV 1.5";
+  if (run.devMode && run.devTwoPass) return run.devPlus ? `DEV-PLUS ${upscaleLabel(run.devUpscale)}` : `DEV ${upscaleLabel(run.devUpscale)}`;
   if (run.devPlus) return "DEV+";
   if (run.devMode) return "DEV";
   return "FULL";

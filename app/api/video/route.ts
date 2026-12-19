@@ -2,7 +2,7 @@ import { NextResponse } from "next/server";
 import { listH3Loras, listSamplers, listSchedulers, queueFastStory, queueLongTake, queueStoryV2, type LoraChoice, type StorySegment, type VoiceRef } from "@/lib/comfyui";
 import { copyTakeProject, hasContextLatent, keptProjectName, takeProjectProblem, takeSegmentSeeds } from "@/lib/take-projects";
 import { FAST_ENGINE_TAG, isFastEngine } from "@/lib/engines";
-import { IMAGE_ASPECT_RATIOS } from "@/lib/types";
+import { IMAGE_ASPECT_RATIOS, devUpscale } from "@/lib/types";
 import { parseDialogue } from "@/lib/dialogue";
 import { narratorIds } from "@/lib/narration-text";
 import { readStory } from "@/lib/story-store";
@@ -23,6 +23,8 @@ export async function POST(request: Request) {
       devPlus?: boolean;
       twoPass?: string;
       devTwoPass?: boolean;
+      // With devTwoPass: the 2nd pass upscale factor (1.5, 1.7 or 2; default 1.5).
+      devUpscale?: number;
       seed?: number;
       engine?: string;
       aspectRatio?: string;
@@ -227,7 +229,7 @@ export async function POST(request: Request) {
       const devish = body.devMode !== false || body.ultra === true;
       // DEV 2nd pass: on the DEV canvas or DEV+, not with ultra.
       const devTwoPassOn = body.devMode !== false && body.ultra !== true && body.devTwoPass === true;
-      if (!ownProject && body.keepSegments === true) ownProject = keptProjectName(devish ? `${projectBase}_${body.ultra === true ? "ultra" : body.devPlus === true ? "devplus" : "dev"}${devTwoPassOn ? "2p" : ""}` : body.twoPass === "fast" || body.twoPass === "sharp" ? `${projectBase}_${body.twoPass === "sharp" ? "2ps" : "2pf"}` : projectBase);
+      if (!ownProject && body.keepSegments === true) ownProject = keptProjectName(devish ? `${projectBase}_${body.ultra === true ? "ultra" : body.devPlus === true ? "devplus" : "dev"}${devTwoPassOn ? `2p${devUpscale(body.devUpscale) === 1.5 ? "" : Math.round(devUpscale(body.devUpscale) * 10)}` : ""}` : body.twoPass === "fast" || body.twoPass === "sharp" ? `${projectBase}_${body.twoPass === "sharp" ? "2ps" : "2pf"}` : projectBase);
       const promptIds: string[] = [];
       let queued: Awaited<ReturnType<typeof queueFastStory>> | null = null;
       for (const job of jobs) {
@@ -240,6 +242,7 @@ export async function POST(request: Request) {
         plus: body.devPlus === true && body.devMode !== false,
         twoPass: body.devMode === false && (body.twoPass === "fast" || body.twoPass === "sharp") ? body.twoPass : undefined,
         devTwoPass: body.devMode !== false && body.ultra !== true && body.devTwoPass === true,
+        upscaleBy: devUpscale(body.devUpscale),
         firstPassSource: !body.rerender && typeof body.firstPassFrom === "string" && /^[a-zA-Z0-9_-]+$/.test(body.firstPassFrom) ? body.firstPassFrom : undefined,
         seed: job.seed ?? Math.max(0, Math.floor(Number(body.seed) || 0)),
         aspectRatio,

@@ -718,7 +718,7 @@ export function h3Tools(api: Api): McpTool[] {
     let story = await getStory(str(args, "id", true));
     if (story.segments.length === 0) throw new Error("This story has no prompts yet: run h3_run_step prompts first.");
     const settings: Partial<Story["videoSettings"]> = { ...((args.settings as Partial<Story["videoSettings"]>) || {}) };
-    for (const key of ["engine", "devMode", "ultraFast", "devPlus", "devTwoPass", "twoPass", "seed", "sampler", "scheduler"] as const) {
+    for (const key of ["engine", "devMode", "ultraFast", "devPlus", "devTwoPass", "devUpscale", "twoPass", "seed", "sampler", "scheduler"] as const) {
       if (args[key] !== undefined) (settings as Record<string, unknown>)[key] = args[key];
     }
     if (typeof args.segments === "string") Object.assign(settings, parseRange(args.segments));
@@ -1293,6 +1293,7 @@ export function h3Tools(api: Api): McpTool[] {
           ultraFast: { type: "boolean" },
           twoPass: { type: "string", enum: ["", "fast", "sharp"] },
           devTwoPass: { type: "boolean" },
+          devUpscale: { type: "number", enum: [1.5, 1.7, 2], description: "With devTwoPass: the 2nd pass upscale factor (default 1.5). 1.7 = about +24% time, 2 = about +64% (1920x1088 from DEV); larger drifts a little more from the DEV take." },
           seed: { type: "number" },
           sampler: { type: "string" },
           scheduler: { type: "string" },

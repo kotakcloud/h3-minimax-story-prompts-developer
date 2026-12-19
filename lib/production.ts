@@ -11,7 +11,7 @@ import { brandingFile, publishedFile, publishPartFile, publishVideo } from "./pu
 import { hardFailures } from "./review";
 import { readAllStories, readStory, updateStory } from "./story-store";
 import { latestFullTake } from "./video-run";
-import type { Production, ProductionChapter, ProductionJoin, Project, Story, VideoFinish, VideoRun } from "./types";
+import { upscaleLabel, type Production, type ProductionChapter, type ProductionJoin, type Project, type Story, type VideoFinish, type VideoRun } from "./types";
 
 // A production: a long video made of a project's stories as chapters, in order. Each chapter has a final take (picked,
 // else the Latest FULL take, else the best-rated, else the newest finished one); "finish" gives every final the same finish size, "join" plays the
@@ -48,7 +48,7 @@ export function defaultChapters(stories: Story[]): ProductionChapter[] {
     .map((story) => ({ storyId: story.id }));
 }
 
-const quality = (run: VideoRun) => (run.ultraFast ? "ultra" : run.devMode && run.devPlus && run.devTwoPass ? "DEV-PLUS 1.5" : run.devMode && run.devTwoPass ? "DEV 1.5" : run.devPlus ? "DEV+" : run.devMode ? (run.devTwoPass ? "DEV 2nd pass" : "DEV") : run.twoPass ? `FULL 2-pass` : "FULL");
+const quality = (run: VideoRun) => (run.ultraFast ? "ultra" : run.devMode && run.devPlus && run.devTwoPass ? `DEV-PLUS ${upscaleLabel(run.devUpscale)}` : run.devMode && run.devTwoPass ? `DEV ${upscaleLabel(run.devUpscale)}` : run.devPlus ? "DEV+" : run.devMode ? (run.devTwoPass ? "DEV 2nd pass" : "DEV") : run.twoPass ? `FULL 2-pass` : "FULL");
 
 // The take that is the chapter's final: the one picked, else the story's Latest FULL take, else among takes of the whole
 // story the best-rated, then one with a finished finish, then the newest.
