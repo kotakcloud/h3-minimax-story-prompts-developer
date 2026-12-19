@@ -52,3 +52,14 @@ export async function POST(request: Request, context: RouteContext) {
   });
   return NextResponse.json({ queued: fresh.map((card) => card.id), skipped: cards.filter((card) => busy.has(card.id)).map((card) => card.id) });
 }
+
+// DELETE ?cardId=: forgets a finished or failed job (the line under the card); a running one stays.
+export async function DELETE(request: Request, context: RouteContext) {
+  const { id } = await context.params;
+  const cardId = new URL(request.url).searchParams.get("cardId") || "";
+  const project = await readProject(id);
+  if (!project) return NextResponse.json({ error: "Project not found." }, { status: 404 });
+  const job = project.voiceJobs?.[cardId];
+  if (job && ["queued", "rendering", "extracting"].includes(job.status)) return NextResponse.json({ error: "That auto voice is still running." }, { status: 409 });
+  return NextResponse.json({ project: await setProjectVoiceJob(id, cardId, null) });
+}

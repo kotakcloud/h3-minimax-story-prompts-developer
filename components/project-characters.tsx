@@ -461,6 +461,19 @@ export function ProjectCharacters({
                       Auto voice: {jobs[card.id].status}
                       {jobs[card.id].code ? ` · #${jobs[card.id].code} segment ${jobs[card.id].segment}` : ""}
                       {jobs[card.id].error ? ` · ${jobs[card.id].error}` : ""}
+                      {(jobs[card.id].status === "done" || jobs[card.id].status === "error") && (
+                        <button
+                          type="button"
+                          onClick={async () => {
+                            const response = await logged(`/api/projects/${encodeURIComponent(project.id)}/auto-voice?cardId=${card.id}`, { method: "DELETE" });
+                            const data = (await response.json()) as { project?: Project };
+                            if (data.project) setLive(data.project);
+                          }}
+                          className="ml-2 text-muted underline-offset-2 hover:text-foreground hover:underline"
+                        >
+                          dismiss
+                        </button>
+                      )}
                     </p>
                   )}
                   {draft === null && (
