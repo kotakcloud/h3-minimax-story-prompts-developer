@@ -159,6 +159,11 @@ now, because a run takes a single reference image.
   clip, encodes it as the first-pass latent and runs only the 2nd pass, so the result is the exact DEV take, sharper,
   about 20% faster. A segment whose clip is missing or does not fit (other canvas, length, continuation) renders its
   first pass as usual. Older Easy-Media without that input ignores it. Since 2026-12-18.
+  **Factor picker** (*Sharp 1.5x | 1.7x | 2x* before the two buttons, also the x-select next to *2nd pass* in the
+  settings; saved with the story, default 1.5x): from DEV 960x544, 1.5x = 1440x816, 1.7x = 1632x928 (about +24% time),
+  2x = 1920x1088 (about +64%, 3 tiles). Larger factors give finer fur and edges but drift a little more from the DEV
+  take. Takes show as DEV 1.7 / DEV 2; kept folders end in `_dev2p17` / `_dev2p20`. MCP: `h3_start_video devUpscale`.
+  Since 2026-12-19.
 - **Rating**: give each finished video 1-5 stars (click the same star again to clear) and a short note; **Best rated**
   sorts the list by stars. Rated videos collapse to a one-line summary (stars and note stay visible); the ▸ / ▾
   title button expands or collapses any card, and that choice is kept.
