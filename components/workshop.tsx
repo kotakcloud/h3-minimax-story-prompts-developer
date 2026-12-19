@@ -1546,6 +1546,27 @@ The file stays in ComfyUI output: ${run.video.subfolder}\${run.video.filename}` 
     }
   }
 
+  // Deletes every archived take of the story at once, after one confirmation that says what it frees.
+  function deleteArchivedVideos() {
+    const current = storyRef.current;
+    if (!current) return;
+    const archivedRuns = current.videos.filter((run) => run.archived);
+    if (archivedRuns.length === 0) return;
+    const known = archivedRuns.filter((run) => archivedStorage[run.id]);
+    const free = known.reduce((sum, run) => sum + archivedStorage[run.id].segmentBytes, 0);
+    const freeText = known.length > 0 ? `\n\nAbout ${formatBytes(free)} of kept segments is freed.` : "";
+    const publishedCount = archivedRuns.filter((run) => published[run.id]).length;
+    const publishedText = publishedCount > 0 ? `\n\n${publishedCount} published version(s) are deleted too.` : "";
+    const outputText = "\n\nTheir output videos stay in ComfyUI's output folder.";
+    if (!window.confirm(`Delete all ${archivedRuns.length} archived take(s) from the story? This cannot be undone.${freeText}${publishedText}${outputText}`)) return;
+    patchStory({ videos: current.videos.filter((run) => !run.archived) });
+    for (const run of archivedRuns) {
+      if (published[run.id]) void request(`/api/publish?${new URLSearchParams({ storyId: current.id, runId: run.id })}`, { method: "DELETE" });
+    }
+    const gone = new Set(archivedRuns.map((run) => run.id));
+    setPublished((items) => Object.fromEntries(Object.entries(items).filter(([id]) => !gone.has(id))));
+  }
+
   // The finished video with the intro and outro of its orientation around it, as one MP4 in the app's data folder:
   // Settings' ones, or the publish panel's choice for this video only. Making it again replaces it.
   async function publishRun(run: VideoRun, choice?: PublishChoice) {
@@ -7390,6 +7411,14 @@ ${text}`)) return;
                                       </span>
                                     );
                                   })()}
+                                  <button
+                                    type="button"
+                                    onClick={() => deleteArchivedVideos()}
+                                    title="Delete every archived take of this story for good (one confirmation). Nothing else is touched."
+                                    className="ml-3 rounded-full border border-red-400/50 px-2.5 py-0.5 normal-case tracking-normal text-red-300 hover:border-red-400"
+                                  >
+                                    Delete all archived
+                                  </button>
                                 </li>
                               )}
                               <li
