@@ -1642,7 +1642,10 @@ The file stays in ComfyUI output: ${run.video.subfolder}\${run.video.filename}` 
       const latest = storyRef.current;
       if (latest)
         patchStory({
-          videos: latest.videos.map((item) => (item.id === run.id ? { ...item, release: saved.release } : item)),
+          // Marking a take for a release folds it away; taking it out leaves it as it is.
+          videos: latest.videos.map((item) =>
+            item.id === run.id ? { ...item, release: saved.release, ...(on ? { collapsed: true } : {}) } : item,
+          ),
           devDone: data.devDone === true ? true : undefined,
           hqDone: data.hqDone === true ? true : undefined,
         });
