@@ -54,7 +54,6 @@ import {
   latestFullTake,
   latestWholeTake,
   otherOrientationRun,
-  portraitShortOverrides,
   SHORT_ASPECT_RATIO,
   planRerender,
   planResume,
@@ -615,6 +614,13 @@ export function Workshop({
   const [busy, setBusy] = useState<Busy>(null);
   // Shorts potential panel (any step) and the hidden warning (per story, until the next check).
   const [shortsOpen, setShortsOpen] = useState(false);
+  // A Short prepared in Generate video (Shorts panel · Generate 9:16), with the range and shape to go back to.
+  const [pendingShort, setPendingShort] = useState<{
+    title: string;
+    from: number;
+    to: number;
+    prev: { onlyFrom: number; onlyFirst: number; aspectRatio?: string };
+  } | null>(null);
   const [shortsHiddenKey, setShortsHiddenKey] = useState("");
   useEffect(() => {
     setShortsOpen(false);
@@ -1973,37 +1979,47 @@ The file stays in ComfyUI output: ${run.video.subfolder}\${run.video.filename}` 
     await runVideo(plan.overrides, { source: plan.source, aspectRatio: plan.aspectRatio });
   }
 
-  // Shorts panel · Generate 9:16: the Short's segments rendered anew on a portrait canvas, with the settings of the take
-  // picked there (else the story's own). The run is marked as that Short, so the panel can turn it into the Short file.
-  async function generatePortraitShort(c: ShortsCandidate, take: VideoRun | undefined) {
+  // Shorts panel · Generate 9:16: sets Generate video to this Short's segments on a portrait 9:16 canvas and opens it,
+  // so the owner picks workflow and quality there as for any video. The next video queued with exactly that range and
+  // shape is marked as the Short (the panel turns it into the Short file); then the range and shape go back to what
+  // they were. "Back to the full story" undoes it without rendering.
+  function prepareShortRender(c: ShortsCandidate) {
     const current = storyRef.current || story;
     if (!current) return;
-    let overrides: Partial<Story["videoSettings"]>;
-    try {
-      overrides = portraitShortOverrides(current, take, c.from, c.to);
-    } catch (err) {
-      setError(err instanceof Error ? err.message : "Could not plan the Short.");
+    if (c.from < 1 || c.to < c.from || c.to > current.segments.length) {
+      setError(`Segments ${c.from}-${c.to} are not in this story (it has ${current.segments.length}).`);
       return;
     }
-    const seconds = current.segments.slice(c.from - 1, c.to).reduce((sum, segment) => sum + segment.duration, 0);
-    const takeSeconds = take?.durations?.reduce((sum, value) => sum + value, 0) || 0;
-    const takeMinutes =
-      take?.finishedAt && (take.runningSince || take.createdAt)
-        ? (Date.parse(take.finishedAt) - Date.parse(take.runningSince || take.createdAt)) / 60000
-        : 0;
-    const estimate = takeMinutes > 0 && takeSeconds > 0 ? Math.max(1, Math.round((takeMinutes * seconds) / takeSeconds)) : 0;
-    const segments = c.from === c.to ? `segment ${c.from}` : `segments ${c.from}–${c.to}`;
-    if (
-      !window.confirm(
-        `Generate "${c.title}" again in portrait 9:16?\n\nRenders ${segments} (${seconds} s) on a 9:16 canvas with the current prompts and ${
-          take ? `the settings of the take picked under "Cut the Shorts" (${takeQuality(take)}, seed ${take.seed})` : "this story's video settings"
-        }. The pictures stay references, so H3 frames each shot anew for portrait: a new roll, so check it like any take.${
-          estimate ? `\n\nAbout ${estimate} min (that take's speed).` : ""
-        }\n\nWhen it is done, use "Make Short" in this panel for the 1080×1920 file.`,
-      )
-    )
-      return;
-    await runVideo(overrides, { aspectRatio: SHORT_ASPECT_RATIO, extra: { short: { title: c.title, from: c.from, to: c.to } }, stay: true });
+    const vs = current.videoSettings;
+    setPendingShort((pending) => ({
+      title: c.title,
+      from: c.from,
+      to: c.to,
+      prev: pending?.prev ?? { onlyFrom: vs.onlyFrom, onlyFirst: vs.onlyFirst, aspectRatio: vs.aspectRatio },
+    }));
+    updateVideoSettings({ onlyFrom: c.from, onlyFirst: c.to, aspectRatio: SHORT_ASPECT_RATIO });
+    setVideoFormOpen(true);
+    if (stepRef.current !== "video") router.push(storyPath(current, "video"));
+    window.setTimeout(() => document.getElementById("generate-video")?.scrollIntoView({ behavior: "smooth", block: "start" }), 400);
+  }
+
+  function endShortRender(pending: NonNullable<typeof pendingShort>) {
+    setStory((cur) => (cur ? { ...cur, videoSettings: { ...cur.videoSettings, ...pending.prev } } : cur));
+    setPendingShort(null);
+  }
+
+  // Generate video's own button: a plain take, or the Short prepared by prepareShortRender.
+  async function generateFromPanel() {
+    const current = storyRef.current || story;
+    if (!current) return;
+    const vs = current.videoSettings;
+    const range = renderRange(vs, current.segments.length);
+    const short =
+      pendingShort && range.from === pendingShort.from && range.to === pendingShort.to && vs.aspectRatio === SHORT_ASPECT_RATIO
+        ? pendingShort
+        : null;
+    const ok = await runVideo({}, short ? { extra: { short: { title: short.title, from: short.from, to: short.to } } } : {});
+    if (ok && short) endShortRender(short);
   }
 
   // Re-renders some segments of a finished take (and the ones continuing from them); the others are reused from it.
@@ -3169,6 +3185,8 @@ The file stays in ComfyUI output: ${run.video.subfolder}\${run.video.filename}` 
           ultraFast: true,
           onlyFrom: range.from,
           onlyFirst: range.to,
+          // The picture's shape, like the take it checks.
+          aspectRatio: undefined,
           // A quick check only: no auto-play, whatever the story's ticks say.
           autoPlay: false,
           autoPlayPip: false,
@@ -3248,6 +3266,8 @@ The file stays in ComfyUI output: ${run.video.subfolder}\${run.video.filename}` 
       ...(base?.engine ? { engine: base.engine } : {}),
       devMode: options.quality === "ultra" ? true : (base?.devMode ?? current.videoSettings.devMode),
       ultraFast: options.quality === "ultra" ? true : Boolean(base?.ultraFast),
+      // The take's own shape (else the picture's), whatever Generate video's shape is set to now.
+      aspectRatio: base?.aspectRatio,
     };
     const segmentId = current.segments[number - 1]?.id;
     const ok = await runVideo(overrides);
@@ -4609,8 +4629,7 @@ ${text}`)) return;
             busy={busy === "shorts"}
             onRun={() => void runShortsCheck()}
             onUseGist={(gist) => patchStory({ gist })}
-            onGenerate={(c, take) => void generatePortraitShort(c, take)}
-            generating={busy === "video"}
+            onGenerate={(c) => prepareShortRender(c)}
             onClose={() => setShortsOpen(false)}
           />
         )}
@@ -6663,7 +6682,7 @@ ${text}`)) return;
 
                   {/* Side by side only when both halves have room (narrow windows stack them). */}
                   <div className={`mb-6 grid gap-5 ${videoFormOpen ? "xl:grid-cols-[minmax(0,1fr)_minmax(0,1fr)]" : ""}`}>
-                    <div className={`rounded-2xl border border-line bg-card ${videoFormOpen ? "space-y-4 p-4" : "px-4 py-2.5"}`}>
+                    <div id="generate-video" className={`scroll-mt-24 rounded-2xl border border-line bg-card ${videoFormOpen ? "space-y-4 p-4" : "px-4 py-2.5"}`}>
                       <button
                         type="button"
                         onClick={() => setVideoFormOpen((open) => !open)}
@@ -6681,6 +6700,8 @@ ${text}`)) return;
                                 engineInfo(settings.engine).short,
                                 ultra ? "ULTRA FAST" : devPlus && devTwoPass ? `DEV-PLUS ${upscaleLabel(settings.devUpscale)}` : devTwoPass ? `DEV ${upscaleLabel(settings.devUpscale)}` : devPlus ? "DEV+" : settings.devMode ? (devTwoPass ? "DEV 2nd pass" : "DEV") : twoPass ? `FULL 2P ${twoPass}` : "FULL",
                                 only ? `segments ${range.from}-${range.to} of ${story.segments.length}` : `${story.segments.length} segments`,
+                                settings.aspectRatio && (fastEngine || v2) ? settings.aspectRatio.split(" ")[0] : "",
+                                pendingShort ? `Short: ${pendingShort.title}` : "",
                                 `seed ${settings.seed}`,
                                 running ? "a video is running" : "",
                               ]
@@ -6692,6 +6713,22 @@ ${text}`)) return;
                       </button>
                       {videoFormOpen && (
                       <>
+                      {pendingShort && (
+                        <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-sky-400/50 bg-sky-400/10 px-3 py-2 text-sm text-sky-200">
+                          <p>
+                            Short <b>{pendingShort.title}</b>: segments {pendingShort.from === pendingShort.to ? pendingShort.from : `${pendingShort.from}–${pendingShort.to}`} in
+                            portrait 9:16. Pick the workflow and quality below, then Generate video. After it is queued, the range and shape go
+                            back to what they were; the Shorts panel lists it with <b>Make Short</b>.
+                          </p>
+                          <button
+                            type="button"
+                            onClick={() => endShortRender(pendingShort)}
+                            className="rounded-full border border-current px-3 py-1 text-xs"
+                          >
+                            Back to the full story
+                          </button>
+                        </div>
+                      )}
                       <div className="flex flex-wrap items-center gap-3">
                         {image ? (
                           // eslint-disable-next-line @next/next/no-img-element
@@ -6933,6 +6970,26 @@ ${text}`)) return;
                             onCommit={(range) => updateVideoSettings({ onlyFrom: range.from, onlyFirst: range.to })}
                           />
                         </label>
+                        <label
+                          className="flex flex-col gap-1"
+                          title="The video's shape. The pictures are references, not first frames, so H3 frames each shot anew for it: Portrait 9:16 for Shorts / Reels. Takes keep their own shape for Sharp and re-renders."
+                        >
+                          Video shape
+                          <select
+                            value={fastEngine || v2 ? settings.aspectRatio || "" : ""}
+                            disabled={!(fastEngine || v2)}
+                            onChange={(event) => updateVideoSettings({ aspectRatio: event.target.value || undefined })}
+                            className={`max-w-52 rounded-md border bg-background px-2 py-1 text-foreground disabled:opacity-50 ${
+                              settings.aspectRatio && (fastEngine || v2) ? "border-sky-400/60" : "border-line"
+                            }`}
+                          >
+                            <option value="">
+                              Picture&apos;s ({(image?.grid?.panelAspectRatio || image?.aspectRatio || "16:9").split(" ")[0]})
+                            </option>
+                            <option value="16:9 (Widescreen)">Landscape 16:9</option>
+                            <option value="9:16 (Portrait Widescreen)">Portrait 9:16 (Shorts)</option>
+                          </select>
+                        </label>
                         <label className="flex flex-col gap-1">
                           Seed
                           <input
@@ -7133,7 +7190,7 @@ ${text}`)) return;
                           onClick={() => {
                             // A new take: the one floating from before closes.
                             closePictureInPicture();
-                            void runVideo();
+                            void generateFromPanel();
                           }}
                           disabled={busy !== null || !image || story.segments.length === 0 || gridLongTake}
                           className="rounded-full bg-accent px-6 py-2.5 text-sm font-semibold text-accent-ink disabled:opacity-50"

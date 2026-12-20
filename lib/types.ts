@@ -247,6 +247,9 @@ export type VideoSettings = {
   sampler?: string;
   // First-pass scheduler (BasicScheduler) to try instead of the workflow's own; unset = the workflow's.
   scheduler?: string;
+  // The video's shape (ref2va workflows): one of IMAGE_ASPECT_RATIOS, e.g. "9:16 (Portrait Widescreen)" for Shorts;
+  // unset = the reference picture's (a storyboard's panel shape). The pictures are references, not first frames.
+  aspectRatio?: string;
   // Test mode: render only segments onlyFrom..onlyFirst (1-based; onlyFirst 0 = all, onlyFrom 0 = from the first).
   onlyFirst: number;
   onlyFrom: number;

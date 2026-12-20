@@ -78,16 +78,14 @@ export function ShortsPanel({
   onRun,
   onUseGist,
   onGenerate,
-  generating,
   onClose,
 }: {
   story: Story;
   busy: boolean;
   onRun: () => void;
   onUseGist: (gist: string) => void;
-  // Generate 9:16: render the Short's segments anew on a portrait canvas (with the settings of the take picked below).
-  onGenerate?: (c: ShortsCandidate, take: VideoRun | undefined) => void;
-  generating?: boolean;
+  // Generate 9:16: sets the Video step's Generate video to the Short's segments on a portrait 9:16 canvas and opens it.
+  onGenerate?: (c: ShortsCandidate) => void;
   onClose: () => void;
 }) {
   const check = story.shortsCheck;
@@ -187,9 +185,8 @@ export function ShortsPanel({
                             {canGenerate && (
                               <button
                                 type="button"
-                                onClick={() => onGenerate?.(c, cutter.take)}
-                                disabled={generating}
-                                title="Render these segments again on a portrait 9:16 canvas (a new H3 render, framed for mobile), with the settings of the take picked below"
+                                onClick={() => onGenerate?.(c)}
+                                title="Render these segments anew on a portrait 9:16 canvas (a new H3 render, framed for mobile): opens Generate video set to them, where you pick workflow and quality"
                                 className="rounded-full border border-sky-400/50 px-3 py-0.5 whitespace-nowrap text-sky-300 disabled:opacity-50"
                               >
                                 Generate 9:16
