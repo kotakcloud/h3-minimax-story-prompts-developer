@@ -371,6 +371,8 @@ export type VideoRun = {
   release?: { dev?: boolean; prod?: boolean };
   // Queued with "Finish in 720p when done": the 720p DEV finish starts by itself once the take is done.
   autoFinish?: "720p" | "1080p-vsr";
+  // Rendered from the Shorts panel (Generate 9:16): this Short's segments again on a portrait 9:16 canvas.
+  short?: { title: string; from: number; to: number };
 };
 
 export type VideoFinish = {

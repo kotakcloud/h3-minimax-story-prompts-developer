@@ -525,6 +525,49 @@ export function otherOrientationRun(
   return { source, overrides, aspectRatio, samePrompts: Boolean(revision) };
 }
 
+export const SHORT_ASPECT_RATIO = "9:16 (Portrait Widescreen)";
+
+// A Short (segments from..to, 1-based) rendered anew on a portrait 9:16 canvas (Shorts panel · Generate 9:16): the
+// story's current prompts and picture (the Shorts check numbered those segments), with the settings of `take`
+// (workflow, DEV/FULL, Sharp 2nd pass, seed, sampler, scheduler, LoRAs) or, without a take, the story's own video
+// settings. Only that range renders; nothing from another story; no per-segment seeds or first-pass reuse (a new canvas
+// is a new roll). The pictures stay references, so H3 frames each shot anew for portrait.
+export function portraitShortOverrides(current: Story, take: VideoRun | undefined, from: number, to: number): Partial<Story["videoSettings"]> {
+  const engine = take?.engine ?? current.videoSettings.engine;
+  if (!isFastOrV2(engine)) throw new Error("Generate 9:16 needs a ref2va workflow (Veda Turbo, Sage SLA or Story V2), not the long take.");
+  if (!Number.isInteger(from) || !Number.isInteger(to) || from < 1 || to < from || to > current.segments.length) {
+    throw new Error(`Segments ${from}-${to} are not in this story (it has ${current.segments.length}).`);
+  }
+  const v2 = engine === "story-v2";
+  const fromTake: Partial<Story["videoSettings"]> = take
+    ? {
+        engine: take.engine,
+        devMode: take.devMode,
+        ultraFast: Boolean(take.ultraFast),
+        devPlus: Boolean(take.devPlus),
+        devTwoPass: Boolean(take.devTwoPass),
+        devUpscale: devUpscale(take.devUpscale),
+        twoPass: take.twoPass || "",
+        seed: take.seed,
+        sampler: take.sampler,
+        scheduler: take.scheduler,
+        loras: (take.loras || []).map((lora) => ({ ...lora, enabled: true })),
+        ...(v2 && take.megapixels && take.steps
+          ? { v2Megapixels: take.megapixels, v2DevMegapixels: take.megapixels, v2Steps: take.steps, v2DevSteps: take.steps }
+          : {}),
+      }
+    : {};
+  return {
+    ...fromTake,
+    onlyFrom: from > 1 ? from : 0,
+    onlyFirst: to,
+    continueInto: undefined,
+    startFrom: undefined,
+    seedsFromTake: undefined,
+    firstPassFromTake: undefined,
+  };
+}
+
 // The time from which a run's segment files count as its own. A kept take has a folder of its own, so its clips count
 // from when the run was made: runningSince is only set by the first reading that sees the run running, which is late
 // when the story page was closed at the start, and the clips written before it would be missed. Other runs count from

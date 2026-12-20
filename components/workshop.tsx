@@ -54,6 +54,8 @@ import {
   latestFullTake,
   latestWholeTake,
   otherOrientationRun,
+  portraitShortOverrides,
+  SHORT_ASPECT_RATIO,
   planRerender,
   planResume,
   planVideo,
@@ -98,6 +100,7 @@ import type {
   StorySummary,
   Project,
   ProductionFiles,
+  ShortsCandidate,
   VideoRun,
   VoiceSample,
 } from "@/lib/types";
@@ -1904,7 +1907,7 @@ The file stays in ComfyUI output: ${run.video.subfolder}\${run.video.filename}` 
   // options.aspectRatio: a video shape other than the picture's.
   async function runVideo(
     overrides: Partial<Story["videoSettings"]> = {},
-    options: { source?: Story; aspectRatio?: string } = {},
+    options: { source?: Story; aspectRatio?: string; extra?: Partial<VideoRun>; stay?: boolean } = {},
   ): Promise<boolean> {
     const current = options.source || storyRef.current || story;
     if (!current) return false;
@@ -1928,11 +1931,11 @@ The file stays in ComfyUI output: ${run.video.subfolder}\${run.video.filename}` 
       });
       const data = await response.json();
       if (!response.ok) throw new Error(data.error || "Could not start the video.");
-      const run = videoRunRecord(plan, current, data);
+      const run: VideoRun = { ...videoRunRecord(plan, current, data), ...options.extra };
       // The tick under Generate video goes to the new video (its own tick on its card from now on).
       if (readHibernateTick(current.id)) tickRunHibernate(run.id, true);
       const latest = storyRef.current || current;
-      const next: Story = { ...latest, videos: [run, ...latest.videos], step: "video" };
+      const next: Story = { ...latest, videos: [run, ...latest.videos], step: options.stay ? latest.step : "video" };
       skipSave.current = true;
       setStory(await persist(next));
       // The queue ticker in the top bar shows it now instead of on its next refresh.
@@ -1968,6 +1971,39 @@ The file stays in ComfyUI output: ${run.video.subfolder}\${run.video.filename}` 
     )
       return;
     await runVideo(plan.overrides, { source: plan.source, aspectRatio: plan.aspectRatio });
+  }
+
+  // Shorts panel · Generate 9:16: the Short's segments rendered anew on a portrait canvas, with the settings of the take
+  // picked there (else the story's own). The run is marked as that Short, so the panel can turn it into the Short file.
+  async function generatePortraitShort(c: ShortsCandidate, take: VideoRun | undefined) {
+    const current = storyRef.current || story;
+    if (!current) return;
+    let overrides: Partial<Story["videoSettings"]>;
+    try {
+      overrides = portraitShortOverrides(current, take, c.from, c.to);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Could not plan the Short.");
+      return;
+    }
+    const seconds = current.segments.slice(c.from - 1, c.to).reduce((sum, segment) => sum + segment.duration, 0);
+    const takeSeconds = take?.durations?.reduce((sum, value) => sum + value, 0) || 0;
+    const takeMinutes =
+      take?.finishedAt && (take.runningSince || take.createdAt)
+        ? (Date.parse(take.finishedAt) - Date.parse(take.runningSince || take.createdAt)) / 60000
+        : 0;
+    const estimate = takeMinutes > 0 && takeSeconds > 0 ? Math.max(1, Math.round((takeMinutes * seconds) / takeSeconds)) : 0;
+    const segments = c.from === c.to ? `segment ${c.from}` : `segments ${c.from}–${c.to}`;
+    if (
+      !window.confirm(
+        `Generate "${c.title}" again in portrait 9:16?\n\nRenders ${segments} (${seconds} s) on a 9:16 canvas with the current prompts and ${
+          take ? `the settings of the take picked under "Cut the Shorts" (${takeQuality(take)}, seed ${take.seed})` : "this story's video settings"
+        }. The pictures stay references, so H3 frames each shot anew for portrait: a new roll, so check it like any take.${
+          estimate ? `\n\nAbout ${estimate} min (that take's speed).` : ""
+        }\n\nWhen it is done, use "Make Short" in this panel for the 1080×1920 file.`,
+      )
+    )
+      return;
+    await runVideo(overrides, { aspectRatio: SHORT_ASPECT_RATIO, extra: { short: { title: c.title, from: c.from, to: c.to } }, stay: true });
   }
 
   // Re-renders some segments of a finished take (and the ones continuing from them); the others are reused from it.
@@ -4573,6 +4609,8 @@ ${text}`)) return;
             busy={busy === "shorts"}
             onRun={() => void runShortsCheck()}
             onUseGist={(gist) => patchStory({ gist })}
+            onGenerate={(c, take) => void generatePortraitShort(c, take)}
+            generating={busy === "video"}
             onClose={() => setShortsOpen(false)}
           />
         )}
@@ -7369,7 +7407,7 @@ ${text}`)) return;
                                   ) : (
                                     `${run.segmentCount} segments`
                                   )}
-                                  {rangeLabel(run) ? ` · test: ${rangeLabel(run)}` : ""}
+                                  {run.short ? ` · Short 9:16: ${run.short.title}` : rangeLabel(run) ? ` · test: ${rangeLabel(run)}` : ""}
                                   {revisionIndex > 0 && (
                                     <>
                                       {" · "}

@@ -544,6 +544,14 @@ YouTube monetisation needs 10 M Shorts views in 90 days (20 M for new channels f
   (1920×1080) only when you pick it. Whole segments (cut on the take's real segment boundaries), 0.25 s fade in, 0.4 s
   fade out, loudness −14 LUFS. The cuts are listed with a player and **Download**; files in `data/shorts/<story id>/`.
   Subtitles and an end card are not added: do that in your editor before posting.
+- **Generate 9:16** (next to Cut on each candidate): renders that Short's segments **anew on a portrait 9:16 canvas**
+  (a real H3 render framed for mobile, not a crop), with the current prompts and the settings of the take picked under
+  Cut the Shorts (workflow, DEV/FULL, Sharp 2nd pass, seed, sampler, LoRAs; without a take, the story's own settings).
+  The confirm shows a time estimate from that take's speed (Sharp 1.5x ≈ 16 min for 18 s). The run is a test-range take
+  marked `short {title, from, to}` (card label "Short 9:16: …"); the panel lists it under **Shorts generated in 9:16**,
+  and once done **Make Short** turns it into the 1080×1920 file (fades, loudness) in the Cuts list. A new canvas is a
+  new roll: watch it on the Video step for duplicates. `POST /api/shorts/cut` also accepts such a range take
+  (from/to = story segment numbers inside the take's range).
 - MCP: `h3_run_step` step `analyze` returns `shortsWarning` when the estimate is under 2; step `shorts` runs and saves
   the check; `h3_cut_short {id, from, to, runId?, mode?}` cuts one (default portrait). API: `POST /api/shorts`
   `{text, source, unit, model}` (body from `lib/shorts.ts` `shortsInput`); `POST /api/shorts/cut`

@@ -7,7 +7,7 @@ import { localOutputFile } from "./comfyui";
 import { fetchVideo } from "./join";
 import { segmentBounds } from "./segment-clips";
 import { shortTakes, takeIsLandscape, type ShortCut, type ShortCutMode } from "./shorts";
-import type { Story } from "./types";
+import type { Story, VideoRun } from "./types";
 
 // Cuts a Short (whole segments `from`..`to`, 1-based) out of a take: portrait 1080x1920 by default (also from a
 // landscape take; landscape 1920x1080 only when the owner picks it), a short fade in/out,
@@ -58,11 +58,21 @@ function videoFilter(landscapeSource: boolean, mode: ShortCutMode, seconds: numb
   return blurFit(1080, 1920, fades);
 }
 
+// A finished take of some of the story's segments only (nothing from another story).
+function rangeTake(story: Story, runId: string): VideoRun | undefined {
+  return story.videos.find(
+    (r) => r.id === runId && r.status === "done" && Boolean(r.video) && !r.startedFrom && !r.continuedInto && (r.durations?.length ?? 0) === r.segmentCount,
+  );
+}
+
 export async function cutShort(story: Story, runId: string, from: number, to: number, mode: ShortCutMode): Promise<ShortCut> {
-  const take = shortTakes(story).find((r) => r.id === runId);
+  // A take of the whole story, or a take of just some segments (a test range, e.g. a Short rendered again in 9:16) that
+  // holds from..to. from/to are the story's segment numbers; `first` maps them into the take.
+  const take = shortTakes(story).find((r) => r.id === runId) ?? rangeTake(story, runId);
   if (!take || !take.video || !take.durations) throw new Error("Pick a finished take of the whole story to cut from.");
-  if (!Number.isInteger(from) || !Number.isInteger(to) || from < 1 || to < from || to > take.durations.length) {
-    throw new Error(`Segments ${from}-${to} are not in that take (it has ${take.durations.length}).`);
+  const first = take.firstSegment || 1;
+  if (!Number.isInteger(from) || !Number.isInteger(to) || from < first || to < from || to > first + take.durations.length - 1) {
+    throw new Error(`Segments ${from}-${to} are not in that take (it has ${first === 1 ? take.durations.length : `${first}–${first + take.durations.length - 1}`}).`);
   }
   let source = await localOutputFile(take.video);
   const dir = shortsDir(story.id);
@@ -73,8 +83,8 @@ export async function cutShort(story: Story, runId: string, from: number, to: nu
     await rename(`${source}.part`, source);
   }
   const bounds = await segmentBounds(story.id, runId, take.video, take.durations);
-  const start = bounds[from - 1];
-  const seconds = Math.max(0.5, bounds[to] - start);
+  const start = bounds[from - first];
+  const seconds = Math.max(0.5, bounds[to - first + 1] - start);
   const landscape = takeIsLandscape(take);
   // A portrait take needs no crop: "crop" and "blur" give the same portrait Short.
   const usedMode: ShortCutMode = !landscape && mode === "blur" ? "crop" : mode;

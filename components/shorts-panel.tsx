@@ -13,7 +13,7 @@ import {
   type ShortCutMode,
   type ShortsSignal,
 } from "@/lib/shorts";
-import type { ShortsCandidate, Story } from "@/lib/types";
+import type { ShortsCandidate, Story, VideoRun } from "@/lib/types";
 
 import { takeQuality } from "@/lib/types";
 const LEVEL_STYLE: Record<ShortsSignal["level"], string> = {
@@ -77,12 +77,17 @@ export function ShortsPanel({
   busy,
   onRun,
   onUseGist,
+  onGenerate,
+  generating,
   onClose,
 }: {
   story: Story;
   busy: boolean;
   onRun: () => void;
   onUseGist: (gist: string) => void;
+  // Generate 9:16: render the Short's segments anew on a portrait canvas (with the settings of the take picked below).
+  onGenerate?: (c: ShortsCandidate, take: VideoRun | undefined) => void;
+  generating?: boolean;
   onClose: () => void;
 }) {
   const check = story.shortsCheck;
@@ -90,6 +95,7 @@ export function ShortsPanel({
   const signal = shortsSignal(story);
   const cutter = useShortCutter(story);
   const canCut = check?.source === "segments" && cutter.takes.length > 0;
+  const canGenerate = check?.source === "segments" && Boolean(onGenerate);
   return (
     <section className="mb-6 rounded-2xl border border-line bg-card p-5">
       <div className="mb-3 flex flex-wrap items-start justify-between gap-3">
@@ -145,7 +151,7 @@ export function ShortsPanel({
                   <th className="py-1 pr-2">Hook → payoff</th>
                   <th className="py-1 pr-2">Alone · loop</th>
                   <th className="py-1">Why / fix</th>
-                  {canCut && <th className="py-1 pl-2">Cut</th>}
+                  {(canCut || canGenerate) && <th className="py-1 pl-2">{canCut && canGenerate ? "Cut · 9:16" : canCut ? "Cut" : "9:16"}</th>}
                 </tr>
               </thead>
               <tbody>
@@ -164,16 +170,32 @@ export function ShortsPanel({
                       <td className="py-1.5 pr-2">{c.hook}{c.payoff ? <span className="text-muted"> → {c.payoff}</span> : null}</td>
                       <td className="py-1.5 pr-2 whitespace-nowrap">{c.standalone ? "✓" : "✗"} · {c.loop ? "✓" : "–"}</td>
                       <td className="py-1.5">{c.why}{c.fix ? <span className="block text-amber-300">Fix: {c.fix}</span> : null}</td>
-                      {canCut && (
+                      {(canCut || canGenerate) && (
                         <td className="py-1.5 pl-2">
-                          <button
-                            type="button"
-                            onClick={() => void cutter.cut([c])}
-                            disabled={cutter.busy !== ""}
-                            className="rounded-full border border-line px-3 py-0.5 whitespace-nowrap disabled:opacity-50"
-                          >
-                            {cutter.busy === `${c.from}-${c.to}` ? "Cutting…" : "Cut"}
-                          </button>
+                          <div className="flex flex-col items-start gap-1">
+                            {canCut && (
+                              <button
+                                type="button"
+                                onClick={() => void cutter.cut([c])}
+                                disabled={cutter.busy !== ""}
+                                title="Cut this Short out of the take picked below (no new render)"
+                                className="rounded-full border border-line px-3 py-0.5 whitespace-nowrap disabled:opacity-50"
+                              >
+                                {cutter.busy === `${c.from}-${c.to}` ? "Cutting…" : "Cut"}
+                              </button>
+                            )}
+                            {canGenerate && (
+                              <button
+                                type="button"
+                                onClick={() => onGenerate?.(c, cutter.take)}
+                                disabled={generating}
+                                title="Render these segments again on a portrait 9:16 canvas (a new H3 render, framed for mobile), with the settings of the take picked below"
+                                className="rounded-full border border-sky-400/50 px-3 py-0.5 whitespace-nowrap text-sky-300 disabled:opacity-50"
+                              >
+                                Generate 9:16
+                              </button>
+                            )}
+                          </div>
                         </td>
                       )}
                     </tr>
@@ -182,6 +204,7 @@ export function ShortsPanel({
               </tbody>
             </table>
           </div>
+          {check.source === "segments" && <PortraitShorts story={story} cutter={cutter} />}
           {check.source === "segments" && <ShortCutter story={story} cutter={cutter} candidates={check.candidates} />}
           {check.issues.length > 0 && (
             <div>
@@ -265,19 +288,79 @@ function useShortCutter(story: Story) {
     setBusy("");
     setReload((n) => n + 1);
   };
-  return { takes, take, setRunId, mode, setMode, cuts, busy, error, cut };
+  // A Short rendered anew in 9:16 (Generate 9:16): its whole take becomes the Short file (fades, loudness, 1080x1920).
+  const cutRun = async (run: VideoRun) => {
+    if (!run.short) return;
+    setError("");
+    setBusy(`run-${run.id}`);
+    try {
+      const response = await fetch("/api/shorts/cut", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ storyId: story.id, runId: run.id, from: run.short.from, to: run.short.to, mode: "crop" }),
+      });
+      const data = await response.json();
+      if (!response.ok) throw new Error(data.error || "Could not make the Short.");
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Could not make the Short.");
+    }
+    setBusy("");
+    setReload((n) => n + 1);
+  };
+  return { takes, take, setRunId, mode, setMode, cuts, busy, error, cut, cutRun };
+}
+
+// Shorts rendered anew in 9:16 from this panel: status, and "Make Short" once done.
+function PortraitShorts({ story, cutter }: { story: Story; cutter: ReturnType<typeof useShortCutter> }) {
+  const runs = story.videos.filter((run) => run.short && !run.archived);
+  if (runs.length === 0) return null;
+  return (
+    <div className="rounded-xl border border-sky-400/40 p-3">
+      <p className="text-xs uppercase tracking-wider text-muted">Shorts generated in 9:16</p>
+      <ul className="mt-2 space-y-1.5 text-xs">
+        {runs.map((run) => {
+          const short = run.short!;
+          const made = cutter.cuts.some((c) => c.runId === run.id);
+          const label = run.status === "done" ? "done" : run.status === "running" ? `rendering ${run.segmentsDone}/${run.segmentCount}` : run.status;
+          return (
+            <li key={run.id} className="flex flex-wrap items-center gap-2">
+              <span className="text-foreground">{short.title}</span>
+              <span className="text-muted">
+                segments {short.from === short.to ? short.from : `${short.from}–${short.to}`} · {takeQuality(run)}
+                {run.width && run.height ? ` · ${run.width}×${run.height}` : ""} · {new Date(run.createdAt).toLocaleString()}
+              </span>
+              <span className={run.status === "done" ? "text-emerald-300" : run.status === "error" || run.status === "cancelled" ? "text-red-300" : "text-amber-300"}>{label}</span>
+              {run.status === "done" && (
+                <button
+                  type="button"
+                  onClick={() => void cutter.cutRun(run)}
+                  disabled={cutter.busy !== ""}
+                  title="The 1080×1920 Short file from this render: fade in/out, loudness −14 LUFS (listed under Cut the Shorts)"
+                  className="rounded-full border border-line px-3 py-0.5 disabled:opacity-50"
+                >
+                  {cutter.busy === `run-${run.id}` ? "Making…" : made ? "Make Short again" : "Make Short"}
+                </button>
+              )}
+            </li>
+          );
+        })}
+      </ul>
+      <p className="mt-1 text-[11px] text-muted">Watch each one on the Video step first: a new render can bring new mistakes (duplicates, wrong faces).</p>
+    </div>
+  );
 }
 
 function ShortCutter({ story, cutter, candidates }: { story: Story; cutter: ReturnType<typeof useShortCutter>; candidates: ShortsCandidate[] }) {
   const worthy = candidates.filter((c) => c.score >= SHORTS_WORTHY_SCORE && !c.overlaps);
-  if (cutter.takes.length === 0) {
-    return <p className="text-xs text-muted">Render the whole story once (a finished take with all its segments) to cut these Shorts here.</p>;
+  if (cutter.takes.length === 0 && cutter.cuts.length === 0) {
+    return <p className="text-xs text-muted">Render the whole story once (a finished take with all its segments) to cut these Shorts here, or use Generate 9:16.</p>;
   }
   const fileUrl = (name: string) => `/api/shorts/file?storyId=${encodeURIComponent(story.id)}&name=${encodeURIComponent(name)}`;
   const landscapeTake = cutter.take ? takeIsLandscape(cutter.take) : false;
   return (
     <div className="rounded-xl border border-line p-3">
       <p className="text-xs uppercase tracking-wider text-muted">Cut the Shorts</p>
+      {cutter.takes.length > 0 && (<>
       <div className="mt-2 flex flex-wrap items-center gap-2 text-xs">
         <label className="flex items-center gap-1">
           From take
@@ -314,7 +397,7 @@ function ShortCutter({ story, cutter, candidates }: { story: Story; cutter: Retu
           disabled={cutter.busy !== "" || worthy.length === 0}
           className="rounded-full bg-foreground px-4 py-1 font-medium text-background disabled:opacity-50"
         >
-          {cutter.busy ? `Cutting ${cutter.busy}…` : `Cut all Shorts-worthy (${worthy.length})`}
+          {cutter.busy && !cutter.busy.startsWith("run-") ? `Cutting ${cutter.busy}…` : `Cut all Shorts-worthy (${worthy.length})`}
         </button>
       </div>
       <p className="mt-1 text-[11px] text-muted">
@@ -322,6 +405,7 @@ function ShortCutter({ story, cutter, candidates }: { story: Story; cutter: Retu
         subtitles and the end card in your editor before posting.
         {landscapeTake && cutter.mode === "crop" ? " Centre crop: check nobody important is cut at the side edges." : ""}
       </p>
+      </>)}
       {cutter.error && <p className="mt-1 text-xs text-red-300">{cutter.error}</p>}
       {cutter.cuts.length > 0 && (
         <div className="mt-3 flex flex-wrap gap-3">
