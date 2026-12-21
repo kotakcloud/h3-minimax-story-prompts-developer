@@ -69,6 +69,60 @@ export function closePictureInPicture() {
   if (typeof document !== "undefined" && document.pictureInPictureElement) void document.exitPictureInPicture().catch(() => {});
 }
 
+const ICON_BUTTON = "inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-xs";
+const TEXT_BUTTON = "rounded-full border border-line px-2.5 py-1 text-muted hover:text-foreground";
+// The shortest part that can be cut, in seconds.
+const MIN_CLIP_SECONDS = 0.2;
+
+// Saves a file the page made (a frame or a clip) through a temporary link.
+function saveFile(blob: Blob, name: string) {
+  const url = URL.createObjectURL(blob);
+  const link = document.createElement("a");
+  link.href = url;
+  link.download = name;
+  document.body.append(link);
+  link.click();
+  link.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
+
+// A file name from the video's own name (its ComfyUI file name, or the last part of its address).
+function baseName(src: string): string {
+  try {
+    const url = new URL(src, window.location.href);
+    const name = url.searchParams.get("filename") || decodeURIComponent(url.pathname.split("/").pop() || "");
+    if (!name || name === "file" || name === "view") return "video";
+    return name.replace(/\.[a-z0-9]+$/i, "").replace(/[^\w.-]+/g, "_").slice(0, 80) || "video";
+  } catch {
+    return "video";
+  }
+}
+
+// 1:02.35 style, for the clip marks.
+function timecode(seconds: number): string {
+  const minutes = Math.floor(seconds / 60);
+  return `${minutes}:${(seconds - minutes * 60).toFixed(2).padStart(5, "0")}`;
+}
+
+function CameraIcon() {
+  return (
+    <svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true" className="shrink-0" fill="none" stroke="currentColor" strokeWidth="2" strokeLinejoin="round">
+      <path d="M3.5 8h3.5l2-2.5h6l2 2.5h3.5v11.5h-17z" />
+      <circle cx="12" cy="13.5" r="3.5" />
+    </svg>
+  );
+}
+
+function ScissorsIcon() {
+  return (
+    <svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true" className="shrink-0" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round">
+      <circle cx="6" cy="6" r="2.5" />
+      <circle cx="6" cy="18" r="2.5" />
+      <path d="M20 4 8.4 15.6M14.5 14.5 20 20M8.4 8.4 12 12" />
+    </svg>
+  );
+}
+
 // The picture-in-picture icon: a window with a smaller window in its corner.
 function PictureInPictureIcon() {
   return (
@@ -320,6 +374,71 @@ export function VideoPlayer({
     }
   }
 
+  // The clip's start and end, in seconds. They belong to the video they were set on (src), so another video starts clean.
+  const [marks, setMarks] = useState<{ src?: string; start?: number; end?: number }>({});
+  const [clipOpen, setClipOpen] = useState(false);
+  const [cutting, setCutting] = useState(false);
+  const [clipError, setClipError] = useState("");
+  const source = typeof props.src === "string" ? props.src : undefined;
+  const start = marks.src === source ? marks.start : undefined;
+  const end = marks.src === source ? marks.end : undefined;
+  const clipLength = start !== undefined && end !== undefined ? end - start : null;
+  const canCut = clipLength !== null && clipLength >= MIN_CLIP_SECONDS;
+
+  function markClip(edge: "start" | "end") {
+    const element = video.current;
+    if (!element) return;
+    const at = element.currentTime;
+    setClipError("");
+    setMarks((current) => {
+      const same = current.src === source;
+      return {
+        src: source,
+        start: edge === "start" ? at : same ? current.start : undefined,
+        end: edge === "end" ? at : same ? current.end : undefined,
+      };
+    });
+  }
+
+  // The frame on screen now, at the video's own size, as a PNG.
+  function captureFrame() {
+    const element = video.current;
+    if (!element || !element.videoWidth) return;
+    const canvas = document.createElement("canvas");
+    canvas.width = element.videoWidth;
+    canvas.height = element.videoHeight;
+    canvas.getContext("2d")?.drawImage(element, 0, 0, canvas.width, canvas.height);
+    const name = `${baseName(element.currentSrc)}-frame-${element.currentTime.toFixed(2).replace(".", "_")}s.png`;
+    canvas.toBlob((blob) => {
+      if (blob) saveFile(blob, name);
+    }, "image/png");
+  }
+
+  // The part from the start mark to the end mark, cut on the server (re-encoded, so it starts on the frame marked).
+  async function downloadClip() {
+    const element = video.current;
+    if (!element || start === undefined || end === undefined || !canCut) return;
+    setCutting(true);
+    setClipError("");
+    try {
+      const response = await fetch("/api/video/clip", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ src: element.currentSrc, start, end }),
+      });
+      if (!response.ok) {
+        const data = (await response.json().catch(() => ({}))) as { error?: string };
+        throw new Error(data.error || `The clip could not be cut (${response.status}).`);
+      }
+      const name = `${baseName(element.currentSrc)}-clip-${start.toFixed(2).replace(".", "_")}-${end.toFixed(2).replace(".", "_")}s.mp4`;
+      saveFile(await response.blob(), name);
+    } catch (error) {
+      setClipError(error instanceof Error ? error.message : "The clip could not be cut.");
+    } finally {
+      setCutting(false);
+    }
+  }
+
   const pipTitle = floating
     ? "Back to page: close the floating window"
     : retry
@@ -380,26 +499,76 @@ export function VideoPlayer({
             </button>
           ))}
         </div>
-        {supported && (
+        <div className="flex items-center gap-1">
           <button
             type="button"
-            onClick={() => void toggle()}
-            aria-pressed={floating}
-            aria-label={pipTitle}
-            title={pipTitle}
-            className={`inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-xs ${
-              floating
-                ? "border-accent bg-accent text-black"
-                : waitingForClick
-                  ? "animate-pulse border-accent text-foreground"
-                  : "border-line text-muted hover:text-foreground"
-            }`}
+            onClick={captureFrame}
+            disabled={!length}
+            aria-label="Save this frame as a PNG image"
+            title="Save this frame as a PNG image"
+            className={`${ICON_BUTTON} border-line text-muted hover:text-foreground disabled:opacity-40`}
           >
-            <PictureInPictureIcon />
-            {!floating && (retry || waitingForClick) && <span>{retry ? "Click again" : "Click"}</span>}
+            <CameraIcon />
           </button>
-        )}
+          <button
+            type="button"
+            onClick={() => setClipOpen((open) => !open)}
+            aria-pressed={clipOpen}
+            aria-label="Cut a part of this video and download it"
+            title="Cut a part of this video and download it"
+            className={`${ICON_BUTTON} ${clipOpen ? "border-accent bg-accent text-black" : "border-line text-muted hover:text-foreground"}`}
+          >
+            <ScissorsIcon />
+          </button>
+          {supported && (
+            <button
+              type="button"
+              onClick={() => void toggle()}
+              aria-pressed={floating}
+              aria-label={pipTitle}
+              title={pipTitle}
+              className={`${ICON_BUTTON} ${
+                floating
+                  ? "border-accent bg-accent text-black"
+                  : waitingForClick
+                    ? "animate-pulse border-accent text-foreground"
+                    : "border-line text-muted hover:text-foreground"
+              }`}
+            >
+              <PictureInPictureIcon />
+              {!floating && (retry || waitingForClick) && <span>{retry ? "Click again" : "Click"}</span>}
+            </button>
+          )}
+        </div>
       </div>
+      {clipOpen && (
+        <div className="mt-1.5 flex flex-wrap items-center gap-2 rounded-lg border border-line bg-card p-2 text-xs">
+          <button type="button" onClick={() => markClip("start")} className={`${TEXT_BUTTON}`}>
+            Start at playhead
+          </button>
+          <span className="font-mono text-foreground">{start === undefined ? "–" : timecode(start)}</span>
+          <button type="button" onClick={() => markClip("end")} className={`${TEXT_BUTTON}`}>
+            End at playhead
+          </button>
+          <span className="font-mono text-foreground">{end === undefined ? "–" : timecode(end)}</span>
+          <span className="text-muted">
+            {clipLength === null
+              ? "Move the playhead, then set the start and the end."
+              : clipLength < MIN_CLIP_SECONDS
+                ? "The end must come after the start."
+                : `${clipLength.toFixed(2)} s`}
+          </span>
+          <button
+            type="button"
+            onClick={() => void downloadClip()}
+            disabled={!canCut || cutting}
+            className="ml-auto rounded-full border border-accent px-3 py-1 text-foreground disabled:opacity-40"
+          >
+            {cutting ? "Cutting…" : "Download clip"}
+          </button>
+          {clipError && <p className="w-full text-red-300">{clipError}</p>}
+        </div>
+      )}
       {readout && <div className="mt-1 text-xs text-muted">{readout(now, length)}</div>}
     </>
   );
