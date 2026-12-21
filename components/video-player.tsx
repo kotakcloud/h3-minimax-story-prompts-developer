@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef, useState, type ReactNode, type VideoHTMLAttributes } from "react";
+import { useCallback, useEffect, useRef, useState, type ReactNode, type Ref, type VideoHTMLAttributes } from "react";
 
 // Chrome and Brave: an always-on-top window of its own, which stays open while you switch browser tabs.
 type DocumentPip = {
@@ -69,6 +69,16 @@ export function closePictureInPicture() {
   if (typeof document !== "undefined" && document.pictureInPictureElement) void document.exitPictureInPicture().catch(() => {});
 }
 
+// The picture-in-picture icon: a window with a smaller window in its corner.
+function PictureInPictureIcon() {
+  return (
+    <svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true" className="shrink-0">
+      <rect x="2.5" y="4.5" width="19" height="15" rx="2.5" fill="none" stroke="currentColor" strokeWidth="2" />
+      <rect x="11" y="11" width="8" height="6" rx="1" fill="currentColor" />
+    </svg>
+  );
+}
+
 // A video with a Picture-in-picture button, so it keeps playing in a small floating window while you scroll, switch
 // tabs or use another app. Where the browser has document picture-in-picture (Chrome, Brave, Edge) a copy of the video
 // plays in that window and hands its position back when the window closes; otherwise, or when the browser refuses the
@@ -80,6 +90,7 @@ export function closePictureInPicture() {
 // key press anywhere on the page opens it.
 // layout: "single" when the player has the page's full width (its own size setting, 50% by default).
 export function VideoPlayer({
+  ref: forwardedRef,
   onFloat,
   autoStart,
   onAutoStarted,
@@ -90,6 +101,8 @@ export function VideoPlayer({
   onLoadedMetadata,
   ...props
 }: VideoHTMLAttributes<HTMLVideoElement> & {
+  // A parent that needs the element (to seek it, say) gets it here too.
+  ref?: Ref<HTMLVideoElement>;
   onFloat?: () => void;
   autoStart?: "play" | "pip";
   onAutoStarted?: () => void;
@@ -98,6 +111,14 @@ export function VideoPlayer({
   readout?: (time: number, length: number) => ReactNode;
 }) {
   const video = useRef<HTMLVideoElement>(null);
+  const setVideo = useCallback(
+    (element: HTMLVideoElement | null) => {
+      video.current = element;
+      if (typeof forwardedRef === "function") forwardedRef(element);
+      else if (forwardedRef) forwardedRef.current = element;
+    },
+    [forwardedRef],
+  );
   const [now, setNow] = useState(0);
   const [length, setLength] = useState(0);
   const [floating, setFloating] = useState(false);
@@ -299,10 +320,18 @@ export function VideoPlayer({
     }
   }
 
+  const pipTitle = floating
+    ? "Back to page: close the floating window"
+    : retry
+      ? "Click again to open picture in picture"
+      : waitingForClick
+        ? "Click anywhere on the page to open picture in picture"
+        : "Picture in picture: keep playing in a small floating window that stays on top";
+
   return (
     <>
       <video
-        ref={video}
+        ref={setVideo}
         controls
         {...props}
         onTimeUpdate={(event) => {
@@ -355,18 +384,19 @@ export function VideoPlayer({
           <button
             type="button"
             onClick={() => void toggle()}
-            title="Play in a small floating window that stays on top, also when you switch tabs"
-            className={`rounded-full border px-3 py-1 text-xs text-foreground ${
-              waitingForClick && !floating ? "animate-pulse border-accent" : "border-line"
+            aria-pressed={floating}
+            aria-label={pipTitle}
+            title={pipTitle}
+            className={`inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-xs ${
+              floating
+                ? "border-accent bg-accent text-black"
+                : waitingForClick
+                  ? "animate-pulse border-accent text-foreground"
+                  : "border-line text-muted hover:text-foreground"
             }`}
           >
-            {floating
-              ? "Back to page"
-              : retry
-                ? "Click again"
-                : waitingForClick
-                  ? "Click anywhere for picture in picture"
-                  : "Picture in picture"}
+            <PictureInPictureIcon />
+            {!floating && (retry || waitingForClick) && <span>{retry ? "Click again" : "Click"}</span>}
           </button>
         )}
       </div>

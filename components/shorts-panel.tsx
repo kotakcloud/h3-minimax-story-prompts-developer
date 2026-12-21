@@ -16,6 +16,7 @@ import {
 import type { ShortsCandidate, Story, VideoRun } from "@/lib/types";
 
 import { takeQuality } from "@/lib/types";
+import { VideoPlayer } from "@/components/video-player";
 const LEVEL_STYLE: Record<ShortsSignal["level"], string> = {
   none: "border-red-500/60 bg-red-500/15 text-red-300",
   one: "border-amber-400/60 bg-amber-400/15 text-amber-300",
@@ -408,9 +409,9 @@ function ShortCutter({ story, cutter, candidates }: { story: Story; cutter: Retu
         <div className="mt-3 flex flex-wrap gap-3">
           {cutter.cuts.map((c) => (
             <div key={c.name} className="w-40 text-[11px]">
-              <video
+              <VideoPlayer
                 src={fileUrl(c.name)}
-                controls
+                layout="split"
                 preload="metadata"
                 className={`${c.width > c.height ? "aspect-video" : "aspect-[9/16]"} w-40 rounded-lg border border-line bg-black object-contain`}
               />

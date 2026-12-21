@@ -2,6 +2,7 @@
 
 import { type ReactNode, useRef, useState } from "react";
 import type { BrandingClip } from "@/lib/publish";
+import { VideoPlayer } from "@/components/video-player";
 
 // Shared by Settings (the intro/outro boxes) and the publish panel under a video (a file for one publish only).
 
@@ -104,6 +105,8 @@ export function ClipPreview({ src, kind, portrait }: { src: string; kind?: Brand
     // eslint-disable-next-line @next/next/no-img-element
     <img src={src} alt="" className={`rounded-lg border border-line bg-black object-contain ${size}`} />
   ) : (
-    <video src={src} controls preload="metadata" className={`rounded-lg border border-line bg-black ${size}`} />
+    <div className={portrait ? "mx-auto w-fit max-w-full" : "w-full"}>
+      <VideoPlayer src={src} layout="split" preload="metadata" className={`rounded-lg border border-line bg-black ${size}`} />
+    </div>
   );
 }

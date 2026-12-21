@@ -2,6 +2,7 @@
 
 import { useEffect, useRef, useState } from "react";
 import { copyText, newId } from "@/lib/browser-safe";
+import { VideoPlayer } from "@/components/video-player";
 import { NARRATION_CHECKS, lineAt, narrationCheckLabel, type NarrationReviewNote } from "@/lib/narration-review";
 import { clock, segmentAt } from "@/lib/review";
 import type { VideoRun } from "@/lib/types";
@@ -138,10 +139,10 @@ export function NarrationReview({
     <div className="space-y-3">
       <div className="grid gap-4 lg:grid-cols-[minmax(0,1fr)_minmax(0,1fr)]">
         <div>
-          <video
+          <VideoPlayer
             key={mix.createdAt}
             ref={player}
-            controls
+            layout="split"
             preload="metadata"
             src={src}
             onTimeUpdate={(event) => setTime(event.currentTarget.currentTime)}

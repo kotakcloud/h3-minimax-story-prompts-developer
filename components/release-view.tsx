@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { useCallback, useEffect, useState } from "react";
 import type { ReleaseJoin, ReleaseRef, ReleaseSection } from "@/lib/types";
+import { VideoPlayer } from "@/components/video-player";
 
 type Clip = {
   storyId: string;
@@ -188,13 +189,15 @@ export function ReleaseView({ projectId, projectName }: { projectId: string; pro
                   Full {section.title.toLowerCase()} video · {clock(joined.duration)} · {joined.width}×{joined.height} · {joined.clips} clip
                   {joined.clips === 1 ? "" : "s"} · joined {new Date(joined.createdAt).toLocaleString()}
                 </p>
-                <video
-                  key={joined.createdAt}
-                  src={`/api/projects/${projectId}/release/file?section=${section.id}&v=${encodeURIComponent(joined.createdAt)}`}
-                  controls
-                  preload="metadata"
-                  className="w-full max-w-3xl rounded bg-black"
-                />
+                <div className="w-full max-w-3xl">
+                  <VideoPlayer
+                    key={joined.createdAt}
+                    src={`/api/projects/${projectId}/release/file?section=${section.id}&v=${encodeURIComponent(joined.createdAt)}`}
+                    layout="single"
+                    preload="metadata"
+                    className="w-full rounded bg-black"
+                  />
+                </div>
                 <a
                   href={`/api/projects/${projectId}/release/file?section=${section.id}`}
                   download={`${projectName}-${section.id}-release.mp4`}
@@ -210,7 +213,9 @@ export function ReleaseView({ projectId, projectName }: { projectId: string; pro
             <ol className="space-y-3">
               {clips.map((clip, index) => (
                 <li key={`${clip.storyId}:${clip.runId}`} className="flex flex-wrap items-start gap-3 rounded border border-line/60 p-3">
-                  <video src={viewSrc(clip.video)} controls preload="metadata" className="w-full max-w-md rounded bg-black" />
+                  <div className="w-full max-w-md">
+                    <VideoPlayer src={viewSrc(clip.video)} layout="split" preload="metadata" className="w-full rounded bg-black" />
+                  </div>
                   <div className="min-w-0 flex-1 space-y-2">
                     <div>
                       <p className="text-sm font-medium">

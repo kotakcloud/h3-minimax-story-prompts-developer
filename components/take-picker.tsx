@@ -3,6 +3,7 @@
 import { useEffect, useMemo, useState, type ReactNode } from "react";
 import { engineInfo } from "@/lib/engines";
 import type { Story, StorySummary, VideoRun } from "@/lib/types";
+import { VideoPlayer } from "@/components/video-player";
 
 import { takeQuality } from "@/lib/types";
 export type PickedTake = { story: Story; run: VideoRun & { video: NonNullable<VideoRun["video"]> } };
@@ -172,17 +173,19 @@ export function TakePicker({
                 </label>
                 {take && (
                   // Opens near the end, so the frame that would be used is in view.
-                  <video
-                    key={take.id}
-                    src={viewSrc(take.video)}
-                    controls
-                    preload="metadata"
-                    onLoadedMetadata={(event) => {
-                      const element = event.currentTarget;
-                      if (Number.isFinite(element.duration)) element.currentTime = Math.max(0, element.duration - 0.05);
-                    }}
-                    className="mb-3 max-h-64 w-full rounded-lg border border-line bg-black"
-                  />
+                  <div className="mb-3">
+                    <VideoPlayer
+                      key={take.id}
+                      src={viewSrc(take.video)}
+                      layout="split"
+                      preload="metadata"
+                      onLoadedMetadata={(event) => {
+                        const element = event.currentTarget;
+                        if (Number.isFinite(element.duration)) element.currentTime = Math.max(0, element.duration - 0.05);
+                      }}
+                      className="max-h-64 w-full rounded-lg border border-line bg-black"
+                    />
+                  </div>
                 )}
               </>
             )}

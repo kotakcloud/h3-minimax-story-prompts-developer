@@ -2,6 +2,7 @@
 
 import { useEffect, useRef, useState } from "react";
 import { copyText, newId } from "@/lib/browser-safe";
+import { VideoPlayer } from "@/components/video-player";
 import { REVIEW_CHECKS, checkLabel, clock, reviewReport, reviewTakes, segmentAt, takeName } from "@/lib/review";
 import type { ReviewNote, Story } from "@/lib/types";
 import { MentionInput } from "./mention-input";
@@ -126,11 +127,11 @@ export function VideoReview({ story, onChange }: { story: Story; onChange: (note
 
       <div className="grid gap-5 lg:grid-cols-[minmax(0,1fr)_minmax(0,1fr)]">
         <div>
-          <video
+          <VideoPlayer
             key={take.id}
             ref={player}
+            layout="split"
             src={viewSrc(take.video)}
-            controls
             preload="metadata"
             onTimeUpdate={(event) => setTime(event.currentTarget.currentTime)}
             onSeeked={(event) => setTime(event.currentTarget.currentTime)}

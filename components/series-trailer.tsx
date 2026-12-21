@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useState } from "react";
 import type { TrailerClip, TrailerStatus } from "@/lib/series-trailer";
+import { VideoPlayer } from "@/components/video-player";
 
 type TrailerData = { status: TrailerStatus; clips: TrailerClip[]; skipped: string[] };
 
@@ -96,13 +97,15 @@ export function SeriesTrailer({ projectId }: { projectId: string }) {
       {done && status?.message && <p className="mt-2 text-xs text-amber-300">{status.message}</p>}
 
       {done && (
-        <video
-          key={status?.at}
-          src={`/api/trailer/file?projectId=${encodeURIComponent(projectId)}&t=${encodeURIComponent(status?.at || "")}`}
-          controls
-          preload="metadata"
-          className="mt-3 max-h-[60vh] w-full rounded-xl border border-line bg-black object-contain"
-        />
+        <div className="mt-3">
+          <VideoPlayer
+            key={status?.at}
+            src={`/api/trailer/file?projectId=${encodeURIComponent(projectId)}&t=${encodeURIComponent(status?.at || "")}`}
+            layout="single"
+            preload="metadata"
+            className="max-h-[60vh] w-full rounded-xl border border-line bg-black object-contain"
+          />
+        </div>
       )}
 
       {clips.length > 0 && (

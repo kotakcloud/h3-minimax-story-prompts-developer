@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useCallback, useEffect, useState } from "react";
 import type { Production, ProductionChapter, StorySummary } from "@/lib/types";
 import { storyPath } from "@/lib/types";
+import { VideoPlayer } from "@/components/video-player";
 
 type Row = {
   n: number;
@@ -362,7 +363,9 @@ export function ProductionPanel({ projectId, projectName }: { projectId: string;
           <h2 className="text-sm font-medium uppercase tracking-wider text-muted">Joins</h2>
           {(production.joins || []).slice(0, 3).map((join) => (
             <div key={join.id} className="grid gap-3 rounded-2xl border border-line bg-card p-4 md:grid-cols-[2fr_1fr]">
-              <video src={viewUrl(join.bgm?.video || join.video)} controls preload="metadata" className="w-full rounded-lg" />
+              <div className="min-w-0">
+                <VideoPlayer src={viewUrl(join.bgm?.video || join.video)} layout="split" preload="metadata" className="w-full rounded-lg" />
+              </div>
               <div className="space-y-2 text-xs">
                 <p>
                   {join.id} · {clock(join.duration)} · {join.width}×{join.height} · {new Date(join.createdAt).toLocaleString()}
