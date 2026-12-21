@@ -260,6 +260,8 @@ export type VideoSettings = {
   startFrom?: { storyId: string; code: string; title: string; segments: number };
   // New videos play a sound when they are done (each run keeps its own tick, changeable while it runs).
   notifySound: boolean;
+  // Local vision-model check run on each take when it finishes (a model id from lib/vlm-models.ts); empty = off.
+  autoCheckModel?: string;
   // New videos start playing when they are done (on this story's page), or play in picture in picture.
   autoPlay: boolean;
   autoPlayPip: boolean;
@@ -287,6 +289,9 @@ export type VoiceSample = {
 };
 
 export type VideoRunStatus = "queued" | "running" | "done" | "error" | "cancelled";
+
+// One local-model check of a take: the model's answer about its frames (or why it failed).
+export type VideoCheck = { model: string; at: string; text: string; error?: string };
 
 export type VideoRun = {
   id: string;
@@ -345,6 +350,9 @@ export type VideoRun = {
   // The owner's own rating (1-5 stars) and note.
   rating?: number;
   note?: string;
+  // Local-model checks of this take (one per model), and whether the owner has reviewed it by hand.
+  checks?: VideoCheck[];
+  reviewed?: boolean;
   // Set when the card was expanded or collapsed by hand (otherwise rated = collapsed).
   collapsed?: boolean;
   status: VideoRunStatus;

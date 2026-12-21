@@ -118,6 +118,8 @@ import {
 } from "@/lib/types";
 
 import { DEV_UPSCALES, devUpscale, isFullTake, takeQuality, upscaleLabel } from "@/lib/types";
+import type { VideoCheck } from "@/lib/types";
+import { DEFAULT_VLM_MODEL, VLM_MODELS, vlmLabel } from "@/lib/vlm-models";
 import { castCheck } from "@/lib/project-cast";
 type Busy = "analyze" | "shorts" | "cast" | "imagePrompt" | "image" | "upload" | "translate" | "compare" | "breakdown" | "prompts" | "update" | "export" | "import" | "video" | "split" | "assemble" | null;
 
@@ -946,6 +948,9 @@ export function Workshop({
   const [comparePick, setComparePick] = useState<string[]>([]);
   const [compareAudio, setCompareAudio] = useState(0);
   const [videoSort, setVideoSort] = useState<"newest" | "rating">("newest");
+  // Post-render checks: the model picked on a take, and the takes being checked now (take id -> model).
+  const [checkModel, setCheckModel] = useState(DEFAULT_VLM_MODEL);
+  const [checking, setChecking] = useState<Record<string, string>>({});
   const persistTail = useRef(Promise.resolve());
   // The story as the server last sent it to this page; saves send only what differs from it.
   const baseRef = useRef<Story | null>(null);
@@ -1527,11 +1532,45 @@ export function Workshop({
   // The owner's rating (1-5, 0 = none) and note on a finished video, saved with the story.
   function rateVideo(
     runId: string,
-    patch: { rating?: number; note?: string; collapsed?: boolean; notifySound?: boolean; autoPlay?: boolean; autoPlayPip?: boolean; archived?: boolean },
+    patch: {
+      rating?: number;
+      note?: string;
+      collapsed?: boolean;
+      notifySound?: boolean;
+      autoPlay?: boolean;
+      autoPlayPip?: boolean;
+      archived?: boolean;
+      checks?: VideoCheck[];
+      reviewed?: boolean;
+    },
   ) {
     const current = storyRef.current;
     if (!current) return;
     patchStory({ videos: current.videos.map((item) => (item.id === runId ? { ...item, ...patch } : item)) });
+  }
+
+  // Runs the local-model check on a finished take and keeps its report with the take (one report per model).
+  async function runVideoCheck(run: VideoRun, model: string) {
+    setChecking((items) => ({ ...items, [run.id]: model }));
+    try {
+      const response = await request("/api/video/check", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ storyId, runId: run.id, model }),
+      });
+      const data = (await response.json().catch(() => ({}))) as { text?: string; at?: string; error?: string };
+      const report: VideoCheck = data.text
+        ? { model, at: data.at || new Date().toISOString(), text: data.text }
+        : { model, at: new Date().toISOString(), text: "", error: data.error || "The check failed." };
+      const current = storyRef.current?.videos.find((item) => item.id === run.id) || run;
+      rateVideo(run.id, { checks: [...(current.checks || []).filter((item) => item.model !== model), report] });
+    } finally {
+      setChecking((items) => {
+        const next = { ...items };
+        delete next[run.id];
+        return next;
+      });
+    }
   }
 
   // Archives a take (moves it to the Archived takes at the bottom of the list; nothing is deleted) or restores it.
@@ -2261,6 +2300,15 @@ The file stays in ComfyUI output: ${run.video.subfolder}\${run.video.filename}` 
           if (latest) patchStory({ videos: latest.videos.map((item) => (item.id === take.id ? { ...item, finish } : item)) });
         })
         .catch((error) => console.error("720p finish did not start", error));
+    }
+    // Post-render check: a take that just finished gets the story's chosen local-model check, once per model.
+    const autoModel = storyRef.current?.videoSettings.autoCheckModel;
+    if (autoModel) {
+      for (const run of ended) {
+        if (run && run.status === "done" && run.video && !(run.checks || []).some((item) => item.model === autoModel)) {
+          void runVideoCheck(run, autoModel);
+        }
+      }
     }
     // Auto-play: the newest finished video with the tick, on the Video step.
     const autoRun = ended.find((run) => run?.status === "done" && run.video && (run.autoPlay || run.autoPlayPip));
@@ -7223,6 +7271,30 @@ ${text}`)) return;
                         </label>
                         <label
                           className="flex items-center gap-2"
+                          title="When a take finishes, a local vision model reads four of its frames for visible faults. Its report shows under the take."
+                        >
+                          <input
+                            type="checkbox"
+                            checked={Boolean(settings.autoCheckModel)}
+                            onChange={(event) => updateVideoSettings({ autoCheckModel: event.target.checked ? DEFAULT_VLM_MODEL : "" })}
+                          />
+                          Check each finished take
+                        </label>
+                        {settings.autoCheckModel && (
+                          <select
+                            className="rounded border border-border bg-transparent px-2 py-1 text-xs"
+                            value={settings.autoCheckModel}
+                            onChange={(event) => updateVideoSettings({ autoCheckModel: event.target.value })}
+                          >
+                            {VLM_MODELS.map((model) => (
+                              <option key={model.id} value={model.id}>
+                                {model.label}
+                              </option>
+                            ))}
+                          </select>
+                        )}
+                        <label
+                          className="flex items-center gap-2"
                           title="Each take (Veda Turbo, Singularity Veda, Sage SLA, Story V2) renders into a folder of its own, so later you can re-render only some of its segments and reuse the rest (Re-render segments on the take). About 50 MB per DEV take, 110 MB per FULL take of ~75 s; deleting the take deletes its folder."
                         >
                           <input
@@ -7839,6 +7911,51 @@ ${text}`)) return;
                                   </div>
                                 )}
                                 {/* Changeable while it runs: what happens when it ends uses the ticks as they are then. */}
+                                {run.status === "done" && run.video && (
+                                  <div className="mt-2 rounded border border-border/60 p-2 text-xs text-foreground">
+                                    <div className="flex flex-wrap items-center gap-3">
+                                      <select
+                                        value={checkModel}
+                                        onChange={(event) => setCheckModel(event.target.value)}
+                                        className="rounded border border-border bg-transparent px-2 py-1"
+                                      >
+                                        {VLM_MODELS.map((model) => (
+                                          <option key={model.id} value={model.id}>
+                                            {model.label}
+                                          </option>
+                                        ))}
+                                      </select>
+                                      <button
+                                        type="button"
+                                        className="rounded border border-border px-2 py-1 hover:text-accent disabled:opacity-50"
+                                        disabled={Boolean(checking[run.id])}
+                                        onClick={() => void runVideoCheck(run, checkModel)}
+                                      >
+                                        {checking[run.id] ? `Checking with ${vlmLabel(checking[run.id])}…` : "Check now"}
+                                      </button>
+                                      <label className="flex items-center gap-2" title="Ticked by hand once you have looked at this take and its checks">
+                                        <input
+                                          type="checkbox"
+                                          checked={Boolean(run.reviewed)}
+                                          onChange={(event) => rateVideo(run.id, { reviewed: event.target.checked })}
+                                        />
+                                        Reviewed
+                                      </label>
+                                    </div>
+                                    {(run.checks || []).map((check) => (
+                                      <div key={check.model} className="mt-2">
+                                        <p className="text-muted">
+                                          {vlmLabel(check.model)} · {new Date(check.at).toLocaleString()}
+                                        </p>
+                                        {check.error ? (
+                                          <p className="text-red-400">{check.error}</p>
+                                        ) : (
+                                          <pre className="mt-1 whitespace-pre-wrap font-sans text-foreground">{check.text}</pre>
+                                        )}
+                                      </div>
+                                    ))}
+                                  </div>
+                                )}
                                 {active && (
                                   <div className="mt-2 flex flex-wrap items-center gap-4 text-xs text-foreground">
                                     <label className="flex items-center gap-2" title="For this video only; read when it ends">
