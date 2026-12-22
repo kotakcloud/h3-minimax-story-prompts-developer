@@ -291,7 +291,25 @@ export type VoiceSample = {
 export type VideoRunStatus = "queued" | "running" | "done" | "error" | "cancelled";
 
 // One local-model check of a take: the model's answer about its frames (or why it failed).
-export type VideoCheck = { model: string; at: string; text: string; error?: string };
+export type VideoCheck = {
+  model: string;
+  at: string;
+  text: string;
+  error?: string;
+  // Continuity flags measured on the take (lib/continuity.ts): what was seen and when.
+  flags?: ContinuityFlag[];
+  flagsError?: string;
+};
+
+// One moment the continuity measures want a person to look at. `picture` is the frame before (left) and after (right),
+// stored in ComfyUI's input folder.
+export type ContinuityFlag = {
+  kind: "jump" | "cut" | "static" | "repeat" | "drift";
+  at: number;
+  end?: number;
+  detail: string;
+  picture?: { filename: string; subfolder: string; type: string; before: number; after: number };
+};
 
 export type VideoRun = {
   id: string;

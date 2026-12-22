@@ -523,6 +523,26 @@ the segments to fix, and how (change only those prompts, new prompt set, re-rend
 **Copy** or **Download .md** and give it to the AI tool; *include fixed* adds the fixed ones. Notes are saved on the story
 (`story.reviewNotes`); an AI tool reads the same report with MCP `h3_review_report {id, runId?}`.
 
+### Post-render check (local model + continuity)
+
+Every finished take card has a model picker, **Check now** and a **Reviewed** box (ticked by hand). *Check each finished
+take* in the generate settings runs the check by itself when the open page sees a take finish (not with the page closed).
+One check (`POST /api/video/check {storyId, runId, model}`, about 3–4 minutes for a 37 s take) does two things side by side:
+
+- **Quick look:** four frames go to a local vision model in ComfyUI (`VRGDG_GeneralVLM`, models in `lib/vlm-models.ts`;
+  no Ollama, no downloads), which lists the characters and visible faults and says OK / NEEDS REVIEW. It looks at single
+  frames, so it misses things that change between frames. The model is freed right after (`VRGDG_UnloadGemmaModels`), so
+  the next render gets the GPU back.
+- **Continuity** (`lib/continuity.ts`): measured, not guessed. Frame-to-frame change finds *sudden changes* (something
+  pops in, grows out of the floor or morphs; a fast camera move also counts), *stills* and *repeated shots*; CLIP image
+  embeddings (`scripts/continuity-embed.py`, `clip_vision_h` on the CPU) find *drift* (a character, outfit or place that
+  looks different from 4 s earlier). Hard cuts are listed for reference only, since every segment join is one. Each flag
+  has a before/after picture (left/right), so a glance tells a fault from a camera move. Thresholds were set on a few
+  takes (story 10164: the table that appears at 31 s) and should be tuned on takes you approve and reject.
+
+Frames and pictures go to ComfyUI's `input/h3check/`; a new check of the same take with the same model overwrites them.
+Reports are saved with the take (`run.checks`, one per model).
+
 ### Shorts potential (monetisation)
 
 YouTube monetisation needs 10 M Shorts views in 90 days (20 M for new channels from February 2027) as the alternative to

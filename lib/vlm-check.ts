@@ -10,10 +10,12 @@ import { VLM_MODELS, VLM_QUESTION, type VlmModel } from "@/lib/vlm-models";
 const run = promisify(execFile);
 const FFMPEG = process.env.FFMPEG_PATH || "ffmpeg";
 const FFPROBE = process.env.FFPROBE_PATH || "ffprobe";
-const MODELS_DIR = (process.env.COMFY_MODELS_DIR || "C:/myfiles/VNCCS_Easy-Install/ComfyUI-Easy-Install/ComfyUI/models").replace(/\/+$/, "");
+export const COMFY_MODELS_DIR = (process.env.COMFY_MODELS_DIR || "C:/myfiles/VNCCS_Easy-Install/ComfyUI-Easy-Install/ComfyUI/models").replace(/\/+$/, "");
 const FRAMES = 4;
 const POLL_MS = 3000;
 const TIMEOUT_MS = 15 * 60 * 1000;
+// Frames and pictures of the checks go into this subfolder of ComfyUI's input folder.
+export const CHECK_SUBFOLDER = "h3check";
 
 export function findVlmModel(id: string): VlmModel {
   const model = VLM_MODELS.find((item) => item.id === id);
@@ -28,7 +30,7 @@ async function probeSeconds(file: string): Promise<number> {
   return seconds;
 }
 
-async function fetchTake(video: NonNullable<VideoRun["video"]>, dest: string) {
+export async function fetchTake(video: NonNullable<VideoRun["video"]>, dest: string) {
   const params = new URLSearchParams({ filename: video.filename, subfolder: video.subfolder, type: video.type || "output" });
   const response = await fetch(`${COMFYUI_URL}/view?${params}`);
   if (!response.ok) throw new Error(`Could not fetch the take from ComfyUI (${response.status}).`);
@@ -36,9 +38,10 @@ async function fetchTake(video: NonNullable<VideoRun["video"]>, dest: string) {
 }
 
 // Uploads one frame into ComfyUI's input folder and returns the name ComfyUI stored it under.
-async function uploadFrame(file: string, name: string): Promise<string> {
+export async function uploadFrame(file: string, name: string, mime = "image/png"): Promise<string> {
   const form = new FormData();
-  form.append("image", new Blob([await readFile(file)], { type: "image/png" }), name);
+  form.append("image", new Blob([await readFile(file)], { type: mime }), name);
+  form.append("subfolder", CHECK_SUBFOLDER);
   form.append("overwrite", "true");
   const response = await fetch(`${COMFYUI_URL}/upload/image`, { method: "POST", body: form });
   if (!response.ok) throw new Error(`ComfyUI refused a frame upload (${response.status}).`);
@@ -50,14 +53,15 @@ function checkGraph(model: VlmModel, names: string[]) {
   const nodes: Record<string, { class_type: string; inputs: Record<string, unknown> }> = {};
   const inputs: Record<string, unknown> = {
     model_preset: "custom",
-    custom_model_id: join(MODELS_DIR, model.path).replace(/\\/g, "/"),
+    custom_model_id: join(COMFY_MODELS_DIR, model.path).replace(/\\/g, "/"),
     task_preset: "custom",
     custom_instructions: "",
     user_input: VLM_QUESTION,
     trigger_word: "",
     image_count: names.length,
     download_if_missing: false,
-    device: "cuda",
+    // "auto" puts the model on the GPU. With "cuda" this node's vision path loads it on the CPU (about 3x slower).
+    device: "auto",
     dtype: "bfloat16",
     temperature: 0.2,
     top_p: 0.9,
@@ -66,7 +70,7 @@ function checkGraph(model: VlmModel, names: string[]) {
     allow_custom_model_code: false,
   };
   names.forEach((name, index) => {
-    nodes[`img${index + 1}`] = { class_type: "LoadImage", inputs: { image: name } };
+    nodes[`img${index + 1}`] = { class_type: "LoadImage", inputs: { image: `${CHECK_SUBFOLDER}/${name}` } };
     inputs[`image${index + 1}`] = [`img${index + 1}`, 0];
   });
   nodes.vlm = { class_type: "VRGDG_GeneralVLM", inputs };
@@ -74,12 +78,25 @@ function checkGraph(model: VlmModel, names: string[]) {
   return nodes;
 }
 
-async function queueCheck(model: VlmModel, names: string[]): Promise<string> {
-  const response = await fetch(`${COMFYUI_URL}/prompt`, {
+async function queueGraph(graph: Record<string, unknown>) {
+  return fetch(`${COMFYUI_URL}/prompt`, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ prompt: checkGraph(model, names), client_id: crypto.randomUUID() }),
+    body: JSON.stringify({ prompt: graph, client_id: crypto.randomUUID() }),
   });
+}
+
+// Frees the check model right after it has answered, so the next render gets the GPU memory back.
+// Queued behind the check, it runs before anything queued later.
+async function queueUnload() {
+  await queueGraph({
+    unload: { class_type: "VRGDG_UnloadGemmaModels", inputs: { clear_cuda_cache: true, clear_hf_pipeline_cache: true } },
+    out: { class_type: "PreviewAny", inputs: { source: ["unload", 0] } },
+  }).catch(() => undefined);
+}
+
+async function queueCheck(model: VlmModel, names: string[]): Promise<string> {
+  const response = await queueGraph(checkGraph(model, names));
   const data = (await response.json().catch(() => ({}))) as { prompt_id?: string; error?: { message?: string } };
   if (!response.ok || !data.prompt_id) throw new Error(`ComfyUI rejected the check: ${data.error?.message || response.status}`);
   return data.prompt_id;
@@ -111,7 +128,7 @@ async function waitForText(promptId: string): Promise<string> {
 }
 
 // Checks one finished take: four frames spread over its length, read by the chosen local model in one call.
-export async function checkVideo(video: NonNullable<VideoRun["video"]>, modelId: string): Promise<string> {
+export async function checkVideo(video: NonNullable<VideoRun["video"]>, modelId: string, tag: string): Promise<string> {
   const model = findVlmModel(modelId);
   const work = await mkdtemp(join(tmpdir(), "h3-vlm-"));
   try {
@@ -123,9 +140,11 @@ export async function checkVideo(video: NonNullable<VideoRun["video"]>, modelId:
       const at = (seconds * (index + 0.5)) / FRAMES;
       const frame = join(work, `frame${index + 1}.png`);
       await run(FFMPEG, ["-v", "error", "-y", "-ss", at.toFixed(2), "-i", take, "-frames:v", "1", "-vf", "scale=540:-2", frame]);
-      names.push(await uploadFrame(frame, `h3check_${Date.now()}_${index + 1}.png`));
+      names.push(await uploadFrame(frame, `${tag}_frame${index + 1}.png`));
     }
-    return await waitForText(await queueCheck(model, names));
+    const promptId = await queueCheck(model, names);
+    await queueUnload();
+    return await waitForText(promptId);
   } finally {
     await rm(work, { recursive: true, force: true });
   }

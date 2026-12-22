@@ -1,4 +1,5 @@
 import { readStory } from "@/lib/story-store";
+import { analyzeContinuity } from "@/lib/continuity";
 import { checkVideo, findVlmModel } from "@/lib/vlm-check";
 
 // Runs the local-model check on one finished take. The browser keeps the report with the take.
@@ -19,11 +20,20 @@ export async function POST(request: Request) {
   const take = story?.videos.find((item) => item.id === runId);
   if (!take) return Response.json({ error: "Take not found." }, { status: 404 });
   if (take.status !== "done" || !take.video) return Response.json({ error: "Only a finished take can be checked." }, { status: 400 });
-  try {
-    const text = await checkVideo(take.video, model);
-    return Response.json({ model, text, at: new Date().toISOString() });
-  } catch (error) {
-    const message = error instanceof Error ? error.message : "The check failed.";
-    return Response.json({ error: message }, { status: 502 });
-  }
+  // Frames and pictures of one check share a name stem, so a re-check of the take overwrites the old files.
+  const tag = `${runId.slice(0, 8)}_${model}`;
+  const failure = (error: unknown, fallback: string) => (error instanceof Error ? error.message : fallback);
+  // The model reads frames in ComfyUI (GPU) while the continuity measures run here (ffmpeg, CLIP on the CPU).
+  const [answer, continuity] = await Promise.all([
+    checkVideo(take.video, model, tag).then(
+      (text) => ({ text, error: "" }),
+      (error: unknown) => ({ text: "", error: failure(error, "The check failed.") }),
+    ),
+    analyzeContinuity(take.video, tag).then(
+      (report) => ({ flags: report.flags, flagsError: "" }),
+      (error: unknown) => ({ flags: [], flagsError: failure(error, "Continuity measures failed.") }),
+    ),
+  ]);
+  if (answer.error && continuity.flagsError) return Response.json({ error: answer.error }, { status: 502 });
+  return Response.json({ model, at: new Date().toISOString(), ...answer, ...continuity });
 }

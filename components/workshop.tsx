@@ -1558,10 +1558,24 @@ export function Workshop({
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ storyId, runId: run.id, model }),
       });
-      const data = (await response.json().catch(() => ({}))) as { text?: string; at?: string; error?: string };
-      const report: VideoCheck = data.text
-        ? { model, at: data.at || new Date().toISOString(), text: data.text }
-        : { model, at: new Date().toISOString(), text: "", error: data.error || "The check failed." };
+      const data = (await response.json().catch(() => ({}))) as {
+        text?: string;
+        at?: string;
+        error?: string;
+        flags?: VideoCheck["flags"];
+        flagsError?: string;
+      };
+      const report: VideoCheck =
+        data.text || data.flags
+          ? {
+              model,
+              at: data.at || new Date().toISOString(),
+              text: data.text || "",
+              error: data.error || undefined,
+              flags: data.flags,
+              flagsError: data.flagsError || "",
+            }
+          : { model, at: new Date().toISOString(), text: "", error: data.error || "The check failed." };
       const current = storyRef.current?.videos.find((item) => item.id === run.id) || run;
       rateVideo(run.id, { checks: [...(current.checks || []).filter((item) => item.model !== model), report] });
     } finally {
@@ -7950,7 +7964,38 @@ ${text}`)) return;
                                         {check.error ? (
                                           <p className="text-red-400">{check.error}</p>
                                         ) : (
-                                          <pre className="mt-1 whitespace-pre-wrap font-sans text-foreground">{check.text}</pre>
+                                          check.text && <pre className="mt-1 whitespace-pre-wrap font-sans text-foreground">{check.text}</pre>
+                                        )}
+                                        {check.flagsError ? (
+                                          <p className="mt-1 text-red-400">Continuity: {check.flagsError}</p>
+                                        ) : check.flags && (
+                                          <div className="mt-2">
+                                            <p className="text-muted">Continuity: {check.flags.length ? `${check.flags.length} to look at` : "nothing flagged"}</p>
+                                            <ul className="mt-1 space-y-1">
+                                              {check.flags.map((flag, index) => (
+                                                <li key={index}>
+                                                  <span className="font-medium">
+                                                    {flag.kind === "jump" ? "Sudden change" : flag.kind === "cut" ? "Cut" : flag.kind === "static" ? "Still" : flag.kind === "repeat" ? "Repeated shot" : "Drift"}
+                                                  </span>{" "}
+                                                  at {flag.at.toFixed(1)} s{flag.end ? `–${flag.end.toFixed(1)} s` : ""}: {flag.detail}
+                                                  {flag.picture && (
+                                                    <figure className="mt-1">
+                                                      {/* eslint-disable-next-line @next/next/no-img-element */}
+                                                      <img
+                                                        src={`/api/image/view?${new URLSearchParams({ filename: flag.picture.filename, subfolder: flag.picture.subfolder, type: flag.picture.type })}`}
+                                                        alt={`Before ${flag.picture.before.toFixed(1)} s and after ${flag.picture.after.toFixed(1)} s`}
+                                                        className="max-h-60 rounded border border-border/60"
+                                                        loading="lazy"
+                                                      />
+                                                      <figcaption className="text-muted">
+                                                        Left {flag.picture.before.toFixed(1)} s · right {flag.picture.after.toFixed(1)} s
+                                                      </figcaption>
+                                                    </figure>
+                                                  )}
+                                                </li>
+                                              ))}
+                                            </ul>
+                                          </div>
                                         )}
                                       </div>
                                     ))}
