@@ -3,6 +3,7 @@ import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { promisify } from "node:util";
+import { CheckCancelled, throwIfCancelled } from "@/lib/check-jobs";
 import { COMFYUI_URL } from "@/lib/comfyui";
 import type { VideoRun } from "@/lib/types";
 import { VLM_MODELS, VLM_QUESTION, type VlmModel } from "@/lib/vlm-models";
@@ -30,9 +31,9 @@ async function probeSeconds(file: string): Promise<number> {
   return seconds;
 }
 
-export async function fetchTake(video: NonNullable<VideoRun["video"]>, dest: string) {
+export async function fetchTake(video: NonNullable<VideoRun["video"]>, dest: string, signal?: AbortSignal) {
   const params = new URLSearchParams({ filename: video.filename, subfolder: video.subfolder, type: video.type || "output" });
-  const response = await fetch(`${COMFYUI_URL}/view?${params}`);
+  const response = await fetch(`${COMFYUI_URL}/view?${params}`, { signal });
   if (!response.ok) throw new Error(`Could not fetch the take from ComfyUI (${response.status}).`);
   await writeFile(dest, Buffer.from(await response.arrayBuffer()));
 }
@@ -97,9 +98,24 @@ async function queueCheck(model: VlmModel, names: string[]): Promise<string> {
   return data.prompt_id;
 }
 
-async function waitForText(promptId: string): Promise<string> {
+// Takes a cancelled check out of ComfyUI: off the queue if it is waiting, interrupted if it is the one running
+// (a targeted interrupt, so a render that is running is never touched).
+async function cancelPrompt(promptId: string) {
+  const post = (path: string, body: unknown) =>
+    fetch(`${COMFYUI_URL}${path}`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) }).catch(
+      () => undefined,
+    );
+  await post("/queue", { delete: [promptId] });
+  await post("/interrupt", { prompt_id: promptId });
+}
+
+async function waitForText(promptId: string, signal?: AbortSignal): Promise<string> {
   const deadline = Date.now() + TIMEOUT_MS;
   while (Date.now() < deadline) {
+    if (signal?.aborted) {
+      await cancelPrompt(promptId);
+      throw new CheckCancelled();
+    }
     const response = await fetch(`${COMFYUI_URL}/history/${promptId}`);
     const history = (await response.json().catch(() => ({}))) as Record<
       string,
@@ -123,23 +139,26 @@ async function waitForText(promptId: string): Promise<string> {
 }
 
 // Checks one finished take: four frames spread over its length, read by the chosen local model in one call.
-export async function checkVideo(video: NonNullable<VideoRun["video"]>, modelId: string, tag: string): Promise<string> {
+export async function checkVideo(video: NonNullable<VideoRun["video"]>, modelId: string, tag: string, signal?: AbortSignal): Promise<string> {
   const model = findVlmModel(modelId);
   const work = await mkdtemp(join(tmpdir(), "h3-vlm-"));
   try {
     const take = join(work, "take.mp4");
-    await fetchTake(video, take);
+    await fetchTake(video, take, signal);
     const seconds = await probeSeconds(take);
     const names: string[] = [];
     for (let index = 0; index < FRAMES; index++) {
+      throwIfCancelled(signal);
       const at = (seconds * (index + 0.5)) / FRAMES;
       const frame = join(work, `frame${index + 1}.png`);
-      await run(FFMPEG, ["-v", "error", "-y", "-ss", at.toFixed(2), "-i", take, "-frames:v", "1", "-vf", "scale=540:-2", frame]);
+      await run(FFMPEG, ["-v", "error", "-y", "-ss", at.toFixed(2), "-i", take, "-frames:v", "1", "-vf", "scale=540:-2", frame], { signal });
       names.push(await uploadFrame(frame, `${tag}_frame${index + 1}.png`));
     }
+    throwIfCancelled(signal);
     const promptId = await queueCheck(model, names);
+    // Queued behind the check, the unload also runs when the check is cancelled, so the GPU is freed either way.
     await queueUnload();
-    return await waitForText(promptId);
+    return await waitForText(promptId, signal);
   } finally {
     await rm(work, { recursive: true, force: true });
   }

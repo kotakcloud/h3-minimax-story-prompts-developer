@@ -529,7 +529,10 @@ the segments to fix, and how (change only those prompts, new prompt set, re-rend
 Every finished take card has a model picker, **Check now** and a **Reviewed** box (ticked by hand). *Check each finished
 take* in the generate settings runs the check by itself when the open page sees a take finish (not with the page closed).
 One check (`POST /api/video/check {storyId, runId, model}`, about 1 minute for a 37 s take with the 4B: the continuity
-measure on the CPU sets the pace) does two things side by side:
+measure on the CPU sets the pace) does two things side by side. **Cancel** (shown while a check runs;
+`POST /api/video/check/cancel {runId}`) stops it within a few seconds: its ComfyUI job is taken off the queue or
+interrupted by its id (a render that is running is not touched; the node stops at the next token, but a model that is
+still loading finishes loading first), the ffmpeg and CLIP processes are killed, and no report is saved.
 
 - **Quick look:** four frames go to a local vision model in ComfyUI, which lists the characters and visible faults and
   says OK / NEEDS REVIEW (no Ollama, no downloads). It looks at single frames, so it misses things that change between

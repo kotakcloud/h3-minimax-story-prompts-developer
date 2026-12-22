@@ -951,6 +951,7 @@ export function Workshop({
   // Post-render checks: the model picked on a take, and the takes being checked now (take id -> model).
   const [checkModel, setCheckModel] = useState(DEFAULT_VLM_MODEL);
   const [checking, setChecking] = useState<Record<string, string>>({});
+  const [cancellingCheck, setCancellingCheck] = useState<Record<string, boolean>>({});
   const persistTail = useRef(Promise.resolve());
   // The story as the server last sent it to this page; saves send only what differs from it.
   const baseRef = useRef<Story | null>(null);
@@ -1565,7 +1566,10 @@ export function Workshop({
         error?: string;
         flags?: VideoCheck["flags"];
         flagsError?: string;
+        cancelled?: boolean;
       };
+      // A cancelled check leaves the take's earlier report as it was.
+      if (data.cancelled) return;
       const report: VideoCheck =
         data.text || data.flags
           ? {
@@ -1586,7 +1590,23 @@ export function Workshop({
         delete next[run.id];
         return next;
       });
+      setCancellingCheck((items) => {
+        const next = { ...items };
+        delete next[run.id];
+        return next;
+      });
     }
+  }
+
+  // Stops the running check of a take: the server takes its job out of ComfyUI and stops the continuity measures,
+  // then the check request answers {cancelled} and runVideoCheck clears the busy state.
+  async function cancelVideoCheck(run: VideoRun) {
+    setCancellingCheck((items) => ({ ...items, [run.id]: true }));
+    await request("/api/video/check/cancel", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ runId: run.id }),
+    }).catch(() => undefined);
   }
 
   // Archives a take (moves it to the Archived takes at the bottom of the list; nothing is deleted) or restores it.
@@ -7949,6 +7969,17 @@ ${text}`)) return;
                                       >
                                         {checking[run.id] ? `Checking with ${vlmLabel(checking[run.id])}…` : "Check now"}
                                       </button>
+                                      {checking[run.id] && (
+                                        <button
+                                          type="button"
+                                          className="rounded border border-border px-2 py-1 hover:text-red-400 disabled:opacity-50"
+                                          disabled={Boolean(cancellingCheck[run.id])}
+                                          title="Stop this check: its ComfyUI job is taken off the queue or interrupted (a render is not touched); no report is saved"
+                                          onClick={() => void cancelVideoCheck(run)}
+                                        >
+                                          {cancellingCheck[run.id] ? "Cancelling…" : "Cancel"}
+                                        </button>
+                                      )}
                                       <label className="flex items-center gap-2" title="Ticked by hand once you have looked at this take and its checks">
                                         <input
                                           type="checkbox"

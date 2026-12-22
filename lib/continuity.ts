@@ -3,6 +3,7 @@ import { mkdtemp, readdir, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { promisify } from "node:util";
+import { throwIfCancelled } from "@/lib/check-jobs";
 import type { ContinuityFlag, VideoRun } from "@/lib/types";
 import { CHECK_SUBFOLDER, COMFY_MODELS_DIR, fetchTake, uploadFrame } from "@/lib/vlm-check";
 
@@ -49,11 +50,11 @@ function frameDiff(frames: Float32Array, a: number, b: number): number {
   return total / size;
 }
 
-async function pixelFlags(take: string): Promise<{ flags: Ranked[]; seconds: number }> {
+async function pixelFlags(take: string, signal?: AbortSignal): Promise<{ flags: Ranked[]; seconds: number }> {
   const { stdout } = await run(
     FFMPEG,
     ["-v", "error", "-i", take, "-vf", `fps=${PIXEL_FPS},scale=${PIX_W}:${PIX_H}`, "-f", "rawvideo", "-pix_fmt", "gray", "-"],
-    { encoding: "buffer", maxBuffer: 256 * 1024 * 1024 },
+    { encoding: "buffer", maxBuffer: 256 * 1024 * 1024, signal },
   );
   const size = PIX_W * PIX_H;
   const count = Math.floor(stdout.length / size);
@@ -145,16 +146,16 @@ async function pixelFlags(take: string): Promise<{ flags: Ranked[]; seconds: num
 }
 
 // Character and scene drift: CLIP embeddings (on the CPU, so a render keeps the GPU) of one frame every DRIFT_STEP s.
-async function driftFlags(take: string): Promise<Ranked[]> {
+async function driftFlags(take: string, signal?: AbortSignal): Promise<Ranked[]> {
   const work = await mkdtemp(join(tmpdir(), "h3-continuity-"));
   try {
-    await run(FFMPEG, ["-v", "error", "-i", take, "-vf", `fps=1/${DRIFT_STEP},scale=320:-2`, join(work, "f%04d.png")]);
+    await run(FFMPEG, ["-v", "error", "-i", take, "-vf", `fps=1/${DRIFT_STEP},scale=320:-2`, join(work, "f%04d.png")], { signal });
     const names = (await readdir(work)).filter((name) => name.endsWith(".png")).sort();
     if (names.length <= DRIFT_LAG) return [];
     const list = join(work, "list.txt");
     await writeFile(list, names.map((name) => join(work, name)).join("\n"), "utf-8");
     const out = join(work, "embeddings.json");
-    await run(CLIP_PYTHON, ["-X", "utf8", EMBED_SCRIPT, CLIP_WEIGHTS, list, out], { maxBuffer: 16 * 1024 * 1024, timeout: 10 * 60 * 1000 });
+    await run(CLIP_PYTHON, ["-X", "utf8", EMBED_SCRIPT, CLIP_WEIGHTS, list, out], { maxBuffer: 16 * 1024 * 1024, timeout: 10 * 60 * 1000, signal });
     const { embeddings } = JSON.parse(await readFile(out, "utf-8")) as { embeddings: number[][] };
     const flags: Ranked[] = [];
     for (let t = DRIFT_LAG; t < embeddings.length; t++) {
@@ -179,7 +180,7 @@ async function driftFlags(take: string): Promise<Ranked[]> {
 }
 
 // One picture per flag: the frame before on the left, the frame after on the right.
-async function flagPicture(take: string, work: string, flag: Ranked, index: number, tag: string) {
+async function flagPicture(take: string, work: string, flag: Ranked, index: number, tag: string, signal?: AbortSignal) {
   if (flag.before === undefined || flag.after === undefined) return undefined;
   const file = join(work, `flag${index}.jpg`);
   await run(FFMPEG, [
@@ -188,18 +189,19 @@ async function flagPicture(take: string, work: string, flag: Ranked, index: numb
     "-ss", flag.after.toFixed(2), "-i", take,
     "-filter_complex", `[0:v]scale=-2:${PICTURE_HEIGHT}[a];[1:v]scale=-2:${PICTURE_HEIGHT}[b];[a][b]hstack=inputs=2`,
     "-frames:v", "1", "-q:v", "4", file,
-  ]);
+  ], { signal });
   const filename = await uploadFrame(file, `${tag}_flag${index}.jpg`, "image/jpeg");
   return { filename, subfolder: CHECK_SUBFOLDER, type: "input", before: flag.before, after: flag.after };
 }
 
 // Continuity measures for one finished take. Each flag says what was seen and when, with a before/after picture.
-export async function analyzeContinuity(video: NonNullable<VideoRun["video"]>, tag: string): Promise<ContinuityReport> {
+// A cancelled check (signal) kills the running ffmpeg / CLIP process and stops here.
+export async function analyzeContinuity(video: NonNullable<VideoRun["video"]>, tag: string, signal?: AbortSignal): Promise<ContinuityReport> {
   const work = await mkdtemp(join(tmpdir(), "h3-continuity-take-"));
   try {
     const take = join(work, "take.mp4");
-    await fetchTake(video, take);
-    const [pixels, drift] = await Promise.all([pixelFlags(take), driftFlags(take)]);
+    await fetchTake(video, take, signal);
+    const [pixels, drift] = await Promise.all([pixelFlags(take, signal), driftFlags(take, signal)]);
     const ranked = [...pixels.flags, ...drift]
       .sort((a, b) => b.weight - a.weight)
       .slice(0, MAX_FLAGS)
@@ -207,7 +209,8 @@ export async function analyzeContinuity(video: NonNullable<VideoRun["video"]>, t
     const flags: ContinuityFlag[] = [];
     for (const [index, flag] of ranked.entries()) {
       const { weight: _weight, before: _before, after: _after, ...plain } = flag;
-      flags.push({ ...plain, picture: await flagPicture(take, work, flag, index + 1, tag) });
+      throwIfCancelled(signal);
+      flags.push({ ...plain, picture: await flagPicture(take, work, flag, index + 1, tag, signal) });
     }
     return { seconds: pixels.seconds, flags };
   } finally {

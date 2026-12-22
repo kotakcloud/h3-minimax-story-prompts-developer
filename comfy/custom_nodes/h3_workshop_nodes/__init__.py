@@ -130,6 +130,33 @@ def _load(path: str, four_bit: bool):
     return model, processor
 
 
+def _interrupted() -> bool:
+    try:
+        import comfy.model_management as mm
+        return bool(mm.processing_interrupted())
+    except Exception:
+        return False
+
+
+def _raise_if_interrupted():
+    try:
+        import comfy.model_management as mm
+    except Exception:
+        return
+    mm.throw_exception_if_processing_interrupted()
+
+
+def _interrupt_criteria():
+    """Stops generating at the next token once ComfyUI is interrupted (the H3 app's Cancel), instead of finishing."""
+    from transformers import StoppingCriteria, StoppingCriteriaList
+
+    class Interrupted(StoppingCriteria):
+        def __call__(self, input_ids, scores, **kwargs):
+            return torch.full((input_ids.shape[0],), _interrupted(), dtype=torch.bool, device=input_ids.device)
+
+    return StoppingCriteriaList([Interrupted()])
+
+
 def _to_pil(image):
     from PIL import Image
 
@@ -167,7 +194,8 @@ class H3VisionCheck:
             return_tensors="pt",
         ).to(model.device)
         with torch.inference_mode():
-            out = model.generate(**inputs, max_new_tokens=int(max_new_tokens), do_sample=False)
+            out = model.generate(**inputs, max_new_tokens=int(max_new_tokens), do_sample=False, stopping_criteria=_interrupt_criteria())
+        _raise_if_interrupted()
         text = processor.decode(out[0][inputs["input_ids"].shape[1]:], skip_special_tokens=True)
         text = re.sub(r"(?s)<think>.*?</think>", "", text).strip()
         if not text:
