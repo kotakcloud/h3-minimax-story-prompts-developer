@@ -21,6 +21,7 @@ function settingsChoice(options: PublishOptions | null, orientation: "landscape"
     fadeIn: options?.fadeIn.on ? options.fadeIn.seconds : 0,
     fadeOut: options?.fadeOut.on ? options.fadeOut.seconds : 0,
     mascot: options?.mascot.on ?? false,
+    logo: Boolean(options?.logo.on && options.logo.file),
     speed: options?.speed ?? 1,
     disclaimer: options ? { ...options.disclaimer } : undefined,
   };
@@ -92,6 +93,8 @@ export function PublishPanel({
   const [fadeOut, setFadeOut] = useState({ on: start.fadeOut > 0, seconds: start.fadeOut || options?.fadeOut.seconds || 1 });
   const [mascot, setMascot] = useState(start.mascot ?? fallback.mascot ?? false);
   const [speed, setSpeed] = useState(start.speed ?? fallback.speed ?? 1);
+  const logoFile = options?.logo.file || "";
+  const [logo, setLogo] = useState(start.logo ?? fallback.logo ?? false);
   // The disclaimer's text always comes from Settings (where it is written); this publish only turns it on or off and
   // can change its seconds.
   const [disclaimerOn, setDisclaimerOn] = useState(start.disclaimer?.on ?? fallback.disclaimer?.on ?? false);
@@ -161,6 +164,7 @@ export function PublishPanel({
       fadeIn: fadeIn.on ? fadeIn.seconds : 0,
       fadeOut: fadeOut.on ? fadeOut.seconds : 0,
       mascot,
+      logo: logo && Boolean(logoFile),
       speed: Math.min(2, Math.max(0.5, Math.round((speed || 1) * 100) / 100)),
       disclaimer: { on: disclaimerOn && Boolean(disclaimerText), text: disclaimerText, seconds: Math.min(60, Math.max(1, disclaimerSeconds || 6)) },
     };
@@ -358,6 +362,10 @@ export function PublishPanel({
         <label className="flex items-center gap-2" title={options?.mascot.file || "Set the mascot picture in Settings"}>
           <input type="checkbox" checked={mascot} onChange={(event) => setMascot(event.target.checked)} />
           Mascot at the bottom right (story video only, not the intro or outro)
+        </label>
+        <label className="flex items-center gap-2" title={logoFile || "Set the logo picture in Settings first"}>
+          <input type="checkbox" checked={logo && Boolean(logoFile)} disabled={!logoFile} onChange={(event) => setLogo(event.target.checked)} />
+          <span className={logoFile ? "" : "text-muted"}>Logo at the top left{logoFile ? "" : " (set it in Settings first)"}</span>
         </label>
         <label className="flex items-center gap-2" title="The story video only; the intro and outro keep their speed. Voices keep their pitch.">
           Speed

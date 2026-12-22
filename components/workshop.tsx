@@ -8297,6 +8297,7 @@ ${text}`)) return;
                                               (made.intro?.kind === "image" && made.choice.introSeconds !== publishOptions.imageSeconds[`intro-${o}`]) ||
                                               (made.outro?.kind === "image" && made.choice.outroSeconds !== publishOptions.imageSeconds[`outro-${o}`]) ||
                                               (made.choice.mascot ?? false) !== publishOptions.mascot.on ||
+                                              (made.choice.logo ?? false) !== (publishOptions.logo.on && Boolean(publishOptions.logo.file)) ||
                                               (made.choice.speed ?? 1) !== publishOptions.speed ||
                                               (made.choice.disclaimer?.on ?? false) !== publishOptions.disclaimer.on ||
                                               (made.choice.disclaimer?.on &&
@@ -8317,6 +8318,7 @@ ${text}`)) return;
                                               made.used.fadeIn > 0 ? `fade in ${made.used.fadeIn} s` : "",
                                               made.used.fadeOut > 0 ? `fade out ${made.used.fadeOut} s` : "",
                                               made.choice?.mascot ? "mascot" : "",
+                                              made.choice?.logo ? "logo" : "",
                                               (made.choice?.speed ?? 1) !== 1 ? `${made.choice?.speed}× speed` : "",
                                               made.choice?.disclaimer?.on ? `disclaimer ${made.choice.disclaimer.seconds} s` : "",
                                             ].filter(Boolean)

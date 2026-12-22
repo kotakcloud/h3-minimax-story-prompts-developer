@@ -357,7 +357,7 @@ now, because a run takes a single reference image.
   (choose or drop the video you edited elsewhere; it plays in the middle instead, and its own shape picks the landscape
   or portrait intro and outro); for the intro and the outro, *From Settings*, *None*, or *Another file, for this video
   only* (choose or drop a video or image; it is kept with this published version, Settings stay as they are), the
-  seconds of an image, how many times a video outro plays, the fades, the **mascot** (on/off), the **disclaimer** (on/off, its seconds) and the **speed** of the
+  seconds of an image, how many times a video outro plays, the fades, the **mascot** and **logo** (on/off), the **disclaimer** (on/off, its seconds) and the **speed** of the
   story video. Its *Make published version* plays intro,
   video and outro as one MP4. It takes a few seconds (DEV) to about a minute (FULL); nothing goes to ComfyUI. Then
   *Play* shows it here, the arrow downloads it, the bin deletes it, and *Remake…* opens the panel again with what it
@@ -1065,6 +1065,10 @@ kept in this browser until cleared. Nothing is sent anywhere.
   *Picture* is a PNG or WebP on this PC (default `G:\My Drive\Obsidian Locations\default vault - mac\brands\FableYatra
   brand\youtube\FableYatra-watermark-150.png`). It keeps its own pixels at 1080 on the short side (150 px for the default
   file) with a margin of 3% of the short side; a missing picture stops the publish with a message.
+- **Logo** (off by default): a second picture, e.g. a sponsor's logo, at the top left of the story video only. *Logo
+  picture* is a PNG or WebP on this PC (transparent background; none until set). Its width is a share of the video's
+  short side (5-40%, 15% unless changed), whatever its own pixels, with the mascot's 3% margin. Each publish has its own
+  *Logo* checkbox; a missing picture stops the publish with a message.
 - **Speed of the story video** (0.5-2, 1 unless changed; e.g. 1.2 or 1.35 for a faster cut): picture and sound faster or
   slower, voices keep their pitch (`atempo`). The intro and outro keep their own speed; fades and the total length
   follow the new length, and a production's chapter times are divided by it.

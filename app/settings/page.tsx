@@ -350,6 +350,36 @@ export default function SettingsPage() {
               />
             </label>
             <label className="flex flex-wrap items-center gap-2">
+              <input
+                type="checkbox"
+                checked={options.logo.on}
+                onChange={(event) => void changeOptions({ ...options, logo: { ...options.logo, on: event.target.checked } }, true)}
+              />
+              Logo at the top left of the story video (not the intro or outro), ticked by default, width
+              <input
+                type="number"
+                min={5}
+                max={40}
+                step={1}
+                value={options.logo.size}
+                onChange={(event) => void changeOptions({ ...options, logo: { ...options.logo, size: Number(event.target.value) } }, false)}
+                onBlur={(event) => void changeOptions({ ...options, logo: { ...options.logo, size: Number(event.target.value) } }, true)}
+                className="w-16 rounded-md border border-line bg-background px-2 py-0.5 text-foreground"
+              />
+              % of the short side
+            </label>
+            <label className="flex flex-wrap items-center gap-2">
+              <span className="text-xs text-muted">Logo picture (PNG or WebP on this PC, transparent background)</span>
+              <input
+                type="text"
+                value={options.logo.file}
+                placeholder="e.g. C:\pictures\sponsor-logo.png"
+                onChange={(event) => void changeOptions({ ...options, logo: { ...options.logo, file: event.target.value } }, false)}
+                onBlur={(event) => void changeOptions({ ...options, logo: { ...options.logo, file: event.target.value } }, true)}
+                className="min-w-0 flex-1 rounded-md border border-line bg-background px-2 py-0.5 text-xs text-foreground"
+              />
+            </label>
+            <label className="flex flex-wrap items-center gap-2">
               Speed of the story video
               <input
                 type="number"

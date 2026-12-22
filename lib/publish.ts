@@ -43,6 +43,8 @@ export type Branding = Partial<Record<Slot, BrandingClip>>;
 // intro or outro shows.
 // mascot: the channel mascot drawn at the bottom right of the story video (not the intro or outro); file is a PNG on
 // this PC. speed: how fast the story video plays (1 = as made; the intro and outro keep their own speed).
+// logo: a second picture (e.g. a sponsor's logo) at the top left of the story video; size = its width as a percent
+// of the video's short side; file empty until set.
 // disclaimer: a short text shown small at the bottom of the story video for its first seconds (e.g. a health notice);
 // on = ticked by default on new publishes.
 export type PublishOptions = {
@@ -51,6 +53,7 @@ export type PublishOptions = {
   outroLoops: Record<Orientation, number>;
   imageSeconds: Record<Slot, number>;
   mascot: { on: boolean; file: string };
+  logo: { on: boolean; file: string; size: number };
   speed: number;
   disclaimer: { on: boolean; text: string; seconds: number };
 };
@@ -64,6 +67,7 @@ export const DEFAULT_PUBLISH_OPTIONS: PublishOptions = {
   outroLoops: { landscape: 1, portrait: 1 },
   imageSeconds: { "intro-landscape": 3, "outro-landscape": 3, "intro-portrait": 3, "outro-portrait": 3 },
   mascot: { on: false, file: DEFAULT_MASCOT_FILE },
+  logo: { on: false, file: "", size: 15 },
   speed: 1,
   disclaimer: { on: false, text: DEFAULT_DISCLAIMER_TEXT, seconds: 6 },
 };
@@ -87,6 +91,7 @@ export type PublishChoice = {
   fadeOut: number;
   // Missing on versions made before these existed: no mascot, speed 1.
   mascot?: boolean;
+  logo?: boolean;
   speed?: number;
   // The disclaimer as used (missing or off = none): its text is kept so a later Settings change shows as out of date.
   disclaimer?: { on: boolean; text: string; seconds: number };
@@ -162,6 +167,11 @@ const mascotFile = (value: unknown) =>
   typeof value === "string" && value.trim() && MASCOT_EXTENSIONS.includes(path.extname(value.trim()).toLowerCase())
     ? value.trim().slice(0, 500)
     : DEFAULT_MASCOT_FILE;
+const logoFile = (value: unknown) =>
+  typeof value === "string" && value.trim() && MASCOT_EXTENSIONS.includes(path.extname(value.trim()).toLowerCase())
+    ? value.trim().slice(0, 500)
+    : "";
+const logoSize = (value: unknown, fallback: number) => Math.round(clamp(value, 5, 40, fallback, 1));
 // Plain text up to 600 characters; line breaks kept (at most 2 in a row), other control characters removed.
 const disclaimerText = (value: unknown) =>
   typeof value === "string"
@@ -174,11 +184,12 @@ const disclaimerText = (value: unknown) =>
     : DEFAULT_DISCLAIMER_TEXT;
 const disclaimerSeconds = (value: unknown, fallback: number) => tenth(clamp(value, 1, 60, fallback, 0.5));
 
-// Any input made safe: fades 0.1-10 s, outro plays 1-20, image seconds 0.5-60, speed 0.5-2, mascot a .png/.webp path,
-// disclaimer text up to 600 characters shown 1-60 s.
+// Any input made safe: fades 0.1-10 s, outro plays 1-20, image seconds 0.5-60, speed 0.5-2, mascot and logo .png/.webp paths
+// (logo 5-40% of the short side), disclaimer text up to 600 characters shown 1-60 s.
 export function cleanPublishOptions(raw: unknown): PublishOptions {
   const data = (raw && typeof raw === "object" ? raw : {}) as Partial<Record<keyof PublishOptions, Record<string, unknown>>>;
   const mascot = (data.mascot && typeof data.mascot === "object" ? data.mascot : {}) as { on?: unknown; file?: unknown };
+  const logo = (data.logo && typeof data.logo === "object" ? data.logo : {}) as { on?: unknown; file?: unknown; size?: unknown };
   const disclaimer = (data.disclaimer && typeof data.disclaimer === "object" ? data.disclaimer : {}) as {
     on?: unknown;
     text?: unknown;
@@ -196,6 +207,7 @@ export function cleanPublishOptions(raw: unknown): PublishOptions {
       SLOTS.map((slot) => [slot, imageSeconds(data.imageSeconds?.[slot], DEFAULT_PUBLISH_OPTIONS.imageSeconds[slot])]),
     ) as Record<Slot, number>,
     mascot: { on: mascot.on === true, file: mascotFile(mascot.file) },
+    logo: { on: logo.on === true, file: logoFile(logo.file), size: logoSize(logo.size, DEFAULT_PUBLISH_OPTIONS.logo.size) },
     speed: speedOf((raw as { speed?: unknown } | null)?.speed, 1),
     disclaimer: {
       on: disclaimer.on === true,
@@ -231,6 +243,7 @@ export function defaultChoice(options: PublishOptions, orientation: Orientation)
     fadeIn: options.fadeIn.on ? options.fadeIn.seconds : 0,
     fadeOut: options.fadeOut.on ? options.fadeOut.seconds : 0,
     mascot: options.mascot.on,
+    logo: options.logo.on && Boolean(options.logo.file),
     speed: options.speed,
     disclaimer: { ...options.disclaimer },
   };
@@ -264,6 +277,7 @@ export function cleanChoice(raw: unknown, fallback: PublishChoice): PublishChoic
     fadeIn: fade(data.fadeIn, fallback.fadeIn),
     fadeOut: fade(data.fadeOut, fallback.fadeOut),
     mascot: typeof data.mascot === "boolean" ? data.mascot : Boolean(fallback.mascot),
+    logo: typeof data.logo === "boolean" ? data.logo : Boolean(fallback.logo),
     speed: data.speed === undefined ? (fallback.speed ?? 1) : speedOf(data.speed, fallback.speed ?? 1),
     disclaimer: cleanDisclaimerChoice(data.disclaimer, fallback.disclaimer),
   };
@@ -484,6 +498,14 @@ export async function publishVideo(storyId: string, runId: string, video: ComfyI
       if (!info?.width || !info.height) throw new Error(`The mascot picture was not found or is unreadable: ${options.mascot.file} (set it in Settings).`);
       mascot = { file: options.mascot.file, width: info.width, height: info.height };
     }
+    // The logo (top left), also on the story video only.
+    let logo: { file: string; width: number; height: number } | null = null;
+    if (choice.logo) {
+      if (!options.logo.file) throw new Error("No logo picture is set: choose one in Settings (PNG or WebP).");
+      const info = await probe(options.logo.file).catch(() => null);
+      if (!info?.width || !info.height) throw new Error(`The logo picture was not found or is unreadable: ${options.logo.file} (set it in Settings).`);
+      logo = { file: options.logo.file, width: info.width, height: info.height };
+    }
     if (outro) {
       const image = isImage(outro.clip);
       const plays = image ? 1 : choice.outroLoops;
@@ -512,6 +534,8 @@ export async function publishVideo(storyId: string, runId: string, video: ComfyI
     const short = Math.min(width, height);
     const mascotWidth = mascot ? Math.max(2, Math.round((mascot.width * short) / 1080 / 2) * 2) : 0;
     const margin = Math.round(short * 0.03);
+    // The logo's width is a share of the short side (Settings), whatever its own pixels.
+    const logoWidth = logo ? Math.max(2, Math.round((short * options.logo.size) / 100 / 2) * 2) : 0;
     // The disclaimer: small centred lines on a dark box near the bottom of the story video for its first seconds, above
     // the mascot (and, in portrait, above the Shorts buttons and caption), fading in and out.
     const disclaimer = choice.disclaimer?.on && choice.disclaimer.text.trim() ? choice.disclaimer : null;
@@ -553,10 +577,21 @@ export async function publishVideo(storyId: string, runId: string, video: ComfyI
       const fitted =
         `${isMain && speed !== 1 ? `setpts=PTS/${speed},` : ""}fps=24,scale=${width}:${height}:force_original_aspect_ratio=decrease:flags=lanczos,` +
         `pad=${width}:${height}:(ow-iw)/2:(oh-ih)/2:color=black,setsar=1`;
-      if (isMain && mascot) {
-        filters.push(`[${index}:v]${fitted}[base${index}]`);
-        filters.push(`[${parts.length}:v]scale=${mascotWidth}:-1:flags=lanczos,format=rgba[mascot]`);
-        filters.push(`[base${index}][mascot]overlay=W-w-${margin}:H-h-${margin}:format=auto${disclaimerFilter},format=yuv420p[v${index}]`);
+      if (isMain && (mascot || logo)) {
+        // Pictures are read after the parts: the mascot first, then the logo.
+        let last = `base${index}`;
+        filters.push(`[${index}:v]${fitted}[${last}]`);
+        const pictures = [
+          mascot ? { name: "mascot", width: mascotWidth, at: `W-w-${margin}:H-h-${margin}` } : null,
+          logo ? { name: "logo", width: logoWidth, at: `${margin}:${margin}` } : null,
+        ].filter(Boolean) as { name: string; width: number; at: string }[];
+        pictures.forEach((picture, number) => {
+          filters.push(`[${parts.length + number}:v]scale=${picture.width}:-1:flags=lanczos,format=rgba[${picture.name}]`);
+          const next = `${picture.name}${index}`;
+          filters.push(`[${last}][${picture.name}]overlay=${picture.at}:format=auto[${next}]`);
+          last = next;
+        });
+        filters.push(`[${last}]null${disclaimerFilter},format=yuv420p[v${index}]`);
       } else {
         filters.push(`[${index}:v]${fitted}${isMain ? disclaimerFilter : ""},format=yuv420p[v${index}]`);
       }
@@ -599,8 +634,9 @@ export async function publishVideo(storyId: string, runId: string, video: ComfyI
             : // A looped outro is read loops times over (-stream_loop counts the extra plays).
               [...(part.loops > 1 ? ["-stream_loop", String(part.loops - 1)] : []), "-i", part.file],
         ),
-        // The mascot picture comes last; the overlay repeats its one frame over the whole story video.
+        // The mascot and logo pictures come last; each overlay repeats its one frame over the whole story video.
         ...(mascot ? ["-i", mascot.file] : []),
+        ...(logo ? ["-i", logo.file] : []),
         "-filter_complex", filters.join(";"),
         "-map", "[vout]",
         ...(withAudio ? ["-map", "[aout]", "-c:a", "aac", "-b:a", "192k"] : []),
