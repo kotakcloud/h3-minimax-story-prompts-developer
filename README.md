@@ -528,12 +528,17 @@ the segments to fix, and how (change only those prompts, new prompt set, re-rend
 
 Every finished take card has a model picker, **Check now** and a **Reviewed** box (ticked by hand). *Check each finished
 take* in the generate settings runs the check by itself when the open page sees a take finish (not with the page closed).
-One check (`POST /api/video/check {storyId, runId, model}`, about 3–4 minutes for a 37 s take) does two things side by side:
+One check (`POST /api/video/check {storyId, runId, model}`, about 1 minute for a 37 s take: the model part takes about
+15 s, the continuity measure on the CPU the rest) does two things side by side:
 
 - **Quick look:** four frames go to a local vision model in ComfyUI (`VRGDG_GeneralVLM`, models in `lib/vlm-models.ts`;
   no Ollama, no downloads), which lists the characters and visible faults and says OK / NEEDS REVIEW. It looks at single
   frames, so it misses things that change between frames. The model is freed right after (`VRGDG_UnloadGemmaModels`), so
-  the next render gets the GPU back.
+  the next render gets the GPU back. Needs `comfy/custom_nodes/h3_conv3d_speedup` copied into ComfyUI's `custom_nodes`
+  (restart ComfyUI): on the RTX 5060 Ti the Qwen-VL patch embed (a bf16 Conv3d) took 25–50 s per picture, and this runs
+  it as the identical matrix multiply (well under a second). Without it a check takes 3–4 minutes.
+  Models tried on 2026-12-22 (Qwen3-VL 2B / 8B FP8, InternVL 3.5 8B, Gemma 4 E4B): none caught the table at 31 s in
+  story 10164 from a before/after pair, and none beat the 4B, so the picker keeps the 4B.
 - **Continuity** (`lib/continuity.ts`): measured, not guessed. Frame-to-frame change finds *sudden changes* (something
   pops in, grows out of the floor or morphs; a fast camera move also counts), *stills* and *repeated shots*; CLIP image
   embeddings (`scripts/continuity-embed.py`, `clip_vision_h` on the CPU) find *drift* (a character, outfit or place that
