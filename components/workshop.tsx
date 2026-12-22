@@ -5816,7 +5816,7 @@ ${text}`)) return;
                         <select
                           value={frameLocationId(story, frame.location)}
                           onChange={(event) => updateFrame(frame.id, { location: event.target.value })}
-                          className="rounded-full border border-line bg-transparent px-2 py-1 text-xs text-foreground"
+                          className="rounded-full border border-line bg-background px-2 py-1 text-xs text-foreground"
                         >
                           {allLocations(story).map((location) => (
                             <option key={location.id} value={location.id}>
@@ -7298,7 +7298,7 @@ ${text}`)) return;
                         </label>
                         {settings.autoCheckModel && (
                           <select
-                            className="rounded border border-border bg-transparent px-2 py-1 text-xs"
+                            className="rounded border border-border bg-background px-2 py-1 text-xs text-foreground"
                             value={settings.autoCheckModel}
                             onChange={(event) => updateVideoSettings({ autoCheckModel: event.target.value })}
                           >
@@ -7933,7 +7933,7 @@ ${text}`)) return;
                                       <select
                                         value={checkModel}
                                         onChange={(event) => setCheckModel(event.target.value)}
-                                        className="rounded border border-border bg-transparent px-2 py-1"
+                                        className="rounded border border-border bg-background px-2 py-1 text-foreground"
                                       >
                                         {VLM_MODELS.map((model) => (
                                           <option key={model.id} value={model.id}>
