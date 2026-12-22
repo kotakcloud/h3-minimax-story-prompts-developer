@@ -296,6 +296,8 @@ export type VideoCheck = {
   at: string;
   text: string;
   error?: string;
+  // How long the check took, in seconds. It runs on this PC only (ComfyUI + ffmpeg), so it costs no AI credit.
+  seconds?: number;
   // Continuity flags measured on the take (lib/continuity.ts): what was seen and when.
   flags?: ContinuityFlag[];
   flagsError?: string;

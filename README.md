@@ -541,7 +541,8 @@ One check (`POST /api/video/check {storyId, runId, model}`, about 3–4 minutes 
   takes (story 10164: the table that appears at 31 s) and should be tuned on takes you approve and reject.
 
 Frames and pictures go to ComfyUI's `input/h3check/`; a new check of the same take with the same model overwrites them.
-Reports are saved with the take (`run.checks`, one per model).
+Reports are saved with the take (`run.checks`, one per model). Each report line says **local · ₹0 · took N m N s**: the
+check runs on this PC only and makes no OpenRouter call, so it adds nothing to the AI cost shown for the story.
 
 ### Shorts potential (monetisation)
 

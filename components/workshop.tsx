@@ -1561,6 +1561,7 @@ export function Workshop({
       const data = (await response.json().catch(() => ({}))) as {
         text?: string;
         at?: string;
+        seconds?: number;
         error?: string;
         flags?: VideoCheck["flags"];
         flagsError?: string;
@@ -1571,6 +1572,7 @@ export function Workshop({
               model,
               at: data.at || new Date().toISOString(),
               text: data.text || "",
+              seconds: data.seconds,
               error: data.error || undefined,
               flags: data.flags,
               flagsError: data.flagsError || "",
@@ -7959,7 +7961,10 @@ ${text}`)) return;
                                     {(run.checks || []).map((check) => (
                                       <div key={check.model} className="mt-2">
                                         <p className="text-muted">
-                                          {vlmLabel(check.model)} · {new Date(check.at).toLocaleString()}
+                                          {vlmLabel(check.model)} · {new Date(check.at).toLocaleString()} ·{" "}
+                                          <span title="Runs on this PC (ComfyUI and ffmpeg); no OpenRouter call">local · ₹0</span>
+                                          {check.seconds !== undefined &&
+                                            ` · took ${check.seconds >= 60 ? `${Math.floor(check.seconds / 60)} m ${check.seconds % 60} s` : `${check.seconds} s`}`}
                                         </p>
                                         {check.error ? (
                                           <p className="text-red-400">{check.error}</p>

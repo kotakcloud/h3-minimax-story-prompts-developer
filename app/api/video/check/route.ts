@@ -20,6 +20,7 @@ export async function POST(request: Request) {
   const take = story?.videos.find((item) => item.id === runId);
   if (!take) return Response.json({ error: "Take not found." }, { status: 404 });
   if (take.status !== "done" || !take.video) return Response.json({ error: "Only a finished take can be checked." }, { status: 400 });
+  const started = Date.now();
   // Frames and pictures of one check share a name stem, so a re-check of the take overwrites the old files.
   const tag = `${runId.slice(0, 8)}_${model}`;
   const failure = (error: unknown, fallback: string) => (error instanceof Error ? error.message : fallback);
@@ -35,5 +36,6 @@ export async function POST(request: Request) {
     ),
   ]);
   if (answer.error && continuity.flagsError) return Response.json({ error: answer.error }, { status: 502 });
-  return Response.json({ model, at: new Date().toISOString(), ...answer, ...continuity });
+  const seconds = Math.round((Date.now() - started) / 1000);
+  return Response.json({ model, at: new Date().toISOString(), seconds, ...answer, ...continuity });
 }
