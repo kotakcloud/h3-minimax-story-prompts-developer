@@ -363,6 +363,39 @@ export default function SettingsPage() {
               />
               <span className="text-xs text-muted">× (1 = as made, 0.5–2). The intro and outro keep their speed; voices keep their pitch.</span>
             </label>
+            <label className="flex flex-wrap items-center gap-2">
+              <input
+                type="checkbox"
+                checked={options.disclaimer.on}
+                onChange={(event) => void changeOptions({ ...options, disclaimer: { ...options.disclaimer, on: event.target.checked } }, true)}
+              />
+              Disclaimer ticked by default, shown for the first
+              <input
+                type="number"
+                min={1}
+                max={60}
+                step={0.5}
+                value={options.disclaimer.seconds}
+                onChange={(event) => void changeOptions({ ...options, disclaimer: { ...options.disclaimer, seconds: Number(event.target.value) } }, false)}
+                onBlur={(event) => void changeOptions({ ...options, disclaimer: { ...options.disclaimer, seconds: Number(event.target.value) } }, true)}
+                className="w-20 rounded-md border border-line bg-background px-2 py-0.5 text-foreground"
+              />
+              seconds of the story video
+            </label>
+            <label className="flex flex-col gap-1">
+              <span className="text-xs text-muted">
+                Disclaimer text (small white lines on a dark band at the bottom of the story video, above the mascot; up to
+                600 characters). Each publish turns it on or off with a checkbox.
+              </span>
+              <textarea
+                rows={3}
+                maxLength={600}
+                value={options.disclaimer.text}
+                onChange={(event) => void changeOptions({ ...options, disclaimer: { ...options.disclaimer, text: event.target.value } }, false)}
+                onBlur={(event) => void changeOptions({ ...options, disclaimer: { ...options.disclaimer, text: event.target.value } }, true)}
+                className="rounded-md border border-line bg-background px-2 py-1 text-xs text-foreground"
+              />
+            </label>
             <span className="text-xs text-muted">Defaults for every publish; each publish can change them for itself.</span>
           </div>
         )}

@@ -1938,12 +1938,12 @@ Narration (separate voice-over track; use h3_narration, which wraps these)
   Engines: IndicF5 (Indian languages) and Qwen3-TTS (English…), both in the my\\indic-tts service on :49430.
 
 Published versions (intro + video + outro, set in Settings)
-  GET/PATCH /api/branding      intros, outros and options / {fadeIn:{on,seconds}, fadeOut:{on,seconds}, outroLoops:{landscape,portrait}, mascot:{on,file}, speed}
+  GET/PATCH /api/branding      intros, outros and options / {fadeIn:{on,seconds}, fadeOut:{on,seconds}, outroLoops:{landscape,portrait}, mascot:{on,file}, speed, disclaimer:{on,text,seconds}}
   PUT  /api/branding?slot=intro-landscape|outro-landscape|intro-portrait|outro-portrait&name=  (video as the body)
   DELETE /api/branding?slot=   ·  GET /api/branding/file?slot=
   GET  /api/publish?storyId=   ·  POST /api/publish {storyId, runId, video, choice?}  ·  DELETE /api/publish?storyId=&runId=
        choice (this publish only): {main?: {source: file, file} (an edited video uploaded via /api/publish/part), intro, outro: {source: settings|none} | {source: file, file}, introSeconds, outroSeconds,
-       outroLoops, fadeIn, fadeOut (0 = off), mascot (true = mascot at the bottom right of the story video), speed (0.5-2, story video only)}
+       outroLoops, fadeIn, fadeOut (0 = off), mascot (true = mascot at the bottom right of the story video), speed (0.5-2, story video only), disclaimer (true/false, or {on, seconds}: Settings' text at the bottom of the story video for its first seconds)}
   PUT  /api/publish/part?storyId=&runId=&name=  (video or image as the body) -> {clip}  ·  GET ?…&file= its preview
   GET  /api/publish/file?storyId=&runId=
 

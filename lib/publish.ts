@@ -43,6 +43,8 @@ export type Branding = Partial<Record<Slot, BrandingClip>>;
 // intro or outro shows.
 // mascot: the channel mascot drawn at the bottom right of the story video (not the intro or outro); file is a PNG on
 // this PC. speed: how fast the story video plays (1 = as made; the intro and outro keep their own speed).
+// disclaimer: a short text shown small at the bottom of the story video for its first seconds (e.g. a health notice);
+// on = ticked by default on new publishes.
 export type PublishOptions = {
   fadeIn: { on: boolean; seconds: number };
   fadeOut: { on: boolean; seconds: number };
@@ -50,7 +52,10 @@ export type PublishOptions = {
   imageSeconds: Record<Slot, number>;
   mascot: { on: boolean; file: string };
   speed: number;
+  disclaimer: { on: boolean; text: string; seconds: number };
 };
+export const DEFAULT_DISCLAIMER_TEXT =
+  "Disclaimer: This content is for general health awareness and educational purposes only. It does not replace professional medical consultation, diagnosis, or treatment. Always consult your doctor for individual medical advice.";
 export const DEFAULT_MASCOT_FILE =
   "G:\\My Drive\\Obsidian Locations\\default vault - mac\\brands\\FableYatra brand\\youtube\\FableYatra-watermark-150.png";
 export const DEFAULT_PUBLISH_OPTIONS: PublishOptions = {
@@ -60,7 +65,10 @@ export const DEFAULT_PUBLISH_OPTIONS: PublishOptions = {
   imageSeconds: { "intro-landscape": 3, "outro-landscape": 3, "intro-portrait": 3, "outro-portrait": 3 },
   mascot: { on: false, file: DEFAULT_MASCOT_FILE },
   speed: 1,
+  disclaimer: { on: false, text: DEFAULT_DISCLAIMER_TEXT, seconds: 6 },
 };
+// The disclaimer's font (Windows' Segoe UI; copied next to the work files so ffmpeg needs no escaped path).
+const DISCLAIMER_FONT = process.env.DISCLAIMER_FONT || "C:\\Windows\\Fonts\\segoeui.ttf";
 export const SPEED_MIN = 0.5;
 export const SPEED_MAX = 2;
 
@@ -80,6 +88,8 @@ export type PublishChoice = {
   // Missing on versions made before these existed: no mascot, speed 1.
   mascot?: boolean;
   speed?: number;
+  // The disclaimer as used (missing or off = none): its text is kept so a later Settings change shows as out of date.
+  disclaimer?: { on: boolean; text: string; seconds: number };
 };
 
 // An intro or outro as a published version used it.
@@ -152,11 +162,28 @@ const mascotFile = (value: unknown) =>
   typeof value === "string" && value.trim() && MASCOT_EXTENSIONS.includes(path.extname(value.trim()).toLowerCase())
     ? value.trim().slice(0, 500)
     : DEFAULT_MASCOT_FILE;
+// Plain text up to 600 characters; line breaks kept (at most 2 in a row), other control characters removed.
+const disclaimerText = (value: unknown) =>
+  typeof value === "string"
+    ? value
+        .replace(/\r\n?/g, "\n")
+        .replace(/[\u0000-\u0009\u000b-\u001f\u007f]/g, " ")
+        .replace(/\n{3,}/g, "\n\n")
+        .trim()
+        .slice(0, 600)
+    : DEFAULT_DISCLAIMER_TEXT;
+const disclaimerSeconds = (value: unknown, fallback: number) => tenth(clamp(value, 1, 60, fallback, 0.5));
 
-// Any input made safe: fades 0.1-10 s, outro plays 1-20, image seconds 0.5-60, speed 0.5-2, mascot a .png/.webp path.
+// Any input made safe: fades 0.1-10 s, outro plays 1-20, image seconds 0.5-60, speed 0.5-2, mascot a .png/.webp path,
+// disclaimer text up to 600 characters shown 1-60 s.
 export function cleanPublishOptions(raw: unknown): PublishOptions {
   const data = (raw && typeof raw === "object" ? raw : {}) as Partial<Record<keyof PublishOptions, Record<string, unknown>>>;
   const mascot = (data.mascot && typeof data.mascot === "object" ? data.mascot : {}) as { on?: unknown; file?: unknown };
+  const disclaimer = (data.disclaimer && typeof data.disclaimer === "object" ? data.disclaimer : {}) as {
+    on?: unknown;
+    text?: unknown;
+    seconds?: unknown;
+  };
   const fade = (value: Record<string, unknown> | undefined, fallback: PublishOptions["fadeIn"]) => ({
     on: typeof value?.on === "boolean" ? value.on : fallback.on,
     seconds: fadeSeconds(value?.seconds, fallback.seconds),
@@ -170,6 +197,11 @@ export function cleanPublishOptions(raw: unknown): PublishOptions {
     ) as Record<Slot, number>,
     mascot: { on: mascot.on === true, file: mascotFile(mascot.file) },
     speed: speedOf((raw as { speed?: unknown } | null)?.speed, 1),
+    disclaimer: {
+      on: disclaimer.on === true,
+      text: disclaimer.text === undefined ? DEFAULT_DISCLAIMER_TEXT : disclaimerText(disclaimer.text),
+      seconds: disclaimerSeconds(disclaimer.seconds, DEFAULT_PUBLISH_OPTIONS.disclaimer.seconds),
+    },
   };
 }
 
@@ -200,6 +232,7 @@ export function defaultChoice(options: PublishOptions, orientation: Orientation)
     fadeOut: options.fadeOut.on ? options.fadeOut.seconds : 0,
     mascot: options.mascot.on,
     speed: options.speed,
+    disclaimer: { ...options.disclaimer },
   };
 }
 
@@ -232,6 +265,20 @@ export function cleanChoice(raw: unknown, fallback: PublishChoice): PublishChoic
     fadeOut: fade(data.fadeOut, fallback.fadeOut),
     mascot: typeof data.mascot === "boolean" ? data.mascot : Boolean(fallback.mascot),
     speed: data.speed === undefined ? (fallback.speed ?? 1) : speedOf(data.speed, fallback.speed ?? 1),
+    disclaimer: cleanDisclaimerChoice(data.disclaimer, fallback.disclaimer),
+  };
+}
+
+// A publish's disclaimer: true/false (Settings' text and seconds) or {on, text?, seconds?}.
+function cleanDisclaimerChoice(raw: unknown, fallback: PublishChoice["disclaimer"]): PublishChoice["disclaimer"] {
+  const own = fallback || { ...DEFAULT_PUBLISH_OPTIONS.disclaimer };
+  if (typeof raw === "boolean") return { ...own, on: raw };
+  if (!raw || typeof raw !== "object") return { ...own };
+  const item = raw as { on?: unknown; text?: unknown; seconds?: unknown };
+  return {
+    on: typeof item.on === "boolean" ? item.on : own.on,
+    text: item.text === undefined ? own.text : disclaimerText(item.text),
+    seconds: item.seconds === undefined ? own.seconds : disclaimerSeconds(item.seconds, own.seconds),
   };
 }
 
@@ -465,6 +512,42 @@ export async function publishVideo(storyId: string, runId: string, video: ComfyI
     const short = Math.min(width, height);
     const mascotWidth = mascot ? Math.max(2, Math.round((mascot.width * short) / 1080 / 2) * 2) : 0;
     const margin = Math.round(short * 0.03);
+    // The disclaimer: small centred lines on a dark box near the bottom of the story video for its first seconds, above
+    // the mascot (and, in portrait, above the Shorts buttons and caption), fading in and out.
+    const disclaimer = choice.disclaimer?.on && choice.disclaimer.text.trim() ? choice.disclaimer : null;
+    let disclaimerFilter = "";
+    if (disclaimer) {
+      const fontSize = Math.max(12, Math.round(short * 0.026));
+      // Segoe UI's average letter is about half its size wide: lines wrapped to fit 86% of the width.
+      const perLine = Math.max(20, Math.floor((width * 0.86) / (fontSize * 0.5)));
+      const lines = disclaimer.text.split("\n").flatMap((paragraph) => {
+        const out: string[] = [];
+        let line = "";
+        for (const word of paragraph.split(/\s+/).filter(Boolean)) {
+          if (line && line.length + 1 + word.length > perLine) {
+            out.push(line);
+            line = word;
+          } else line = line ? `${line} ${word}` : word;
+        }
+        out.push(line);
+        return out;
+      });
+      await writeFile(path.join(work, "disclaimer.txt"), lines.join("\n"));
+      await writeFile(path.join(work, "disclaimer.ttf"), await readFile(DISCLAIMER_FONT));
+      const mascotHeight = mascot ? Math.round((mascotWidth * mascot.height) / mascot.width) : 0;
+      const bottom = Math.max(
+        orientation === "portrait" ? Math.round(height * 0.16) : Math.round(height * 0.06),
+        mascot ? margin + mascotHeight + Math.round(short * 0.02) : 0,
+      );
+      const seconds = Math.min(disclaimer.seconds, main.duration / speed);
+      const fade = Math.min(0.5, seconds / 4).toFixed(2);
+      const end = seconds.toFixed(2);
+      disclaimerFilter =
+        `,drawtext=fontfile=disclaimer.ttf:textfile=disclaimer.txt:expansion=none:fontsize=${fontSize}:fontcolor=white:` +
+        `line_spacing=${Math.round(fontSize * 0.3)}:text_align=center:box=1:boxcolor=black@0.55:` +
+        `boxborderw=${Math.round(fontSize * 0.6)}:x=(w-text_w)/2:y=h-${bottom}-text_h:enable='lt(t,${end})':` +
+        `alpha='if(lt(t,${fade}),t/${fade},if(gt(t,${end}-${fade}),max(0,(${end}-t)/${fade}),1))'`;
+    }
     parts.forEach((part, index) => {
       const isMain = index === mainIndex;
       const fitted =
@@ -473,9 +556,9 @@ export async function publishVideo(storyId: string, runId: string, video: ComfyI
       if (isMain && mascot) {
         filters.push(`[${index}:v]${fitted}[base${index}]`);
         filters.push(`[${parts.length}:v]scale=${mascotWidth}:-1:flags=lanczos,format=rgba[mascot]`);
-        filters.push(`[base${index}][mascot]overlay=W-w-${margin}:H-h-${margin}:format=auto,format=yuv420p[v${index}]`);
+        filters.push(`[base${index}][mascot]overlay=W-w-${margin}:H-h-${margin}:format=auto${disclaimerFilter},format=yuv420p[v${index}]`);
       } else {
-        filters.push(`[${index}:v]${fitted},format=yuv420p[v${index}]`);
+        filters.push(`[${index}:v]${fitted}${isMain ? disclaimerFilter : ""},format=yuv420p[v${index}]`);
       }
       if (withAudio) {
         const duration = part.length.toFixed(3);

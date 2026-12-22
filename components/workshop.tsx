@@ -8297,7 +8297,11 @@ ${text}`)) return;
                                               (made.intro?.kind === "image" && made.choice.introSeconds !== publishOptions.imageSeconds[`intro-${o}`]) ||
                                               (made.outro?.kind === "image" && made.choice.outroSeconds !== publishOptions.imageSeconds[`outro-${o}`]) ||
                                               (made.choice.mascot ?? false) !== publishOptions.mascot.on ||
-                                              (made.choice.speed ?? 1) !== publishOptions.speed
+                                              (made.choice.speed ?? 1) !== publishOptions.speed ||
+                                              (made.choice.disclaimer?.on ?? false) !== publishOptions.disclaimer.on ||
+                                              (made.choice.disclaimer?.on &&
+                                                (made.choice.disclaimer.text !== publishOptions.disclaimer.text.trim() ||
+                                                  made.choice.disclaimer.seconds !== publishOptions.disclaimer.seconds))
                                             : made.used &&
                                               (made.used.fadeIn !== fadeNow(publishOptions.fadeIn) ||
                                                 made.used.fadeOut !== fadeNow(publishOptions.fadeOut) ||
@@ -8314,6 +8318,7 @@ ${text}`)) return;
                                               made.used.fadeOut > 0 ? `fade out ${made.used.fadeOut} s` : "",
                                               made.choice?.mascot ? "mascot" : "",
                                               (made.choice?.speed ?? 1) !== 1 ? `${made.choice?.speed}× speed` : "",
+                                              made.choice?.disclaimer?.on ? `disclaimer ${made.choice.disclaimer.seconds} s` : "",
                                             ].filter(Boolean)
                                           : [];
                                         const src = made

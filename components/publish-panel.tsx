@@ -22,6 +22,7 @@ function settingsChoice(options: PublishOptions | null, orientation: "landscape"
     fadeOut: options?.fadeOut.on ? options.fadeOut.seconds : 0,
     mascot: options?.mascot.on ?? false,
     speed: options?.speed ?? 1,
+    disclaimer: options ? { ...options.disclaimer } : undefined,
   };
 }
 
@@ -91,6 +92,11 @@ export function PublishPanel({
   const [fadeOut, setFadeOut] = useState({ on: start.fadeOut > 0, seconds: start.fadeOut || options?.fadeOut.seconds || 1 });
   const [mascot, setMascot] = useState(start.mascot ?? fallback.mascot ?? false);
   const [speed, setSpeed] = useState(start.speed ?? fallback.speed ?? 1);
+  // The disclaimer's text always comes from Settings (where it is written); this publish only turns it on or off and
+  // can change its seconds.
+  const [disclaimerOn, setDisclaimerOn] = useState(start.disclaimer?.on ?? fallback.disclaimer?.on ?? false);
+  const [disclaimerSeconds, setDisclaimerSeconds] = useState(start.disclaimer?.seconds ?? fallback.disclaimer?.seconds ?? 6);
+  const disclaimerText = options?.disclaimer.text.trim() || "";
   const [progress, setProgress] = useState<Record<Which, number | null>>({ intro: null, outro: null });
   const [error, setError] = useState("");
   const inputs = { intro: useRef<HTMLInputElement>(null), outro: useRef<HTMLInputElement>(null) };
@@ -156,6 +162,7 @@ export function PublishPanel({
       fadeOut: fadeOut.on ? fadeOut.seconds : 0,
       mascot,
       speed: Math.min(2, Math.max(0.5, Math.round((speed || 1) * 100) / 100)),
+      disclaimer: { on: disclaimerOn && Boolean(disclaimerText), text: disclaimerText, seconds: Math.min(60, Math.max(1, disclaimerSeconds || 6)) },
     };
   }
 
@@ -357,6 +364,21 @@ export function PublishPanel({
           <NumberBox value={speed} min={0.5} max={2} step={0.05} onChange={setSpeed} />×
           <span className="text-muted">(1 = as made)</span>
         </label>
+      </div>
+      <div className="mt-3">
+        <label className="flex flex-wrap items-center gap-2" title={disclaimerText || "Write the disclaimer in Settings first"}>
+          <input
+            type="checkbox"
+            checked={disclaimerOn && Boolean(disclaimerText)}
+            disabled={!disclaimerText}
+            onChange={(event) => setDisclaimerOn(event.target.checked)}
+          />
+          <span className={disclaimerText ? "" : "text-muted"}>Disclaimer at the bottom of the story video for the first</span>
+          <NumberBox value={disclaimerSeconds} min={1} max={60} step={0.5} onChange={setDisclaimerSeconds} />
+          seconds
+          {!disclaimerText && <span className="text-muted">(write it in Settings first)</span>}
+        </label>
+        {disclaimerOn && disclaimerText && <p className="mt-1 max-w-2xl whitespace-pre-line text-xs text-muted">{disclaimerText}</p>}
       </div>
       {error && <p className="mt-2 text-red-300">{error}</p>}
       <div className="mt-3 flex flex-wrap items-center gap-2">
