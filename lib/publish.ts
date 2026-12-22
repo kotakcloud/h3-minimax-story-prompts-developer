@@ -41,18 +41,28 @@ export type Branding = Partial<Record<Slot, BrandingClip>>;
 // How a published version is put together (Settings): a fade from black at the start and to black at the end of the
 // whole combined video (sound too), how many times a video outro plays (outros are often loops) and how long an image
 // intro or outro shows.
+// mascot: the channel mascot drawn at the bottom right of the story video (not the intro or outro); file is a PNG on
+// this PC. speed: how fast the story video plays (1 = as made; the intro and outro keep their own speed).
 export type PublishOptions = {
   fadeIn: { on: boolean; seconds: number };
   fadeOut: { on: boolean; seconds: number };
   outroLoops: Record<Orientation, number>;
   imageSeconds: Record<Slot, number>;
+  mascot: { on: boolean; file: string };
+  speed: number;
 };
+export const DEFAULT_MASCOT_FILE =
+  "G:\\My Drive\\Obsidian Locations\\default vault - mac\\brands\\FableYatra brand\\youtube\\FableYatra-watermark-150.png";
 export const DEFAULT_PUBLISH_OPTIONS: PublishOptions = {
   fadeIn: { on: false, seconds: 1 },
   fadeOut: { on: false, seconds: 1 },
   outroLoops: { landscape: 1, portrait: 1 },
   imageSeconds: { "intro-landscape": 3, "outro-landscape": 3, "intro-portrait": 3, "outro-portrait": 3 },
+  mascot: { on: false, file: DEFAULT_MASCOT_FILE },
+  speed: 1,
 };
+export const SPEED_MIN = 0.5;
+export const SPEED_MAX = 2;
 
 // One publish's intro or outro: the one in Settings, none, or a file uploaded for this publish only.
 export type ClipChoice = { source: "settings" } | { source: "none" } | { source: "file"; file: string };
@@ -67,6 +77,9 @@ export type PublishChoice = {
   outroLoops: number;
   fadeIn: number;
   fadeOut: number;
+  // Missing on versions made before these existed: no mascot, speed 1.
+  mascot?: boolean;
+  speed?: number;
 };
 
 // An intro or outro as a published version used it.
@@ -133,10 +146,17 @@ const tenth = (value: number) => Math.round(value * 10) / 10;
 const fadeSeconds = (value: unknown, fallback: number) => tenth(clamp(value, 0.1, 10, fallback));
 const imageSeconds = (value: unknown, fallback: number) => tenth(clamp(value, 0.5, 60, fallback));
 const loops = (value: unknown) => clamp(value, 1, 20, 1, 1);
+const speedOf = (value: unknown, fallback: number) => Math.round(clamp(value, SPEED_MIN, SPEED_MAX, fallback, 0.05) * 100) / 100;
+const MASCOT_EXTENSIONS = [".png", ".webp"];
+const mascotFile = (value: unknown) =>
+  typeof value === "string" && value.trim() && MASCOT_EXTENSIONS.includes(path.extname(value.trim()).toLowerCase())
+    ? value.trim().slice(0, 500)
+    : DEFAULT_MASCOT_FILE;
 
-// Any input made safe: fades 0.1-10 s, outro plays 1-20, image seconds 0.5-60.
+// Any input made safe: fades 0.1-10 s, outro plays 1-20, image seconds 0.5-60, speed 0.5-2, mascot a .png/.webp path.
 export function cleanPublishOptions(raw: unknown): PublishOptions {
   const data = (raw && typeof raw === "object" ? raw : {}) as Partial<Record<keyof PublishOptions, Record<string, unknown>>>;
+  const mascot = (data.mascot && typeof data.mascot === "object" ? data.mascot : {}) as { on?: unknown; file?: unknown };
   const fade = (value: Record<string, unknown> | undefined, fallback: PublishOptions["fadeIn"]) => ({
     on: typeof value?.on === "boolean" ? value.on : fallback.on,
     seconds: fadeSeconds(value?.seconds, fallback.seconds),
@@ -148,6 +168,8 @@ export function cleanPublishOptions(raw: unknown): PublishOptions {
     imageSeconds: Object.fromEntries(
       SLOTS.map((slot) => [slot, imageSeconds(data.imageSeconds?.[slot], DEFAULT_PUBLISH_OPTIONS.imageSeconds[slot])]),
     ) as Record<Slot, number>,
+    mascot: { on: mascot.on === true, file: mascotFile(mascot.file) },
+    speed: speedOf((raw as { speed?: unknown } | null)?.speed, 1),
   };
 }
 
@@ -176,6 +198,8 @@ export function defaultChoice(options: PublishOptions, orientation: Orientation)
     outroLoops: options.outroLoops[orientation],
     fadeIn: options.fadeIn.on ? options.fadeIn.seconds : 0,
     fadeOut: options.fadeOut.on ? options.fadeOut.seconds : 0,
+    mascot: options.mascot.on,
+    speed: options.speed,
   };
 }
 
@@ -206,6 +230,8 @@ export function cleanChoice(raw: unknown, fallback: PublishChoice): PublishChoic
     outroLoops: data.outroLoops === undefined ? fallback.outroLoops : loops(data.outroLoops),
     fadeIn: fade(data.fadeIn, fallback.fadeIn),
     fadeOut: fade(data.fadeOut, fallback.fadeOut),
+    mascot: typeof data.mascot === "boolean" ? data.mascot : Boolean(fallback.mascot),
+    speed: data.speed === undefined ? (fallback.speed ?? 1) : speedOf(data.speed, fallback.speed ?? 1),
   };
 }
 
@@ -357,7 +383,8 @@ export async function publishVideo(storyId: string, runId: string, video: ComfyI
     if (main.width === main.height) throw new Error("This video is square: intros and outros are set for landscape and portrait only.");
     const orientation: Orientation = main.width > main.height ? "landscape" : "portrait";
     const branding = await readBranding();
-    const settingsChoice = defaultChoice(await readPublishOptions(), orientation);
+    const options = await readPublishOptions();
+    const settingsChoice = defaultChoice(options, orientation);
     const choice = rawChoice === undefined ? settingsChoice : cleanChoice(rawChoice, settingsChoice);
     const names = await readFile(path.join(partsDir(storyId, runId), "names.json"), "utf8")
       .then((text) => JSON.parse(text) as Record<string, string>)
@@ -399,7 +426,17 @@ export async function publishVideo(storyId: string, runId: string, video: ComfyI
       parts.push({ file: intro.file, info: intro.clip as Part["info"], length: image ? choice.introSeconds : intro.clip.duration, loops: 1 });
       intro.record.seconds = image ? choice.introSeconds : undefined;
     }
-    parts.push({ file: mainFile, info: { ...main, kind: "video" }, length: main.duration, loops: 1 });
+    // The story video at its chosen speed: picture and sound faster or slower, the voices keep their pitch.
+    const speed = choice.speed ?? 1;
+    const mainIndex = parts.length;
+    parts.push({ file: mainFile, info: { ...main, kind: "video" }, length: main.duration / speed, loops: 1 });
+    // The mascot, drawn on the story video only.
+    let mascot: { file: string; width: number; height: number } | null = null;
+    if (choice.mascot) {
+      const info = await probe(options.mascot.file).catch(() => null);
+      if (!info?.width || !info.height) throw new Error(`The mascot picture was not found or is unreadable: ${options.mascot.file} (set it in Settings).`);
+      mascot = { file: options.mascot.file, width: info.width, height: info.height };
+    }
     if (outro) {
       const image = isImage(outro.clip);
       const plays = image ? 1 : choice.outroLoops;
@@ -423,16 +460,29 @@ export async function publishVideo(storyId: string, runId: string, video: ComfyI
     const withAudio = parts.some((part) => part.info.audio);
     const filters: string[] = [];
     const total = parts.reduce((sum, part) => sum + part.length, 0);
+    // The mascot's size follows the result: its own pixels at 1080 on the short side (150 px for the default file),
+    // with a margin of 3% of the short side from the bottom right corner.
+    const short = Math.min(width, height);
+    const mascotWidth = mascot ? Math.max(2, Math.round((mascot.width * short) / 1080 / 2) * 2) : 0;
+    const margin = Math.round(short * 0.03);
     parts.forEach((part, index) => {
-      filters.push(
-        `[${index}:v]fps=24,scale=${width}:${height}:force_original_aspect_ratio=decrease:flags=lanczos,` +
-          `pad=${width}:${height}:(ow-iw)/2:(oh-ih)/2:color=black,setsar=1,format=yuv420p[v${index}]`,
-      );
+      const isMain = index === mainIndex;
+      const fitted =
+        `${isMain && speed !== 1 ? `setpts=PTS/${speed},` : ""}fps=24,scale=${width}:${height}:force_original_aspect_ratio=decrease:flags=lanczos,` +
+        `pad=${width}:${height}:(ow-iw)/2:(oh-ih)/2:color=black,setsar=1`;
+      if (isMain && mascot) {
+        filters.push(`[${index}:v]${fitted}[base${index}]`);
+        filters.push(`[${parts.length}:v]scale=${mascotWidth}:-1:flags=lanczos,format=rgba[mascot]`);
+        filters.push(`[base${index}][mascot]overlay=W-w-${margin}:H-h-${margin}:format=auto,format=yuv420p[v${index}]`);
+      } else {
+        filters.push(`[${index}:v]${fitted},format=yuv420p[v${index}]`);
+      }
       if (withAudio) {
         const duration = part.length.toFixed(3);
+        const tempo = isMain && speed !== 1 ? `atempo=${speed},` : "";
         filters.push(
           part.info.audio
-            ? `[${index}:a]aresample=48000,aformat=channel_layouts=stereo,apad,atrim=duration=${duration}[a${index}]`
+            ? `[${index}:a]${tempo}aresample=48000,aformat=channel_layouts=stereo,apad,atrim=duration=${duration}[a${index}]`
             : `anullsrc=r=48000:cl=stereo,atrim=duration=${duration}[a${index}]`,
         );
       }
@@ -466,6 +516,8 @@ export async function publishVideo(storyId: string, runId: string, video: ComfyI
             : // A looped outro is read loops times over (-stream_loop counts the extra plays).
               [...(part.loops > 1 ? ["-stream_loop", String(part.loops - 1)] : []), "-i", part.file],
         ),
+        // The mascot picture comes last; the overlay repeats its one frame over the whole story video.
+        ...(mascot ? ["-i", mascot.file] : []),
         "-filter_complex", filters.join(";"),
         "-map", "[vout]",
         ...(withAudio ? ["-map", "[aout]", "-c:a", "aac", "-b:a", "192k"] : []),

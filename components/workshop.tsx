@@ -8264,7 +8264,9 @@ ${text}`)) return;
                                               made.choice.fadeOut !== fadeNow(publishOptions.fadeOut) ||
                                               (made.outro?.kind !== "image" && made.outro !== null && made.choice.outroLoops !== publishOptions.outroLoops[o]) ||
                                               (made.intro?.kind === "image" && made.choice.introSeconds !== publishOptions.imageSeconds[`intro-${o}`]) ||
-                                              (made.outro?.kind === "image" && made.choice.outroSeconds !== publishOptions.imageSeconds[`outro-${o}`])
+                                              (made.outro?.kind === "image" && made.choice.outroSeconds !== publishOptions.imageSeconds[`outro-${o}`]) ||
+                                              (made.choice.mascot ?? false) !== publishOptions.mascot.on ||
+                                              (made.choice.speed ?? 1) !== publishOptions.speed
                                             : made.used &&
                                               (made.used.fadeIn !== fadeNow(publishOptions.fadeIn) ||
                                                 made.used.fadeOut !== fadeNow(publishOptions.fadeOut) ||
@@ -8279,6 +8281,8 @@ ${text}`)) return;
                                           ? [
                                               made.used.fadeIn > 0 ? `fade in ${made.used.fadeIn} s` : "",
                                               made.used.fadeOut > 0 ? `fade out ${made.used.fadeOut} s` : "",
+                                              made.choice?.mascot ? "mascot" : "",
+                                              (made.choice?.speed ?? 1) !== 1 ? `${made.choice?.speed}× speed` : "",
                                             ].filter(Boolean)
                                           : [];
                                         const src = made

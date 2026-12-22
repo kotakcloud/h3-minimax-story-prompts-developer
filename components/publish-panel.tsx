@@ -20,6 +20,8 @@ function settingsChoice(options: PublishOptions | null, orientation: "landscape"
     outroLoops: options?.outroLoops[orientation] ?? 1,
     fadeIn: options?.fadeIn.on ? options.fadeIn.seconds : 0,
     fadeOut: options?.fadeOut.on ? options.fadeOut.seconds : 0,
+    mascot: options?.mascot.on ?? false,
+    speed: options?.speed ?? 1,
   };
 }
 
@@ -87,6 +89,8 @@ export function PublishPanel({
   const [outroLoops, setOutroLoops] = useState(start.outroLoops);
   const [fadeIn, setFadeIn] = useState({ on: start.fadeIn > 0, seconds: start.fadeIn || options?.fadeIn.seconds || 1 });
   const [fadeOut, setFadeOut] = useState({ on: start.fadeOut > 0, seconds: start.fadeOut || options?.fadeOut.seconds || 1 });
+  const [mascot, setMascot] = useState(start.mascot ?? fallback.mascot ?? false);
+  const [speed, setSpeed] = useState(start.speed ?? fallback.speed ?? 1);
   const [progress, setProgress] = useState<Record<Which, number | null>>({ intro: null, outro: null });
   const [error, setError] = useState("");
   const inputs = { intro: useRef<HTMLInputElement>(null), outro: useRef<HTMLInputElement>(null) };
@@ -150,6 +154,8 @@ export function PublishPanel({
       outroLoops,
       fadeIn: fadeIn.on ? fadeIn.seconds : 0,
       fadeOut: fadeOut.on ? fadeOut.seconds : 0,
+      mascot,
+      speed: Math.min(2, Math.max(0.5, Math.round((speed || 1) * 100) / 100)),
     };
   }
 
@@ -340,6 +346,17 @@ export function PublishPanel({
             s
           </label>
         ))}
+      </div>
+      <div className="mt-3 flex flex-wrap items-center gap-x-5 gap-y-2">
+        <label className="flex items-center gap-2" title={options?.mascot.file || "Set the mascot picture in Settings"}>
+          <input type="checkbox" checked={mascot} onChange={(event) => setMascot(event.target.checked)} />
+          Mascot at the bottom right (story video only, not the intro or outro)
+        </label>
+        <label className="flex items-center gap-2" title="The story video only; the intro and outro keep their speed. Voices keep their pitch.">
+          Speed
+          <NumberBox value={speed} min={0.5} max={2} step={0.05} onChange={setSpeed} />×
+          <span className="text-muted">(1 = as made)</span>
+        </label>
       </div>
       {error && <p className="mt-2 text-red-300">{error}</p>}
       <div className="mt-3 flex flex-wrap items-center gap-2">

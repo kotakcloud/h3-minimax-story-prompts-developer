@@ -329,6 +329,43 @@ export default function SettingsPage() {
             </span>
           </div>
         )}
+        {options && (
+          <div className="mb-4 flex flex-col gap-2 rounded-xl border border-line bg-background/40 p-3 text-sm">
+            <label className="flex flex-wrap items-center gap-2">
+              <input
+                type="checkbox"
+                checked={options.mascot.on}
+                onChange={(event) => void changeOptions({ ...options, mascot: { ...options.mascot, on: event.target.checked } }, true)}
+              />
+              Mascot at the bottom right of the story video (not the intro or outro)
+            </label>
+            <label className="flex flex-wrap items-center gap-2">
+              <span className="text-xs text-muted">Picture (PNG or WebP on this PC)</span>
+              <input
+                type="text"
+                value={options.mascot.file}
+                onChange={(event) => void changeOptions({ ...options, mascot: { ...options.mascot, file: event.target.value } }, false)}
+                onBlur={(event) => void changeOptions({ ...options, mascot: { ...options.mascot, file: event.target.value } }, true)}
+                className="min-w-0 flex-1 rounded-md border border-line bg-background px-2 py-0.5 text-xs text-foreground"
+              />
+            </label>
+            <label className="flex flex-wrap items-center gap-2">
+              Speed of the story video
+              <input
+                type="number"
+                min={0.5}
+                max={2}
+                step={0.05}
+                value={options.speed}
+                onChange={(event) => void changeOptions({ ...options, speed: Number(event.target.value) }, false)}
+                onBlur={(event) => void changeOptions({ ...options, speed: Number(event.target.value) }, true)}
+                className="w-20 rounded-md border border-line bg-background px-2 py-0.5 text-foreground"
+              />
+              <span className="text-xs text-muted">× (1 = as made, 0.5–2). The intro and outro keep their speed; voices keep their pitch.</span>
+            </label>
+            <span className="text-xs text-muted">Defaults for every publish; each publish can change them for itself.</span>
+          </div>
+        )}
         {branding && options && (
           <div className="grid gap-4 lg:grid-cols-2">
             {ORIENTATIONS.map((orientation) => {

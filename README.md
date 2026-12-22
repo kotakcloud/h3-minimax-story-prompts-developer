@@ -357,7 +357,8 @@ now, because a run takes a single reference image.
   (choose or drop the video you edited elsewhere; it plays in the middle instead, and its own shape picks the landscape
   or portrait intro and outro); for the intro and the outro, *From Settings*, *None*, or *Another file, for this video
   only* (choose or drop a video or image; it is kept with this published version, Settings stay as they are), the
-  seconds of an image, how many times a video outro plays, and the fades. Its *Make published version* plays intro,
+  seconds of an image, how many times a video outro plays, the fades, the **mascot** (on/off) and the **speed** of the
+  story video. Its *Make published version* plays intro,
   video and outro as one MP4. It takes a few seconds (DEV) to about a minute (FULL); nothing goes to ComfyUI. Then
   *Play* shows it here, the arrow downloads it, the bin deletes it, and *Remake…* opens the panel again with what it
   last used. The line above says what it was made with ("own choices" when they differ from Settings). A line in
@@ -1044,6 +1045,13 @@ kept in this browser until cleared. Nothing is sent anywhere.
   published video, from the start of the intro to the end of the last outro, sound too.
 - **Play the outro N times** (1-20, per orientation): for video outros made as loops. The total length is shown beside
   it. An image outro shows once, for its seconds.
+- **Mascot** (off by default): the channel mascot at the bottom right of the story video only (not the intro or outro).
+  *Picture* is a PNG or WebP on this PC (default `G:\My Drive\Obsidian Locations\default vault - mac\brands\FableYatra
+  brand\youtube\FableYatra-watermark-150.png`). It keeps its own pixels at 1080 on the short side (150 px for the default
+  file) with a margin of 3% of the short side; a missing picture stops the publish with a message.
+- **Speed of the story video** (0.5-2, 1 unless changed; e.g. 1.2 or 1.35 for a faster cut): picture and sound faster or
+  slower, voices keep their pitch (`atempo`). The intro and outro keep their own speed; fades and the total length
+  follow the new length, and a production's chapter times are divided by it.
 
 The published version takes the size of the intro or outro video (else of the image, at most 1920 on its long side), so
 all published videos of one orientation share it; the video is scaled to fit, with black bars when its shape differs (a

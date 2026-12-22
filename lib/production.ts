@@ -320,16 +320,18 @@ export async function publishProduction(project: Project, production: Production
       intro = clip ? (await probe(clip)).duration : 0;
     }
   }
+  // A faster or slower story video moves the chapter times too.
+  const speed = published.choice?.speed ?? 1;
   const shift = (text: string) =>
     text
       .split("\n")
       .map((line, index) => {
         const [time, ...rest] = line.split(" ");
         const seconds = time.split(":").map(Number).reduce((sum, value) => sum * 60 + value, 0);
-        return `${clock(index === 0 ? 0 : seconds + intro)} ${rest.join(" ")}`;
+        return `${clock(index === 0 ? 0 : seconds / speed + intro)} ${rest.join(" ")}`;
       })
       .join("\n");
-  const chapters = intro ? shift(join.chapters) : join.chapters;
+  const chapters = intro || speed !== 1 ? shift(join.chapters) : join.chapters;
   const file = await localOutputFile(join.video);
   let copiedTo: string | undefined;
   if (production.folder) {
