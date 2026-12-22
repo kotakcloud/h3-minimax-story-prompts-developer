@@ -528,17 +528,25 @@ the segments to fix, and how (change only those prompts, new prompt set, re-rend
 
 Every finished take card has a model picker, **Check now** and a **Reviewed** box (ticked by hand). *Check each finished
 take* in the generate settings runs the check by itself when the open page sees a take finish (not with the page closed).
-One check (`POST /api/video/check {storyId, runId, model}`, about 1 minute for a 37 s take: the model part takes about
-15 s, the continuity measure on the CPU the rest) does two things side by side:
+One check (`POST /api/video/check {storyId, runId, model}`, about 1 minute for a 37 s take with the 4B: the continuity
+measure on the CPU sets the pace) does two things side by side:
 
-- **Quick look:** four frames go to a local vision model in ComfyUI (`VRGDG_GeneralVLM`, models in `lib/vlm-models.ts`;
-  no Ollama, no downloads), which lists the characters and visible faults and says OK / NEEDS REVIEW. It looks at single
-  frames, so it misses things that change between frames. The model is freed right after (`VRGDG_UnloadGemmaModels`), so
-  the next render gets the GPU back. Needs `comfy/custom_nodes/h3_conv3d_speedup` copied into ComfyUI's `custom_nodes`
-  (restart ComfyUI): on the RTX 5060 Ti the Qwen-VL patch embed (a bf16 Conv3d) took 25–50 s per picture, and this runs
-  it as the identical matrix multiply (well under a second). Without it a check takes 3–4 minutes.
-  Models tried on 2026-12-22 (Qwen3-VL 2B / 8B FP8, InternVL 3.5 8B, Gemma 4 E4B): none caught the table at 31 s in
-  story 10164 from a before/after pair, and none beat the 4B, so the picker keeps the 4B.
+- **Quick look:** four frames go to a local vision model in ComfyUI, which lists the characters and visible faults and
+  says OK / NEEDS REVIEW (no Ollama, no downloads). It looks at single frames, so it misses things that change between
+  frames. It runs in our own node **H3 Vision Check** and is freed right after by **H3 Vision Unload**, so the next
+  render gets the GPU back. Both are in `comfy/custom_nodes/h3_workshop_nodes`: copy that folder into ComfyUI's
+  `custom_nodes` and restart ComfyUI. The node returns the whole answer and fails with the real error (the earlier
+  `VRGDG_GeneralVLM` kept only the last paragraph and hid errors). The same folder also speeds up the Qwen-VL patch embed:
+  on the RTX 5060 Ti that bf16 Conv3d took 21–50 s per picture; it now runs as the identical matrix multiply.
+  Models in the picker (`lib/vlm-models.ts`; `path` inside ComfyUI's models folder or absolute, `fourBit` quantizes on
+  load). Times are for the model part on a 37 s take:
+  - **Qwen3-VL 4B** (default): about 17 s.
+  - **Qwen3-VL 8B FP8**: about 65 s (FP8 runs slowly on this card). Needs the `kernels` package (installed 2026-12-22);
+    the node trusts Hugging Face's `kernels-community` kernels and trims a broken user-agent header so they load.
+  - **Gemma 4 E4B**: loaded from the E: archive (bf16, 16 GB; no room on C:) and quantized to 4-bit on load, about
+    4 minutes, nearly all of it reading from E:.
+  Tried on 2026-12-22 with before/after pairs (also Qwen3-VL 2B and InternVL 3.5 8B): none caught the table at 31 s in
+  story 10164, so the continuity pictures below stay the real catch for such jumps.
 - **Continuity** (`lib/continuity.ts`): measured, not guessed. Frame-to-frame change finds *sudden changes* (something
   pops in, grows out of the floor or morphs; a fast camera move also counts), *stills* and *repeated shots*; CLIP image
   embeddings (`scripts/continuity-embed.py`, `clip_vision_h` on the CPU) find *drift* (a character, outfit or place that

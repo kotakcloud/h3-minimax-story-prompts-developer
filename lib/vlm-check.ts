@@ -49,31 +49,26 @@ export async function uploadFrame(file: string, name: string, mime = "image/png"
   return data.name || name;
 }
 
+// A model path is inside ComfyUI's models folder unless it is absolute (a drive letter or a leading slash).
+function modelFolder(model: VlmModel): string {
+  const path = /^([a-zA-Z]:)?[\\/]/.test(model.path) ? model.path : join(COMFY_MODELS_DIR, model.path);
+  return path.replace(/\\/g, "/");
+}
+
+// H3VisionCheck (comfy/custom_nodes/h3_workshop_nodes) returns the model's whole answer and fails with the real error.
 function checkGraph(model: VlmModel, names: string[]) {
   const nodes: Record<string, { class_type: string; inputs: Record<string, unknown> }> = {};
   const inputs: Record<string, unknown> = {
-    model_preset: "custom",
-    custom_model_id: join(COMFY_MODELS_DIR, model.path).replace(/\\/g, "/"),
-    task_preset: "custom",
-    custom_instructions: "",
-    user_input: VLM_QUESTION,
-    trigger_word: "",
-    image_count: names.length,
-    download_if_missing: false,
-    // "auto" puts the model on the GPU. With "cuda" this node's vision path loads it on the CPU (about 3x slower).
-    device: "auto",
-    dtype: "bfloat16",
-    temperature: 0.2,
-    top_p: 0.9,
+    model_path: modelFolder(model),
+    question: VLM_QUESTION,
     max_new_tokens: 300,
-    hf_token: "",
-    allow_custom_model_code: false,
+    load_in_4bit: Boolean(model.fourBit),
   };
   names.forEach((name, index) => {
     nodes[`img${index + 1}`] = { class_type: "LoadImage", inputs: { image: `${CHECK_SUBFOLDER}/${name}` } };
     inputs[`image${index + 1}`] = [`img${index + 1}`, 0];
   });
-  nodes.vlm = { class_type: "VRGDG_GeneralVLM", inputs };
+  nodes.vlm = { class_type: "H3VisionCheck", inputs };
   nodes.out = { class_type: "PreviewAny", inputs: { source: ["vlm", 0] } };
   return nodes;
 }
@@ -90,7 +85,7 @@ async function queueGraph(graph: Record<string, unknown>) {
 // Queued behind the check, it runs before anything queued later.
 async function queueUnload() {
   await queueGraph({
-    unload: { class_type: "VRGDG_UnloadGemmaModels", inputs: { clear_cuda_cache: true, clear_hf_pipeline_cache: true } },
+    unload: { class_type: "H3VisionUnload", inputs: {} },
     out: { class_type: "PreviewAny", inputs: { source: ["unload", 0] } },
   }).catch(() => undefined);
 }
