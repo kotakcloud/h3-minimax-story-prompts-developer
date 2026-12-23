@@ -817,11 +817,15 @@ export function Workshop({
   }, []);
   // Scrolled down, the title row and step tabs shrink to a compact bar, so more of the page shows under it.
   // Two thresholds so it does not flip back and forth near the edge.
-  const [headCompact, setHeadCompact] = useState(false);
+  const [headScrolled, setHeadScrolled] = useState(false);
+  // Set by the chevron in the step tabs: shows the full header again while scrolled. Scrolling back to the top closes it.
+  const [headOpen, setHeadOpen] = useState(false);
+  const headCompact = headScrolled && !headOpen;
   useEffect(() => {
     const onScroll = () => {
       const y = window.scrollY;
-      setHeadCompact((was) => (was ? y > 40 : y > 160));
+      if (y <= 40) setHeadOpen(false);
+      setHeadScrolled((was) => (was ? y > 40 : y > 160));
     };
     onScroll();
     window.addEventListener("scroll", onScroll, { passive: true });
@@ -4732,6 +4736,20 @@ ${text}`)) return;
                 </button>
               );
             })}
+            {headScrolled && (
+              <button
+                type="button"
+                onClick={() => setHeadOpen((open) => !open)}
+                aria-expanded={!headCompact}
+                aria-label={headCompact ? "Show the story header" : "Hide the story header"}
+                title={headCompact ? "Show the story header (title, model, buttons)" : "Hide the story header"}
+                className="ml-auto inline-flex h-8 w-8 items-center justify-center self-center rounded-full border border-line text-muted hover:text-foreground"
+              >
+                <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
+                  <path d={headCompact ? "M6 9l6 6 6-6" : "M6 15l6-6 6 6"} />
+                </svg>
+              </button>
+            )}
           </nav>
         </div>
         {/* Keeps the page's content where it was when the header shrinks, so nothing jumps; the freed space shows the content. */}
