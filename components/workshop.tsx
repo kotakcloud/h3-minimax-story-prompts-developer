@@ -8019,7 +8019,7 @@ ${text}`)) return;
                                   </div>
                                 )}
                                 {/* Changeable while it runs: what happens when it ends uses the ticks as they are then. */}
-                                {run.status === "done" && run.video && (
+                                {!collapsed && run.status === "done" && run.video && (
                                   <div className="mt-2 rounded border border-line p-2 text-xs text-foreground">
                                     <div className="flex flex-wrap items-center gap-3">
                                       <select
