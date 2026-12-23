@@ -1638,6 +1638,12 @@ export function Workshop({
     }
   }
 
+  // Removes one check report from a take; the take and its other reports stay. A new check of that model can be run again.
+  function deleteVideoCheck(run: VideoRun, model: string) {
+    const current = storyRef.current?.videos.find((item) => item.id === run.id) || run;
+    rateVideo(run.id, { checks: (current.checks || []).filter((item) => item.model !== model) });
+  }
+
   // Stops the running check of a take: the server takes its job out of ComfyUI and stops the continuity measures,
   // then the check request answers {cancelled} and runVideoCheck clears the busy state.
   async function cancelVideoCheck(run: VideoRun) {
@@ -8057,12 +8063,23 @@ ${text}`)) return;
                                     </div>
                                     {(run.checks || []).map((check) => (
                                       <div key={check.model} className="mt-2">
-                                        <p className="text-muted">
-                                          {vlmLabel(check.model)} · {new Date(check.at).toLocaleString()} ·{" "}
-                                          <span title="Runs on this PC (ComfyUI and ffmpeg); no OpenRouter call">local · ₹0</span>
-                                          {check.seconds !== undefined &&
-                                            ` · took ${check.seconds >= 60 ? `${Math.floor(check.seconds / 60)} m ${check.seconds % 60} s` : `${check.seconds} s`}`}
-                                        </p>
+                                        <div className="flex items-start justify-between gap-2">
+                                          <p className="text-muted">
+                                            {vlmLabel(check.model)} · {new Date(check.at).toLocaleString()} ·{" "}
+                                            <span title="Runs on this PC (ComfyUI and ffmpeg); no OpenRouter call">local · ₹0</span>
+                                            {check.seconds !== undefined &&
+                                              ` · took ${check.seconds >= 60 ? `${Math.floor(check.seconds / 60)} m ${check.seconds % 60} s` : `${check.seconds} s`}`}
+                                          </p>
+                                          <button
+                                            type="button"
+                                            onClick={() => deleteVideoCheck(run, check.model)}
+                                            disabled={Boolean(checking[run.id])}
+                                            title="Delete this check report (the take and its other checks stay)"
+                                            className="shrink-0 rounded border border-line px-2 py-0.5 text-muted hover:text-red-400 disabled:opacity-50"
+                                          >
+                                            Delete
+                                          </button>
+                                        </div>
                                         {check.error ? (
                                           <p className="text-red-400">{check.error}</p>
                                         ) : (
