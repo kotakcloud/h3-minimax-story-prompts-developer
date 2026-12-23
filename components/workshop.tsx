@@ -818,13 +818,13 @@ export function Workshop({
   // Scrolled down, the title row and step tabs shrink to a compact bar, so more of the page shows under it.
   // Two thresholds so it does not flip back and forth near the edge.
   const [headScrolled, setHeadScrolled] = useState(false);
-  // Set by the chevron in the step tabs: shows the full header again while scrolled. Scrolling back to the top closes it.
+  // Set by the chevron in the step tabs: shows the full header again while scrolled. Any scroll closes it.
   const [headOpen, setHeadOpen] = useState(false);
   const headCompact = headScrolled && !headOpen;
   useEffect(() => {
     const onScroll = () => {
       const y = window.scrollY;
-      if (y <= 40) setHeadOpen(false);
+      setHeadOpen(false);
       setHeadScrolled((was) => (was ? y > 40 : y > 160));
     };
     onScroll();
