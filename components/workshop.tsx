@@ -786,10 +786,27 @@ export function Workshop({
     storyHeadObserver.current?.disconnect();
     storyHeadObserver.current = null;
     if (!element) return;
-    const update = () => document.documentElement.style.setProperty("--story-head-h", `${element.offsetHeight}px`);
+    const update = () => {
+      const style = document.documentElement.style;
+      style.setProperty("--story-head-h", `${element.offsetHeight}px`);
+      // The full (expanded) height is remembered so the compact header can keep the same space in the page.
+      if (element.dataset.compact !== "true") style.setProperty("--story-head-full", `${element.offsetHeight}px`);
+    };
     update();
     storyHeadObserver.current = new ResizeObserver(update);
     storyHeadObserver.current.observe(element);
+  }, []);
+  // Scrolled down, the title row and step tabs shrink to a compact bar, so more of the page shows under it.
+  // Two thresholds so it does not flip back and forth near the edge.
+  const [headCompact, setHeadCompact] = useState(false);
+  useEffect(() => {
+    const onScroll = () => {
+      const y = window.scrollY;
+      setHeadCompact((was) => (was ? y > 40 : y > 160));
+    };
+    onScroll();
+    window.addEventListener("scroll", onScroll, { passive: true });
+    return () => window.removeEventListener("scroll", onScroll);
   }, []);
   // In Review & save: after saving, render the changed segments (from the one before) as a Veda Turbo DEV Ultra fast video.
   const [rerunAfterSave, setRerunAfterSave] = useState(true);
@@ -4548,10 +4565,11 @@ ${text}`)) return;
         {/* Title row and step tabs stay pinned under the fixed top bar. */}
         <div
           ref={watchStoryHead}
+          data-compact={headCompact ? "true" : undefined}
           className="sticky top-[var(--nav-h)] z-30 -mx-5 mb-6 border-b border-line bg-background px-5 pt-4 shadow-[0_6px_14px_rgba(0,0,0,0.35)] sm:-mx-8 sm:px-8">
-          <header className="mb-3 flex flex-wrap items-start justify-between gap-4">
+          <header className={`flex flex-wrap items-start justify-between gap-4 ${headCompact ? "mb-1" : "mb-3"}`}>
             <div className="min-w-0 flex-1">
-              <p className="truncate font-mono text-xs text-muted">
+              {!headCompact && <p className="truncate font-mono text-xs text-muted">
                 <span className="text-foreground" title={`Story number (id ${story.id})`}>#{story.code || story.id}</span> · {saveState} ·{" "}
                 <span
                   title={
@@ -4562,19 +4580,24 @@ ${text}`)) return;
                 >
                   AI cost <Money usd={aiCost?.usd ?? 0} />
                 </span>
-              </p>
+              </p>}
               <input
                 value={story.title}
                 onChange={(event) => patchStory({ title: event.target.value, titleEdited: true })}
                 className="mt-1 w-full max-w-xl truncate bg-transparent text-2xl font-semibold tracking-tight outline-none"
               />
-              <p className="truncate text-xs text-accent/80" title="The AI model that writes this story's text (set in the sidebar)">
-                {storyModelsLabel(story, defaultModels)}
-              </p>
-              <div className="mt-1">
-                <ShortsBadge story={story} onClick={() => setShortsOpen((open) => !open)} />
-              </div>
+              {!headCompact && (
+                <>
+                  <p className="truncate text-xs text-accent/80" title="The AI model that writes this story's text (set in the sidebar)">
+                    {storyModelsLabel(story, defaultModels)}
+                  </p>
+                  <div className="mt-1">
+                    <ShortsBadge story={story} onClick={() => setShortsOpen((open) => !open)} />
+                  </div>
+                </>
+              )}
             </div>
+            {!headCompact && (
             <div className="flex flex-wrap gap-2">
               <button
                 type="button"
@@ -4645,9 +4668,10 @@ ${text}`)) return;
                 {Icons.markdown}
               </IconButton>
             </div>
+            )}
           </header>
 
-          <StoryPills stories={pillStories} currentId={story.id} step={step} />
+          {!headCompact && <StoryPills stories={pillStories} currentId={story.id} step={step} />}
           <nav className="flex flex-wrap gap-2 pb-3">
             {storySteps(story).map((item) => {
               const manual = aiCost?.manualByStep?.[item];
@@ -4691,6 +4715,11 @@ ${text}`)) return;
             })}
           </nav>
         </div>
+        {/* Keeps the page's content where it was when the header shrinks, so nothing jumps; the freed space shows the content. */}
+        <div
+          aria-hidden
+          style={{ height: headCompact ? "max(0px, calc(var(--story-head-full, 0px) - var(--story-head-h, 0px)))" : 0 }}
+        />
 
         {error && <ErrorText message={error} className="mb-4" />}
 
