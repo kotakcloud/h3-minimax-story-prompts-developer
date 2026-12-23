@@ -8014,12 +8014,12 @@ ${text}`)) return;
                                 )}
                                 {/* Changeable while it runs: what happens when it ends uses the ticks as they are then. */}
                                 {run.status === "done" && run.video && (
-                                  <div className="mt-2 rounded border border-border/60 p-2 text-xs text-foreground">
+                                  <div className="mt-2 rounded border border-line p-2 text-xs text-foreground">
                                     <div className="flex flex-wrap items-center gap-3">
                                       <select
                                         value={checkModel}
                                         onChange={(event) => setCheckModel(event.target.value)}
-                                        className="rounded border border-border bg-background px-2 py-1 text-foreground"
+                                        className="rounded border border-line bg-background px-2 py-1 text-foreground"
                                       >
                                         {VLM_MODELS.map((model) => (
                                           <option key={model.id} value={model.id}>
@@ -8029,7 +8029,7 @@ ${text}`)) return;
                                       </select>
                                       <button
                                         type="button"
-                                        className="rounded border border-border px-2 py-1 hover:text-accent disabled:opacity-50"
+                                        className="rounded border border-line px-2 py-1 hover:text-accent disabled:opacity-50"
                                         disabled={Boolean(checking[run.id])}
                                         onClick={() => void runVideoCheck(run, checkModel)}
                                       >
@@ -8038,7 +8038,7 @@ ${text}`)) return;
                                       {checking[run.id] && (
                                         <button
                                           type="button"
-                                          className="rounded border border-border px-2 py-1 hover:text-red-400 disabled:opacity-50"
+                                          className="rounded border border-line px-2 py-1 hover:text-red-400 disabled:opacity-50"
                                           disabled={Boolean(cancellingCheck[run.id])}
                                           title="Stop this check: its ComfyUI job is taken off the queue or interrupted (a render is not touched); no report is saved"
                                           onClick={() => void cancelVideoCheck(run)}
