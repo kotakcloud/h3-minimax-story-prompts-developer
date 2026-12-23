@@ -565,6 +565,25 @@ function rangeLabel(run: VideoRun) {
   return `${from}${first === last ? `segment ${first}` : `segments ${first}–${last}`} of ${run.totalSegments}${into}`;
 }
 
+// Shows or hides its children with a short slide (height, or width when horizontal) instead of an instant jump.
+// Kept mounted while hidden, so nothing is re-created when it comes back.
+function Collapse({ open, horizontal = false, children }: { open: boolean; horizontal?: boolean; children: ReactNode }) {
+  // Full class names (not built from pieces), so Tailwind generates them. A horizontal one also closes its height,
+  // or the children wrap into a tall, narrow column while they shrink.
+  const track = horizontal
+    ? open
+      ? "grid-cols-[1fr] grid-rows-[1fr] transition-[grid-template-columns,grid-template-rows,opacity]"
+      : "grid-cols-[0fr] grid-rows-[0fr] transition-[grid-template-columns,grid-template-rows,opacity]"
+    : open
+      ? "grid-rows-[1fr] transition-[grid-template-rows,opacity]"
+      : "grid-rows-[0fr] transition-[grid-template-rows,opacity]";
+  return (
+    <div className={`grid duration-200 ease-out ${track} ${open ? "opacity-100" : "opacity-0"}`} inert={!open}>
+      <div className="min-h-0 min-w-0 overflow-hidden">{children}</div>
+    </div>
+  );
+}
+
 export function Workshop({
   storyId,
   step,
@@ -4567,9 +4586,9 @@ ${text}`)) return;
           ref={watchStoryHead}
           data-compact={headCompact ? "true" : undefined}
           className="sticky top-[var(--nav-h)] z-30 -mx-5 mb-6 border-b border-line bg-background px-5 pt-4 shadow-[0_6px_14px_rgba(0,0,0,0.35)] sm:-mx-8 sm:px-8">
-          <header className={`flex flex-wrap items-start justify-between gap-4 ${headCompact ? "mb-1" : "mb-3"}`}>
+          <header className="mb-3 flex flex-wrap items-start justify-between gap-4">
             <div className="min-w-0 flex-1">
-              {!headCompact && <p className="truncate font-mono text-xs text-muted">
+              <Collapse open={!headCompact}><p className="truncate font-mono text-xs text-muted">
                 <span className="text-foreground" title={`Story number (id ${story.id})`}>#{story.code || story.id}</span> · {saveState} ·{" "}
                 <span
                   title={
@@ -4580,24 +4599,22 @@ ${text}`)) return;
                 >
                   AI cost <Money usd={aiCost?.usd ?? 0} />
                 </span>
-              </p>}
+              </p></Collapse>
               <input
                 value={story.title}
                 onChange={(event) => patchStory({ title: event.target.value, titleEdited: true })}
                 className="mt-1 w-full max-w-xl truncate bg-transparent text-2xl font-semibold tracking-tight outline-none"
               />
-              {!headCompact && (
-                <>
-                  <p className="truncate text-xs text-accent/80" title="The AI model that writes this story's text (set in the sidebar)">
-                    {storyModelsLabel(story, defaultModels)}
-                  </p>
-                  <div className="mt-1">
-                    <ShortsBadge story={story} onClick={() => setShortsOpen((open) => !open)} />
-                  </div>
-                </>
-              )}
+              <Collapse open={!headCompact}>
+                <p className="truncate text-xs text-accent/80" title="The AI model that writes this story's text (set in the sidebar)">
+                  {storyModelsLabel(story, defaultModels)}
+                </p>
+                <div className="mt-1">
+                  <ShortsBadge story={story} onClick={() => setShortsOpen((open) => !open)} />
+                </div>
+              </Collapse>
             </div>
-            {!headCompact && (
+            <Collapse open={!headCompact} horizontal>
             <div className="flex flex-wrap gap-2">
               <button
                 type="button"
@@ -4668,10 +4685,12 @@ ${text}`)) return;
                 {Icons.markdown}
               </IconButton>
             </div>
-            )}
+            </Collapse>
           </header>
 
-          {!headCompact && <StoryPills stories={pillStories} currentId={story.id} step={step} />}
+          <Collapse open={!headCompact}>
+            <StoryPills stories={pillStories} currentId={story.id} step={step} />
+          </Collapse>
           <nav className="flex flex-wrap gap-2 pb-3">
             {storySteps(story).map((item) => {
               const manual = aiCost?.manualByStep?.[item];
