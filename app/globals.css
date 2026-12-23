@@ -8,6 +8,8 @@
   --line: #2d2b26;
   --accent: #d4a017;
   --accent-ink: #1a1406;
+  /* Native controls (checkboxes, selects, scrollbars) draw in the dark style instead of the browser's white one. */
+  color-scheme: dark;
   /* Height of the fixed top bar; content and pinned blocks start below it. */
   --nav-h: 56px;
   /* The ComfyUI Logs window's right dock clears the sticky note icon (40 px, 20 px from the corner). */
